@@ -106,7 +106,9 @@ def _address_parts(lines: list[str]) -> list[str]:
     line, as "Sony Music, 5152 Columbia Drive", is dropped."""
     start = next((at for at, line in enumerate(lines) if _has_digit(line)), None)
     if start is None:
-        start = next((at for at, line in enumerate(lines) if "," in line), None)
+        start = next(
+            (at for at, line in enumerate(lines) if _names_a_place(line)), None
+        )
     if start is None:
         return []
     parts = [
@@ -122,6 +124,20 @@ def _address_parts(lines: list[str]) -> list[str]:
     if not any(_has_digit(part) for part in parts[:street]):
         parts = parts[street:]
     return parts
+
+
+def _names_a_place(line: str) -> bool:
+    """A line of two parts or more, as "Calabasas, CA", once a company's form
+    is set aside, as the ", Inc." of "Acme Records, Inc."."""
+    parts = [part.strip() for part in line.split(",")]
+    return (
+        len([part for part in parts if part and not _COMPANY_FORM_RE.match(part)]) > 1
+    )
+
+
+_COMPANY_FORM_RE = re.compile(
+    r"^(inc|llc|ltd|limited|gmbh|ag|co|corp|corporation|s\.?a|b\.?v|plc)\.?$", re.I
+)
 
 
 def _queries(parts: list[str]) -> list[str]:
@@ -198,9 +214,14 @@ def place_agrees(address: str, found: Mapping[str, object]) -> bool:
         return True
     if _area(postcode) in named:
         return True
-    folded = address.casefold()
+    # Past the street, which can be named after a town elsewhere.
+    places = [part.strip().casefold() for part in address.split(",")[1:]]
     return any(
-        isinstance(name, str) and name.casefold() in folded
+        isinstance(name, str)
+        and any(
+            part == name.casefold() or part.startswith(f"{name.casefold()} ")
+            for part in places
+        )
         for name in (found.get(field) for field in _LOCALITIES)
     )
 

@@ -37,7 +37,7 @@ def draw_connections(
     ) + typesetter.sp(3)
     label_h = typesetter.text_h(label_font)
     baseline = typesetter.height - typesetter.sp(4) - label_h - typesetter.sp(2)
-    line = _Line(typesetter.margin, typesetter.inner_w, connections_screen.records)
+    line = _Line(typesetter.margin, typesetter.inner_w, connections_screen.releases)
     _arcs(line, connections_screen, baseline - top).paste(
         image, (line.x, top), grayscale=grayscale
     )
@@ -66,11 +66,11 @@ DOT_R = 2
 class _Line(NamedTuple):
     x: int
     w: int
-    records: int
+    releases: int
 
     def at(self, place: int) -> float:
         """A record's place along the line, in the middle of its share."""
-        return self.x + self.w * (place + 0.5) / self.records
+        return self.x + self.w * (place + 0.5) / self.releases
 
 
 def _arcs(line: _Line, connections_screen: ConnectionsScreen, h: int) -> LineSheet:
@@ -90,7 +90,7 @@ def _arcs(line: _Line, connections_screen: ConnectionsScreen, h: int) -> LineShe
     linked = {
         place for arc in connections_screen.arcs for place in (arc.start, arc.end)
     }
-    for place in range(line.records):
+    for place in range(line.releases):
         fill = 0 if place in linked else UNMARKED
         sheet.ellipse(
             (x(place) - DOT_R, base - DOT_R, x(place) + DOT_R, base + DOT_R), fill=fill

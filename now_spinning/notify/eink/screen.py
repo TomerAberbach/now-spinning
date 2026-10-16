@@ -124,7 +124,7 @@ class ClockScreen:
 class Arc:
     start: int
     end: int
-    """Records by their place along the line, ``start`` the earlier."""
+    """Releases by their place along the line, ``start`` the earlier."""
     shared: int
     """How many names the two records share."""
     marked: bool
@@ -135,7 +135,7 @@ class Arc:
 class ConnectionsScreen:
     heading: str
     subheading: str | None
-    records: int
+    releases: int
     arcs: tuple[Arc, ...]
     decades: tuple[tuple[int, str], ...]
     """The place of the first record of each decade along the line, and its
@@ -259,11 +259,8 @@ class CardScreen:
     """None: the side ends with this track."""
 
 
-Drawable = (
-    CardScreen
-    | StatusScreen
-    | BlankScreen
-    | ListeningScreen
+IdleDrawable = (
+    ListeningScreen
     | DistanceScreen
     | TraceScreen
     | ClockScreen
@@ -274,6 +271,8 @@ Drawable = (
     | MostPlayedScreen
     | OriginsScreen
 )
+"""The screens of the idle rotation."""
+Drawable = CardScreen | StatusScreen | BlankScreen | IdleDrawable
 Screen = Drawable | HeldScreen | IdleScreen
 
 
@@ -333,19 +332,7 @@ def is_end_of_record(screen: Screen | None) -> bool:
 
 
 def is_idle(screen: Screen | None) -> bool:
-    return isinstance(
-        screen,
-        ListeningScreen
-        | DistanceScreen
-        | TraceScreen
-        | ClockScreen
-        | DecadesScreen
-        | ConnectionsScreen
-        | CollectionScreen
-        | GenresScreen
-        | MostPlayedScreen
-        | OriginsScreen,
-    )
+    return isinstance(screen, IdleDrawable)
 
 
 class StatusKind(StrEnum):

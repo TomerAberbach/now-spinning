@@ -3,6 +3,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import get_args
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -40,6 +41,7 @@ from now_spinning.notify.eink.idle import (
     night_left,
     origins_screen,
     recently_played,
+    slot_of,
     slots_after,
     trace_screen,
 )
@@ -55,6 +57,7 @@ from now_spinning.notify.eink.screen import (
     Drawable,
     GenreBand,
     GenresScreen,
+    IdleDrawable,
     ListeningScreen,
     MostPlayedRow,
     MostPlayedScreen,
@@ -102,6 +105,24 @@ ORIGINS_SCREEN = OriginsScreen(
     (Origin("RTI", (Stage.PRESSED,), Place(34.2, -119.0)),),
     None,
 )
+
+
+def test_every_idle_screen_has_a_slot_of_its_own() -> None:
+    screens = (
+        LISTENING_SCREEN,
+        DISTANCE_SCREEN,
+        TRACE_SCREEN,
+        CLOCK_SCREEN,
+        DECADES_SCREEN,
+        CONNECTIONS_SCREEN,
+        COLLECTION_SCREEN,
+        GENRES_SCREEN,
+        MOST_PLAYED_SCREEN,
+        ORIGINS_SCREEN,
+    )
+
+    assert {type(screen) for screen in screens} == set(get_args(IdleDrawable))
+    assert [slot_of(screen) for screen in screens] == list(ROTATION)
 
 
 @pytest.mark.parametrize(
@@ -427,6 +448,20 @@ def test_the_quiet_at_either_end_of_a_track_is_left_off_its_line(
         assert line[0] >= QUIET and line[-1] >= QUIET
 
 
+def test_a_journal_late_in_a_long_process_is_traced_from_its_own_start(
+    tmp_path: Path,
+) -> None:
+    three_weeks_s = 21 * 24 * 3600
+    _write_journal(
+        tmp_path / "20261013-200000.jsonl", [60, 45, 90], began_t=three_weeks_s
+    )
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    assert len(screen.lines) == 3
+
+
 def test_a_journal_of_too_few_tracks_has_no_trace(tmp_path: Path) -> None:
     _write_journal(tmp_path / "20261013-200000.jsonl", [60, 20, 60])
 
@@ -440,6 +475,7 @@ def _write_journal(
     release: bool = True,
     title: str = "Moanin'",
     quiet_ends_s: int = 0,
+    began_t: int = 10,
 ) -> None:
     """A record's journal as the process writes one: a levels entry a second
     after each second of 100 ms blocks, and the turntable playing through each
@@ -457,7 +493,7 @@ def _write_journal(
                 "tracklist": [],
             }
         )
-    t = 10
+    t = began_t
     for track_s in tracks_s:
         entries.append(_transition(t, "silence", "playing"))
         for second in range(track_s):
@@ -520,6 +556,22 @@ def test_the_hands_show_the_minute_of_the_busiest_hour_played_at_most() -> None:
     )
 
     assert screen.hands_at == 20 * 60 + 35
+
+
+def test_a_listen_across_the_autumn_clock_change_counts_each_minute_once() -> None:
+    new_york = ZoneInfo("America/New_York")
+    # 01:30 to 01:40 in New York, in the hour the clocks repeat.
+    fall_back = datetime(2025, 11, 2, 6, 30, tzinfo=UTC)
+    history = History(
+        began_at=fall_back - timedelta(days=1),
+        listens=(fakes.listen_line(fall_back, minutes=10),),
+    )
+
+    screen = clock_screen(history, fall_back + timedelta(days=1), new_york)
+
+    assert screen is not None
+    assert screen.minutes[1] == 10
+    assert all(minutes >= 0 for minutes in screen.minutes)
 
 
 def test_a_part_of_the_day_short_of_half_is_most_often() -> None:
@@ -650,7 +702,7 @@ def test_each_record_a_name_is_credited_on_joins_the_next_one_it_is_on() -> None
     assert screen == ConnectionsScreen(
         heading="3 of 4 records share a credit with another",
         subheading="Paul Chambers is credited on 2, drawn in black.",
-        records=4,
+        releases=4,
         arcs=(
             Arc(0, 1, shared=1, marked=True),
             Arc(0, 2, shared=1, marked=False),

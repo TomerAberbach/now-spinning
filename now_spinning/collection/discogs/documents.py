@@ -320,7 +320,11 @@ def described_place(profile: object) -> str | None:
 _MARKUP_RE = re.compile(r"\[[^\]]*\]|\([^)]*\)")
 """Discogs's links, as "[a=Max Gordon]", and asides in parentheses."""
 
-_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+_SENTENCE_RE = re.compile(
+    r"(?<=[.!?])(?<!\bSt\.)(?<!\bMt\.)(?<!\bFt\.)(?<!\bDr\.)(?<!\bNo\.)\s+(?=[A-Z])"
+)
+"""A sentence ends at a stop before a capital, but not after an abbreviation a
+place begins with, as "St. Louis"."""
 _LOCATED_RE = re.compile(
     r"\b(?:located (?:at|in)|based in|studios? in)\s+((?:\d+\w*\s+)*[A-Z].*)"
 )

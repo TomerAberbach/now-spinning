@@ -15,7 +15,7 @@ from ...playback import PlaybackEnded, PlaybackEvent
 from ...thread import to_thread
 from ..sinks import STOP_DEADLINE_S, EventSink
 from .draw.typeset import shaping_available
-from .idle import IdleScreens
+from .idle import IdleScreens, slot_of
 from .panel import Panel, open_panel
 from .render import Frame, FrameRenderer
 from .schedule import (
@@ -33,22 +33,12 @@ from .schedule import (
 from .screen import (
     BlankScreen,
     CardScreen,
-    ClockScreen,
-    CollectionScreen,
-    ConnectionsScreen,
-    DecadesScreen,
-    DistanceScreen,
     Drawable,
-    GenresScreen,
     HeldScreen,
     IdleScreen,
     LastTrackLine,
-    ListeningScreen,
-    MostPlayedScreen,
-    OriginsScreen,
     Screen,
     StatusScreen,
-    TraceScreen,
     is_idle,
     last_played_after,
     screen_for,
@@ -404,6 +394,7 @@ def _supersedes(newer: Screen, older: Screen) -> bool:
 
 
 def _screen_name(screen: Drawable) -> str:
+    """An idle screen by its slot in the rotation."""
     match screen:
         case StatusScreen():
             return f"status:{screen.kind.value}"
@@ -411,23 +402,5 @@ def _screen_name(screen: Drawable) -> str:
             return "card"
         case BlankScreen():
             return "blank"
-        case ListeningScreen():
-            return "listening"
-        case DistanceScreen():
-            return "distance"
-        case TraceScreen():
-            return "trace"
-        case ClockScreen():
-            return "clock"
-        case DecadesScreen():
-            return "decades"
-        case ConnectionsScreen():
-            return "connections"
-        case CollectionScreen():
-            return "collection"
-        case GenresScreen():
-            return "genres"
-        case MostPlayedScreen():
-            return "most_played"
-        case OriginsScreen():
-            return "origins"
+        case _:
+            return slot_of(screen).value

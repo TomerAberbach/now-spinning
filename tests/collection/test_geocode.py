@@ -216,6 +216,19 @@ def test_a_british_postcode_agrees_by_its_district() -> None:
     assert not place_agrees(address, {"city": "London", "postcode": "W8 5SA"})
 
 
+def test_a_town_named_only_by_the_street_does_not_agree() -> None:
+    assert not place_agrees(
+        "1 Brighton Road, Croydon CR0 2AA, UK",
+        {"town": "Brighton", "postcode": "BN1 1AA"},
+    )
+
+
+def test_a_company_form_is_not_a_place() -> None:
+    contact = "Acme Records, Inc.\n\nNashville, Tennessee"
+
+    assert address_queries(contact)[0] == "Nashville, Tennessee"
+
+
 def test_a_place_named_only_by_its_state_does_not_agree() -> None:
     assert not place_agrees(
         "799 Seventh Avenue, New York, NY 10019",

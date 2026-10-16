@@ -417,11 +417,22 @@ def release_with_tracklist(tracklist: list[dict[str, Any]]) -> Release:
             "Williamsburg, Brooklyn NYC",
         ),
         (
+            "A studio located in St. Louis, Missouri. It opened in 1970.",
+            "St. Louis, Missouri",
+        ),
+        (
             "Recording studios in Valley Village, California, USA.",
             "Valley Village, California, USA",
         ),
     ],
-    ids=["a street", "a town", "a suburb described", "a clause after", "plural"],
+    ids=[
+        "a street",
+        "a town",
+        "a suburb described",
+        "a clause after",
+        "an abbreviation",
+        "plural",
+    ],
 )
 def test_a_description_says_where_the_company_is(profile: str, place: str) -> None:
     assert described_place(profile) == place

@@ -40,6 +40,7 @@ from .screen import (
     Drawable,
     GenreBand,
     GenresScreen,
+    IdleDrawable,
     ListeningScreen,
     MostPlayedRow,
     MostPlayedScreen,
@@ -83,31 +84,28 @@ def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
     """The slots to try for the screen after ``showing``, in order. An idle
     screen's own slot comes last, so a rotation with nothing else to show
     draws it afresh."""
-    match showing:
-        case ListeningScreen():
-            slot = IdleSlot.LISTENING
-        case DistanceScreen():
-            slot = IdleSlot.DISTANCE
-        case TraceScreen():
-            slot = IdleSlot.TRACE
-        case ClockScreen():
-            slot = IdleSlot.CLOCK
-        case DecadesScreen():
-            slot = IdleSlot.DECADES
-        case ConnectionsScreen():
-            slot = IdleSlot.CONNECTIONS
-        case CollectionScreen():
-            slot = IdleSlot.COLLECTION
-        case GenresScreen():
-            slot = IdleSlot.GENRES
-        case MostPlayedScreen():
-            slot = IdleSlot.MOST_PLAYED
-        case OriginsScreen():
-            slot = IdleSlot.ORIGINS
-        case _:
-            return ROTATION
-    at = ROTATION.index(slot)
+    if not isinstance(showing, IdleDrawable):
+        return ROTATION
+    at = ROTATION.index(slot_of(showing))
     return ROTATION[at + 1 :] + ROTATION[: at + 1]
+
+
+def slot_of(screen: IdleDrawable) -> IdleSlot:
+    return _SLOTS[type(screen)]
+
+
+_SLOTS: dict[type[IdleDrawable], IdleSlot] = {
+    ListeningScreen: IdleSlot.LISTENING,
+    DistanceScreen: IdleSlot.DISTANCE,
+    TraceScreen: IdleSlot.TRACE,
+    ClockScreen: IdleSlot.CLOCK,
+    DecadesScreen: IdleSlot.DECADES,
+    ConnectionsScreen: IdleSlot.CONNECTIONS,
+    CollectionScreen: IdleSlot.COLLECTION,
+    GenresScreen: IdleSlot.GENRES,
+    MostPlayedScreen: IdleSlot.MOST_PLAYED,
+    OriginsScreen: IdleSlot.ORIGINS,
+}
 
 
 class IdleScreens:
@@ -400,11 +398,22 @@ def _traced(path: Path) -> TraceScreen | None:
     tracks = [(start, end) for start, end in stretches if end - start >= MIN_TRACK_S]
     if named is None or len(tracks) < MIN_TRACKS:
         return None
-    block_ms, levels = trace(spans)
-    per_second = max(1, round(1000 / block_ms))
+    # The time base counts from the process's start, so the trace is laid
+    # from the journal's first block rather than from there.
+    began = min((span.start_t for span in spans), default=0.0)
+    block_ms, levels = trace(
+        Span(span.start_t - began, span.block_ms, span.dbfs) for span in spans
+    )
+    slots_a_second = 1000 / block_ms
+    per_second = max(1, round(slots_a_second))
     lines = [
         _seconds(
-            levels[round(start * per_second) : round(end * per_second)], per_second
+            levels[
+                round((start - began) * slots_a_second) : round(
+                    (end - began) * slots_a_second
+                )
+            ],
+            per_second,
         )
         for start, end in tracks
     ]
@@ -513,8 +522,10 @@ def _minutes_of(listen: ListenLine, zone: tzinfo | None) -> Iterator[tuple[int, 
     at, ends_at = listen.started_at, listen.ends_at
     while at < ends_at:
         local = at.astimezone(zone)
-        minute_ends = local.replace(second=0, microsecond=0) + timedelta(minutes=1)
-        until = min(ends_at, minute_ends)
+        # Stepped on the absolute clock, since local arithmetic across a fall
+        # back lands in the first of the repeated hours, behind ``at``.
+        into_minute = timedelta(seconds=local.second, microseconds=local.microsecond)
+        until = min(ends_at, at - into_minute + timedelta(minutes=1))
         yield local.hour * 60 + local.minute, (until - at).total_seconds()
         at = until
 
@@ -607,7 +618,7 @@ def connections_screen(releases: Sequence[Release]) -> ConnectionsScreen | None:
         subheading=(
             f"{names[top_key]} is credited on {len(shared[top_key])}, drawn in black."
         ),
-        records=len(ordered),
+        releases=len(ordered),
         arcs=tuple(
             Arc(start, end, shared=weight, marked=(start, end) in marked)
             for (start, end), weight in sorted(weights.items())
