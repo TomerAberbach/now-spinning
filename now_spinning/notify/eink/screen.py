@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
@@ -122,18 +123,32 @@ class Origin:
     place: Place
 
 
-def origin_text(origin: Origin) -> str:
-    """Its stages and the company: "Recorded and mixed at A&R Studios"."""
-    phrases = [
-        "sleeve printed" if stage is Stage.PRINTED else stage.value
-        for stage in origin.stages
+def origin_texts(origins: Iterable[Origin]) -> list[str]:
+    """The stages and the companies that did them, one phrase for the
+    companies that did the same stages, in the order each first appears:
+    "Recorded and mixed at A&R Studios", "Recorded at Forum Theatre and
+    Capitol Studios"."""
+    companies: dict[tuple[Stage, ...], list[str]] = {}
+    for origin in origins:
+        companies.setdefault(origin.stages, []).append(origin.company)
+    return [
+        f"{_capitalized(_listed([_stage_phrase(stage) for stage in stages]))} "
+        f"at {_listed(names)}"
+        for stages, names in companies.items()
     ]
-    done = (
-        phrases[0]
-        if len(phrases) == 1
-        else f"{', '.join(phrases[:-1])} and {phrases[-1]}"
-    )
-    return f"{done[0].upper()}{done[1:]} at {origin.company}"
+
+
+def _stage_phrase(stage: Stage) -> str:
+    return "sleeve printed" if stage is Stage.PRINTED else stage.value
+
+
+def _listed(words: list[str]) -> str:
+    """As "a, b and c"."""
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+def _capitalized(text: str) -> str:
+    return f"{text[0].upper()}{text[1:]}"
 
 
 def stage_label(origin: Origin) -> str:

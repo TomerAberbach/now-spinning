@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from .dither import ordered
 from .land import Line, land
-from .screen import OriginsScreen, origin_text, stage_label
+from .screen import OriginsScreen, origin_texts, stage_label
 from .status import HEADING_SIZE, TEXT_SIZE, draw_centered
 from .typeset import SERIF_DISPLAY, SERIF_TEXT, Typesetter
 
@@ -43,7 +43,7 @@ def draw_origins(
     caption = _caption_lines(
         typesetter,
         draw,
-        [origin_text(origin) for origin in origins_screen.origins],
+        origin_texts(origins_screen.origins),
         caption_font,
         room,
     )
