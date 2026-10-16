@@ -17,6 +17,7 @@ from .api import RATE_LIMIT, DiscogsApi, Gone
 from .documents import (
     UnexpectedPayload,
     formats_are_vinyl,
+    label_contact,
     master_id,
     normalize_release,
     required_listing,
@@ -73,10 +74,10 @@ class DiscogsSource(ReleaseSource, ContactSource):
     async def contact(self, company_id: int) -> str | None:
         async with aclosing(self._api()) as api:
             try:
-                contact = (await api.label(company_id)).get("contact_info")
+                label_document = await api.label(company_id)
             except Gone:
                 return None
-        return contact if isinstance(contact, str) else None
+        return label_contact(label_document)
 
     async def _release_if_new(
         self, api: DiscogsApi, listing_document: dict[str, Any], seen_ids: set[int]

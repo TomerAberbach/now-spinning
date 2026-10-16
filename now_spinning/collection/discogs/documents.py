@@ -275,3 +275,58 @@ def _companies(value: Any) -> tuple[Company, ...]:
         if isinstance(company_id, int) and name and role:
             found.append(Company(discogs_id=company_id, name=name, role=role))
     return tuple(found)
+
+
+def label_contact(label_document: dict[str, Any]) -> str | None:
+    """The company's contact block, then where its description says it is,
+    as a block of its own, so a reader of the first address finds the
+    description's only where the contact names none. None where neither
+    says anything."""
+    blocks = [
+        text.strip()
+        for text in (
+            label_document.get("contact_info"),
+            described_place(label_document.get("profile")),
+        )
+        if isinstance(text, str) and text.strip()
+    ]
+    return "\n\n".join(blocks) or None
+
+
+def described_place(profile: object) -> str | None:
+    """Where a description says the company is, from the first sentence
+    that says so: "located at 178 7th Avenue South in Greenwich Village, New
+    York City" is "178 7th Avenue South, Greenwich Village, New York City".
+    Only a place after such a phrase is read, because a description names
+    places for other reasons too, as a genre, an artist or a history."""
+    if not isinstance(profile, str):
+        return None
+    text = _MARKUP_RE.sub("", profile)
+    for sentence in _SENTENCE_RE.split(" ".join(text.split())):
+        found = _LOCATED_RE.search(sentence)
+        if found is None:
+            continue
+        place = _CLAUSE_RE.split(found.group(1).rstrip("."), maxsplit=1)[0]
+        parts = [
+            part.strip()
+            for part in re.sub(r" in ", ", ", place).split(",")
+            if part.strip() and not _DESCRIPTIVE_RE.match(part.strip())
+        ]
+        if parts:
+            return ", ".join(parts)
+    return None
+
+
+_MARKUP_RE = re.compile(r"\[[^\]]*\]|\([^)]*\)")
+"""Discogs's links, as "[a=Max Gordon]", and asides in parentheses."""
+
+_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+_LOCATED_RE = re.compile(
+    r"\b(?:located (?:at|in)|based in|studios? in)\s+((?:\d+\w*\s+)*[A-Z].*)"
+)
+_CLAUSE_RE = re.compile(
+    r"\s+(?:that|which|who|where|whose|owned|run|built|opened|founded|since|"
+    r"from|between|during|and|with|for)\b|;"
+)
+_DESCRIPTIVE_RE = re.compile(r"(?:a|an|the)\s", re.I)
+"""A part that describes rather than names, as "a suburb"."""

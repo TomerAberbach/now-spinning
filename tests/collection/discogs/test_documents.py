@@ -2,7 +2,11 @@ from typing import Any
 
 import pytest
 
-from now_spinning.collection.discogs.documents import normalize_release
+from now_spinning.collection.discogs.documents import (
+    described_place,
+    label_contact,
+    normalize_release,
+)
 from now_spinning.collection.release import Release, VinylFormat
 from tests.collection.discogs.fakes import (
     FakeDiscogs,
@@ -384,3 +388,70 @@ def test_an_index_track_with_a_position_and_no_movements_is_a_track() -> None:
 def release_with_tracklist(tracklist: list[dict[str, Any]]) -> Release:
     document = release_document(1, "AlbumSession") | {"tracklist": tracklist}
     return normalize_release(document, listing_entry(1), None)
+
+
+@pytest.mark.parametrize(
+    "profile,place",
+    [
+        (
+            "The Village Vanguard is a jazz club located at 178 7th Avenue South "
+            "in Greenwich Village, New York City. The club was opened at this "
+            "location on February 22, 1935, by [A=Max Gordon] (1903-1989).",
+            "178 7th Avenue South, Greenwich Village, New York City",
+        ),
+        (
+            "Studio located in Nederland, Colorado, USA.\r\n\r\nCaribou Ranch "
+            "was a recording studio built by producer [a=James William Guercio] "
+            "in 1972 in a converted barn.",
+            "Nederland, Colorado, USA",
+        ),
+        (
+            "Recording studio owned and run by [a966295], located in Morningside, "
+            "a suburb in Auckland, New Zealand.",
+            "Morningside, Auckland, New Zealand",
+        ),
+        (
+            "The Bunker, Brooklyn (aka [l=The Bunker Studio]) is a recording "
+            "studio in Williamsburg, Brooklyn NYC that is owned and operated by "
+            "musician/engineers [a=John Davis (6)].",
+            "Williamsburg, Brooklyn NYC",
+        ),
+        (
+            "Recording studios in Valley Village, California, USA.",
+            "Valley Village, California, USA",
+        ),
+    ],
+    ids=["a street", "a town", "a suburb described", "a clause after", "plural"],
+)
+def test_a_description_says_where_the_company_is(profile: str, place: str) -> None:
+    assert described_place(profile) == place
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        "Capitol Records Distribution Corporation announced in 1968 the purchase "
+        "of land in Winchester, Virginia for a new record and tape production "
+        "plant.",
+        "A studio favoured by Chicago blues players.",
+        "Recorded in the studio in the 1970s.",
+        "",
+    ],
+    ids=["a history", "a genre", "no place after the phrase", "empty"],
+)
+def test_a_description_that_does_not_say_where_the_company_is_names_nothing(
+    profile: str,
+) -> None:
+    assert described_place(profile) is None
+
+
+def test_the_description_follows_the_contact_as_a_block_of_its_own() -> None:
+    contact = label_contact(
+        {
+            "contact_info": "info@figure8recording.com",
+            "profile": "Recording studio in Prospect Heights, Brooklyn, USA.",
+        }
+    )
+
+    assert contact == ("info@figure8recording.com\n\nProspect Heights, Brooklyn, USA")
+    assert label_contact({"contact_info": "", "profile": ""}) is None
