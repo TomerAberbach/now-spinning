@@ -7,7 +7,6 @@ import asyncio
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import date, datetime, time, timedelta, tzinfo
-from enum import StrEnum
 from pathlib import Path
 from typing import NamedTuple
 
@@ -42,7 +41,7 @@ from .screen import (
     Drawable,
     GenreBand,
     GenresScreen,
-    IdleDrawable,
+    IdleSlot,
     ListeningScreen,
     MostPlayedRow,
     MostPlayedScreen,
@@ -52,52 +51,8 @@ from .screen import (
     TraceScreen,
     is_end_of_record,
     is_idle,
+    slots_from,
 )
-
-
-class IdleSlot(StrEnum):
-    LISTENING = "listening"
-    DISTANCE = "distance"
-    TRACE = "trace"
-    CLOCK = "clock"
-    DECADES = "decades"
-    CONNECTIONS = "connections"
-    COLLECTION = "collection"
-    GENRES = "genres"
-    MOST_PLAYED = "most_played"
-    ORIGINS = "origins"
-
-
-ROTATION = tuple(IdleSlot)
-"""In the order the slots are declared."""
-
-
-def slots_after(showing: Drawable | None) -> tuple[IdleSlot, ...]:
-    """The slots to try for the screen after ``showing``, in order. An idle
-    screen's own slot comes last, so a rotation with nothing else to show
-    paints it afresh."""
-    if not isinstance(showing, IdleDrawable):
-        return ROTATION
-    at = ROTATION.index(slot_of(showing))
-    return ROTATION[at + 1 :] + ROTATION[: at + 1]
-
-
-def slot_of(screen: IdleDrawable) -> IdleSlot:
-    return _SLOTS[type(screen)]
-
-
-_SLOTS: dict[type[IdleDrawable], IdleSlot] = {
-    ListeningScreen: IdleSlot.LISTENING,
-    DistanceScreen: IdleSlot.DISTANCE,
-    TraceScreen: IdleSlot.TRACE,
-    ClockScreen: IdleSlot.CLOCK,
-    DecadesScreen: IdleSlot.DECADES,
-    ConnectionsScreen: IdleSlot.CONNECTIONS,
-    CollectionScreen: IdleSlot.COLLECTION,
-    GenresScreen: IdleSlot.GENRES,
-    MostPlayedScreen: IdleSlot.MOST_PLAYED,
-    OriginsScreen: IdleSlot.ORIGINS,
-}
 
 
 class IdleScreens:
@@ -139,15 +94,16 @@ class IdleScreens:
         """Whether there is a history to build the rotation from."""
         return self._history_reader is not None
 
-    async def next_screen(self, showing: Drawable | None) -> Drawable:
-        """Where no slot has anything to show, an end of record is painted again
-        and anything else gives way to a blank. The collection is read on the
-        loop, because it builds the view it answers with as it is read."""
+    async def next_screen(self, showing: Drawable | None, first: IdleSlot) -> Drawable:
+        """The slots are tried in rotation order from ``first``. Where no slot
+        has anything to show, an end of record is painted again and anything
+        else gives way to a blank. The collection is read on the loop, because
+        it builds the view it answers with as it is read."""
         if self._history_reader is not None:
             releases = () if self._collection is None else self._collection.releases
             history = await to_thread(self._history_reader.read)
             now = self._wall_clock()
-            for slot in slots_after(showing):
+            for slot in slots_from(first):
                 screen = await self._screen(slot, history, releases, now)
                 if screen is not None:
                     return screen

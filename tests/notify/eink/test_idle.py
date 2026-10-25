@@ -27,9 +27,7 @@ from now_spinning.history.lines import (
 )
 from now_spinning.notify.eink.idle import (
     QUIET,
-    ROTATION,
     IdleScreens,
-    IdleSlot,
     clock_screen,
     collection_screen,
     connections_screen,
@@ -41,23 +39,21 @@ from now_spinning.notify.eink.idle import (
     night_left,
     origins_screen,
     recently_played,
-    slot_of,
-    slots_after,
     trace_screen,
 )
 from now_spinning.notify.eink.screen import (
+    ROTATION,
     Arc,
-    CardScreen,
     ClockScreen,
     CollectionScreen,
     ConnectionsScreen,
     DecadeBar,
     DecadesScreen,
     DistanceScreen,
-    Drawable,
     GenreBand,
     GenresScreen,
     IdleDrawable,
+    IdleSlot,
     ListeningScreen,
     MostPlayedRow,
     MostPlayedScreen,
@@ -65,9 +61,8 @@ from now_spinning.notify.eink.screen import (
     OriginsScreen,
     ReleaseLine,
     Stage,
-    StatusKind,
-    StatusScreen,
     TraceScreen,
+    slot_of,
 )
 from now_spinning.units import Units
 from tests import fakes
@@ -123,48 +118,6 @@ def test_every_idle_screen_has_a_slot_of_its_own() -> None:
 
     assert {type(screen) for screen in screens} == set(get_args(IdleDrawable))
     assert [slot_of(screen) for screen in screens] == list(ROTATION)
-
-
-@pytest.mark.parametrize(
-    "showing,slots",
-    [
-        (LISTENING_SCREEN, (*ROTATION[1:], IdleSlot.LISTENING)),
-        (DISTANCE_SCREEN, (*ROTATION[2:], *ROTATION[:2])),
-        (TRACE_SCREEN, (*ROTATION[3:], *ROTATION[:3])),
-        (CLOCK_SCREEN, (*ROTATION[4:], *ROTATION[:4])),
-        (DECADES_SCREEN, (*ROTATION[5:], *ROTATION[:5])),
-        (CONNECTIONS_SCREEN, (*ROTATION[6:], *ROTATION[:6])),
-        (COLLECTION_SCREEN, (*ROTATION[7:], *ROTATION[:7])),
-        (GENRES_SCREEN, (*ROTATION[8:], *ROTATION[:8])),
-        (MOST_PLAYED_SCREEN, (IdleSlot.ORIGINS, *ROTATION[:9])),
-        (ORIGINS_SCREEN, ROTATION),
-        (StatusScreen(StatusKind.END_OF_SIDE), ROTATION),
-        (
-            StatusScreen(StatusKind.END_OF_SIDE, suggestion_line=RECORD_LINE),
-            ROTATION,
-        ),
-        (None, ROTATION),
-    ],
-    ids=[
-        "listening",
-        "distance",
-        "trace",
-        "clock",
-        "decades",
-        "connections",
-        "collection",
-        "genres",
-        "most played",
-        "origins",
-        "end of side",
-        "end of record",
-        "nothing",
-    ],
-)
-def test_the_rotation_runs_in_a_fixed_cycle(
-    showing: Drawable | None, slots: tuple[IdleSlot, ...]
-) -> None:
-    assert slots_after(showing) == slots
 
 
 NOW = datetime(2026, 10, 14, 12, 0, tzinfo=UTC)
@@ -248,20 +201,6 @@ def test_the_night_has_until_its_end_hour_left(
     at = datetime(2026, 10, 12, hour, 0, tzinfo=UTC)
 
     assert night_left(at, UTC, start_hour=start_hour, end_hour=end_hour) == left
-
-
-def test_a_card_is_not_an_idle_screen() -> None:
-    card_screen = CardScreen(
-        title="Eden",
-        artist="Talk Talk",
-        release_title="Spirit of Eden",
-        side="A",
-        number="2",
-        progress=None,
-        next_track=None,
-    )
-
-    assert slots_after(card_screen) == ROTATION
 
 
 @pytest.mark.parametrize(
@@ -968,13 +907,15 @@ async def test_the_origins_come_from_the_places_known_and_the_rest_are_looked_up
         zone=UTC,
     )
 
-    first = await idle_screens.next_screen(MOST_PLAYED_SCREEN)
+    first = await idle_screens.next_screen(MOST_PLAYED_SCREEN, IdleSlot.ORIGINS)
     later = first
     try:
         async with asyncio.timeout(2):
             while later == first:
                 await asyncio.sleep(0.01)
-                later = await idle_screens.next_screen(MOST_PLAYED_SCREEN)
+                later = await idle_screens.next_screen(
+                    MOST_PLAYED_SCREEN, IdleSlot.ORIGINS
+                )
     finally:
         await idle_screens.aclose()
 

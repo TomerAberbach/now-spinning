@@ -51,7 +51,7 @@ card, so the panel does not flicker through a status at every track boundary.
 | `track_identified`                     | The card.                                                                                                                                                                |
 | `track_ended`                          | Held. A bar within 5% of its end is painted full, because the playhead stops where the gap began, seconds short of the track's duration.                                 |
 | `track_ended` with `side_ended`        | Held. Falls back to a bare *End of side* after 25 s, though the `playback_ended` behind it, with the fact and the suggestion, arrives sooner when the lookups are quick. |
-| `playback_ended`, needle lifted        | The idle rotation, from its first screen.                                                                                                                                |
+| `playback_ended`, needle lifted        | The idle rotation, back where the record interrupted it.                                                                                                                 |
 | `playback_ended`, side or record ended | *End of side*, with the fact and the suggestion.                                                                                                                         |
 
 ### Standing screens
@@ -76,7 +76,11 @@ stateDiagram-v2
 ## The idle rotation
 
 Between records the panel moves to the next idle screen every 3 hours, taking
-turns.
+turns. A record put on interrupts the rotation, and the rotation returns to
+where it left off once the record's screens give way. A screen that stood at
+least half its 3 hours counts as seen, so the rotation goes on with the screen
+after it. A screen cut shorter is shown again. The process keeps this in memory,
+so the rotation starts from its first screen after a restart.
 
 - **Listening**: a year of days as a grid of cells, a column a week, each shaded
   by the minutes listened that day: none, under 45, under 90, under 180, and
@@ -303,16 +307,17 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
 
 - `now_spinning/notify/eink/sink.py`: the event sink, its worker task and the
   turn that picks the next screen or the due timer.
-- `now_spinning/notify/eink/screen.py`: the screen types and which event selects
-  which. `screens/` draws each of them, one module a screen, and `render.py`
-  turns a screen into a frame and its strip.
+- `now_spinning/notify/eink/screen.py`: the screen types, which event selects
+  which, and the idle rotation's cycle of slots. `screens/` draws each of them,
+  one module a screen, and `render.py` turns a screen into a frame and its
+  strip.
 - `now_spinning/notify/eink/draw/`: what the screens are drawn with. `text.py`
   places type, `sheets.py` holds the grays a screen fills, dithered by
   `dither.py`, and the fine lines it draws larger and shrinks, `cells.py` holds
   the cells and the legend the grids share, and `typeset.py` shapes the type.
-- `now_spinning/notify/eink/idle.py`: the idle rotation's cycle, the listening
-  tally, the distance, trace, clock, decades, connections, collection, genres
-  and most played screens' text and the night.
+- `now_spinning/notify/eink/idle.py`: the listening tally, the distance, trace,
+  clock, decades, connections, collection, genres and most played screens' text
+  and the night.
 - `now_spinning/notify/eink/groove.py`: the groove traced, worked back from each
   playback. `cities.py` names a city as far, from `cities.json`, which
   `scripts/cities.py` copies from GeoNames.
@@ -322,8 +327,8 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
   come from are in `idle.py`, and the companies are placed by
   `collection/places.py`'s `PlaceLocator`, which the facts share.
 - `now_spinning/notify/eink/schedule.py`: the refresh decision, the timers
-  (grace, idle rotation, bar tick, sleep, anti-burn-in, retry) and their timings
-  (`RefreshPolicy`).
+  (grace, idle rotation, bar tick, sleep, anti-burn-in, retry), their timings
+  (`RefreshPolicy`), and the idle screen a record interrupted (`Interrupted`).
 - `now_spinning/notify/eink/panel.py`: the hardware. Its comments contain the
   waveform and register reasons, the chip-select parking and the deep clean.
 - `now_spinning/notify/eink/selftest.py`: `python -m now_spinning.notify.eink`.

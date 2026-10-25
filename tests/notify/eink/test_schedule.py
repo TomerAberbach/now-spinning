@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
@@ -23,7 +24,9 @@ from now_spinning.notify.eink.schedule import (
 from now_spinning.notify.eink.screen import (
     BlankScreen,
     CardScreen,
+    DistanceScreen,
     Drawable,
+    IdleSlot,
     ListeningScreen,
     ReleaseLine,
     Screen,
@@ -73,6 +76,8 @@ def showing(
 
 
 NEEDLE_DOWN_SCREEN = StatusScreen(StatusKind.NEEDLE_DOWN)
+ROTATING_EVERY_300_S = replace(POLICY, idle_interval_s=300)
+DISTANCE_SCREEN = DistanceScreen(heading="1 mile of groove", subheading=None)
 
 
 @pytest.mark.parametrize(
@@ -574,3 +579,61 @@ def test_a_paint_that_succeeded_ends_the_failure_streak() -> None:
 
     assert state.failing
     assert not state.after_paint(NEEDLE_DOWN_SCREEN, 70.0, in_part=False).failing
+
+
+@pytest.mark.parametrize(
+    "screen,slot",
+    [
+        (LISTENING_SCREEN, IdleSlot.DISTANCE),
+        (END_OF_SIDE_SCREEN, IdleSlot.LISTENING),
+        (SUGGESTION_SCREEN, IdleSlot.LISTENING),
+        (card_screen(), IdleSlot.LISTENING),
+    ],
+    ids=["idle", "end of side", "end of record", "card"],
+)
+def test_the_rotation_goes_on_after_the_idle_screen_showing_or_from_its_start(
+    screen: Drawable, slot: IdleSlot
+) -> None:
+    assert showing(screen).first_slot(POLICY) == slot
+
+
+def test_nothing_painted_starts_the_rotation_from_its_start() -> None:
+    assert PanelState().first_slot(POLICY) == IdleSlot.LISTENING
+
+
+@pytest.mark.parametrize(
+    "stood_s,slot",
+    [(149.0, IdleSlot.LISTENING), (150.0, IdleSlot.DISTANCE)],
+    ids=["cut short", "seen"],
+)
+def test_a_record_returns_the_rotation_to_the_screen_it_interrupted(
+    stood_s: float, slot: IdleSlot
+) -> None:
+    state = showing(LISTENING_SCREEN).after_paint(
+        NEEDLE_DOWN_SCREEN, stood_s, in_part=False
+    )
+
+    assert state.first_slot(ROTATING_EVERY_300_S) == slot
+
+
+def test_the_screens_of_a_record_keep_the_screen_it_interrupted() -> None:
+    state = (
+        showing(LISTENING_SCREEN)
+        .after_paint(NEEDLE_DOWN_SCREEN, 100.0, in_part=False)
+        .after_paint(card_screen(), 200.0, in_part=False)
+        .after_paint(END_OF_SIDE_SCREEN, 2000.0, in_part=False)
+    )
+
+    assert state.first_slot(ROTATING_EVERY_300_S) == IdleSlot.LISTENING
+
+
+def test_an_idle_screen_painted_forgets_the_screen_interrupted() -> None:
+    state = (
+        showing(LISTENING_SCREEN)
+        .after_paint(NEEDLE_DOWN_SCREEN, 100.0, in_part=False)
+        .after_paint(DISTANCE_SCREEN, 200.0, in_part=False)
+        .after_paint(NEEDLE_DOWN_SCREEN, 300.0, in_part=False)
+    )
+
+    assert state.interrupted is not None
+    assert state.interrupted.slot is IdleSlot.DISTANCE

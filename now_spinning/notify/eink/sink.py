@@ -15,7 +15,7 @@ from ...playback import PlaybackEnded, PlaybackEvent
 from ...thread import to_thread
 from ..sinks import STOP_DEADLINE_S, EventSink
 from .draw.typeset import shaping_available
-from .idle import IdleScreens, slot_of
+from .idle import IdleScreens
 from .panel import Panel, open_panel
 from .render import Frame, FrameRenderer
 from .schedule import (
@@ -42,6 +42,7 @@ from .screen import (
     is_idle,
     last_played_after,
     screen_for,
+    slot_of,
 )
 
 
@@ -234,7 +235,9 @@ class EinkSink(EventSink, ScreenControl):
         """The screen painted, or why none was."""
         showing = self.showing
         try:
-            screen = await self._idle_screens.next_screen(showing)
+            screen = await self._idle_screens.next_screen(
+                showing, self._state.first_slot(self._policy)
+            )
         except Exception as error:
             self._failed(error)
             return _Unpainted.FAILED

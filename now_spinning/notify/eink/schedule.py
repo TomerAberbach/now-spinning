@@ -5,15 +5,19 @@ from math import inf
 from typing import Generic, TypeVar
 
 from .screen import (
+    ROTATION,
     BlankScreen,
     CardScreen,
     Drawable,
+    IdleSlot,
     Screen,
     StatusScreen,
     bar,
     is_end_of_record,
     is_end_of_side,
     is_idle,
+    slot_after,
+    slot_of,
 )
 
 S = TypeVar("S", bound=Screen)
@@ -39,6 +43,9 @@ class RefreshPolicy:
     idle_interval_s: float = 3 * 3600
     """How long an end of record or an idle screen stands before the idle rotation moves
     on."""
+    seen_fraction: float = 0.5
+    """The share of ``idle_interval_s`` an idle screen stands before a record put on
+    counts it as seen, so the rotation moves on past it rather than showing it again."""
     anti_burn_in_s: float = 12 * 3600
     """The manual asks for a refresh at least every 24 h against burn-in."""
     min_progress_refresh_s: float
@@ -103,6 +110,15 @@ class PanelTimer:
 
 
 @dataclass(frozen=True)
+class Interrupted:
+    """The slot of the idle screen a record took the panel from, and how long the
+    screen had stood."""
+
+    slot: IdleSlot
+    stood_s: float
+
+
+@dataclass(frozen=True)
 class PanelState:
     painted: Timed[Drawable] | None = None
     """What the panel holds. Not every arrival is painted (a gap and an unidentified
@@ -126,6 +142,9 @@ class PanelState:
     rotation_due_at: float | None = None
     """A rotation asked for outside the screens' own timers, as at startup. A paint or
     an event clears it."""
+    interrupted: Interrupted | None = None
+    """The idle screen the rotation returns to. Set when another screen replaces an
+    idle one, and cleared when an idle screen is painted."""
 
     def arrived(self, screen: Screen, at: float) -> PanelState:
         """An event takes over from a rotation asked for before it."""
@@ -147,7 +166,16 @@ class PanelState:
             failed_at=None,
             idle_resumes_at=None,
             rotation_due_at=None,
+            interrupted=self._interrupted_by(screen, at),
         )
+
+    def _interrupted_by(self, screen: Drawable, at: float) -> Interrupted | None:
+        if is_idle(screen):
+            return None
+        painted = self.painted
+        if painted is not None and is_idle(painted.screen):
+            return Interrupted(slot_of(painted.screen), at - painted.at)
+        return self.interrupted
 
     def after_failure(self, at: float) -> PanelState:
         # An awake panel keeps the sleep it had, or every retry would push it
@@ -228,6 +256,18 @@ class PanelState:
         rotation leaves up until its time is out."""
         until = self.standing_until(policy)
         return until is not None and now < until
+
+    def first_slot(self, policy: RefreshPolicy) -> IdleSlot:
+        """The slot the idle rotation tries first. That is the slot a record
+        interrupted, or the one after it where its screen stood long enough to
+        count as seen. Otherwise it is the slot after the idle screen showing,
+        so a rotation with nothing else to show paints that screen afresh."""
+        if (interrupted := self.interrupted) is not None:
+            seen = interrupted.stood_s >= policy.idle_interval_s * policy.seen_fraction
+            return slot_after(interrupted.slot) if seen else interrupted.slot
+        if is_idle(showing := self.showing):
+            return slot_after(slot_of(showing))
+        return ROTATION[0]
 
     def due(self, now: float, *, policy: RefreshPolicy) -> PanelTimer | None:
         return next(

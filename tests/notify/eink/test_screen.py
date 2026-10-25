@@ -1,7 +1,16 @@
 import pytest
 
 from now_spinning.collection.places import Place
-from now_spinning.notify.eink.screen import Origin, Stage, origin_texts, stage_label
+from now_spinning.notify.eink.screen import (
+    ROTATION,
+    IdleSlot,
+    Origin,
+    Stage,
+    origin_texts,
+    slot_after,
+    slots_from,
+    stage_label,
+)
 
 HACKENSACK = Place(latitude=40.8845, longitude=-74.0578)
 
@@ -43,3 +52,12 @@ def test_an_origin_is_labelled_with_its_stages() -> None:
     origin = Origin("Van Gelder Studio", (Stage.RECORDED, Stage.CUT), HACKENSACK)
 
     assert stage_label(origin) == "Recorded · Cut"
+
+
+def test_the_rotation_runs_in_a_fixed_cycle() -> None:
+    assert slots_from(IdleSlot.LISTENING) == ROTATION
+    assert slots_from(IdleSlot.ORIGINS) == (IdleSlot.ORIGINS, *ROTATION[:-1])
+
+
+def test_the_slot_after_the_last_is_the_first() -> None:
+    assert slot_after(IdleSlot.ORIGINS) == IdleSlot.LISTENING

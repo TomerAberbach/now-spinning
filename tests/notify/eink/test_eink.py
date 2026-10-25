@@ -1861,6 +1861,56 @@ async def test_the_rotation_moves_from_listening_to_the_distance(
     assert isinstance(painted_screen(sink), DistanceScreen)
 
 
+@pytest.mark.parametrize("ended", [False, True], ids=["needle lifted", "side ended"])
+async def test_after_a_record_the_rotation_returns_to_a_screen_cut_short(
+    tmp_path: Path, ended: bool
+) -> None:
+    clock = fakes.Clock()
+    sink = sink_rotating_every_300_s(tmp_path, clock)
+    await show(sink, identified_event(), lifted())
+    clock.advance(300)
+    await sink.step()
+    assert isinstance(painted_screen(sink), DistanceScreen)
+
+    clock.advance(149)
+    if ended:
+        await play_a_side(sink, clock)
+    else:
+        await show(sink, needle_dropped(), identified_event(), lifted())
+
+    assert isinstance(painted_screen(sink), DistanceScreen)
+
+
+async def test_after_a_record_the_rotation_goes_on_past_a_screen_seen_half_its_time(
+    tmp_path: Path,
+) -> None:
+    clock = fakes.Clock()
+    sink = sink_rotating_every_300_s(tmp_path, clock)
+    await show(sink, identified_event(), lifted())
+    assert isinstance(painted_screen(sink), ListeningScreen)
+
+    clock.advance(150)
+    await play_a_side(sink, clock)
+
+    assert isinstance(painted_screen(sink), DistanceScreen)
+
+
+def sink_rotating_every_300_s(directory: Path, clock: fakes.Clock) -> EinkSink:
+    return sink_with(
+        FakePanel(),
+        policy=replace(POLICY, idle_interval_s=300, end_of_side_standing_s=60),
+        clock=clock,
+        idle_screens=idle_screens_over_a_history(directory),
+    )
+
+
+async def play_a_side(sink: EinkSink, clock: fakes.Clock) -> None:
+    """Through its end of side and the 60 s it stands."""
+    await show(sink, needle_dropped(), identified_event(), side_ran_out(), side_over())
+    clock.advance(60)
+    await sink.step()
+
+
 async def test_a_screen_request_shows_the_next_idle_screen(tmp_path: Path) -> None:
     sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
     await show(sink, identified_event(), lifted())

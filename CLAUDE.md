@@ -94,8 +94,9 @@ now-spinning
 │       ├── suggester.py      # Picks the suggestion for a record ending
 │       └── eink/             # The Waveshare panel sink
 │           ├── sink.py       # EinkSink: the event sink, its task and its schedule
-│           ├── screen.py     # What should be shown: card, status, blank, held, idle
-│           ├── idle.py       # The idle rotation: its cycle, its screens' data, the night
+│           ├── screen.py     # What should be shown: card, status, blank, held, idle;
+│           │                 # the rotation's cycle of slots
+│           ├── idle.py       # The idle rotation: its screens' data, the night
 │           ├── render.py     # Screen to frame, through screens/
 │           ├── groove.py     # How far the needle has traced, from each playback
 │           ├── cities.py     # A city as far from home, from cities.json (GeoNames)
