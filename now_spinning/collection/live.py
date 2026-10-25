@@ -196,10 +196,7 @@ class LiveCollection(Collection):
         journal.write(
             entries.CollectionAdditions(
                 added=len(added_releases),
-                releases=tuple(
-                    f'{release.artist} — "{release.title}"'
-                    for release in added_releases
-                ),
+                releases=tuple(release.name for release in added_releases),
             )
         )
         return True

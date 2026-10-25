@@ -164,7 +164,7 @@ def format_report(report: list[tuple[Release, list[ReportRow]]]) -> str:
         return "All observed durations agree with Discogs."
     lines: list[str] = []
     for release, rows in report:
-        lines.append(f"{release.artist} — {release.title} ({release.discogs_id})")
+        lines.append(f"{release.name} ({release.discogs_id})")
         for row in rows:
             if row.discogs_ms is None:
                 kind, discogs = "missing on Discogs", "—"

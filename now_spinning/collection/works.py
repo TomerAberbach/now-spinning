@@ -105,8 +105,8 @@ class WorkCache:
     def _overlaid(
         self, release: Release, track: Track, durations: dict[str, int]
     ) -> Track:
-        if track.work is None:
-            facts = self.facts(release.credit(track), track.title)
+        if track.work is None and (credit := release.credit(track)) is not None:
+            facts = self.facts(credit, track.title)
             if facts is not None:
                 track = replace(track, work=facts)
         if track.duration_ms is None and (duration := durations.get(track.position)):
@@ -139,11 +139,14 @@ class WorkCache:
         self, releases: Sequence[Release], *, now: datetime, ttl: timedelta
     ) -> list[tuple[str, str]]:
         """The credits and titles nothing was learned for within ``ttl``,
-        each once, in tracklist order."""
+        each once, in tracklist order. A track credited to no one is skipped,
+        because a work is filed under its artist."""
         pending: dict[str, tuple[str, str]] = {}
         for release in releases:
             for track in release.tracks:
                 credit = release.credit(track)
+                if credit is None:
+                    continue
                 key = _key(credit, track.title)
                 if key in pending:
                     continue
@@ -459,7 +462,8 @@ async def durations_of(release: Release, source: WorkSource) -> LentDurations | 
     title's base and the first credit, because a subtitle and a second
     credit are spelled differently on every service."""
     filed_releases = await source.releases_titled(
-        base_title(release.title), credit_parts(release.artist)[0]
+        base_title(release.title),
+        None if release.artist is None else credit_parts(release.artist)[0],
     )
     candidates = [
         filed_release

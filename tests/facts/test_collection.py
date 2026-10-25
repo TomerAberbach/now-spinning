@@ -117,11 +117,11 @@ def test_another_pressing_of_the_record_is_not_another_record_by_the_act() -> No
 
 
 def test_compilations_are_not_records_by_one_act() -> None:
-    this_release = release(1, artist="Various")
+    this_release = release(1, artist=None)
     releases = [
         this_release,
-        release(2, artist="Various"),
-        release(3, artist="Various"),
+        release(2, artist=None),
+        release(3, artist=None),
     ]
 
     assert artist_depth(fact_context(this_release, "A", releases)) is None

@@ -98,7 +98,7 @@ def _format_returned(identify_returned: IdentifyReturned) -> list[str]:
 
 def _format_release(collection_release: CollectionRelease) -> list[str]:
     release = release_of(collection_release)
-    lines = [f"    {release.artist} — {release.title}"]
+    lines = [f"    {release.name}"]
     for track in release.tracks:
         credits = ", ".join(track.artists)
         lines.append(

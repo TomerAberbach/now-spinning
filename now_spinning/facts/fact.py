@@ -172,7 +172,7 @@ def sides_of(release: Release) -> Iterator[tuple[str, list[Track]]]:
 
 def named(release: Release) -> str:
     title = f'"{release.title}"'
-    if release.credited_to_various:
+    if release.artist is None:
         return title
     return f"{_possessive(release.artist)} {title}"
 

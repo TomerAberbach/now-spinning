@@ -79,7 +79,7 @@ are present only when true. A `track_identified` always contains `settled`.
 
 | Field                                                          | Meaning                                                                                                                                                  |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `artist`, `release_title`, `discogs_release_id`, `cover_image` | The release in your Discogs collection. `cover_image` is Discogs' URL, or null.                                                                          |
+| `artist`, `release_title`, `discogs_release_id`, `cover_image` | The release in your Discogs collection. `artist` is null for a compilation, and `cover_image` is Discogs' URL, or null.                                  |
 | `side`                                                         | The side, or an empty string on a tracklist numbered straight through.                                                                                   |
 | `track_position`, `track_index`, `track_title`                 | The track's position as printed (`A2`), its index in the tracklist, and its title.                                                                       |
 | `duration_ms`                                                  | The track's length: published, observed, seeded or learned. Null where the track has none.                                                               |

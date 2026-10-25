@@ -132,7 +132,7 @@ class TruthIdentifier(Identifier):
             return None
         return Identification(
             title=truth_identification.title or track.title,
-            artist=example.release.artist,
+            artist=example.release.credit(track) or "",
             release_title=truth_identification.release_title or example.release.title,
             fingerprint_id=f"sim-{position}",
             duration_ms=(

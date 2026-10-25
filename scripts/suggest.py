@@ -54,7 +54,7 @@ def main() -> int:
     began = history.began_at.date().isoformat() if history.began_at else "never"
     print(f"{len(releases)} releases, {played} of them played since {began}")
     if just_played_release is not None:
-        print(f"after: {just_played_release.artist} — {just_played_release.title}")
+        print(f"after: {just_played_release.name}")
     print()
 
     suggestions = rank(
@@ -86,7 +86,7 @@ def _rows(suggestions: list[Suggestion]) -> list[list[str]]:
     return [
         [
             f"{n}.",
-            f"{suggestion.release.artist} — {suggestion.release.title}"[:52],
+            suggestion.release.name[:52],
             _last_played(suggestion),
             f"{suggestion.affinity:.2f}",
             (

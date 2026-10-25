@@ -273,11 +273,14 @@ def _release_id(document: dict[str, Any], key: str = "release") -> int | None:
 def _release_info(value: Any) -> ReleaseInfo | None:
     release = as_object(value)
     discogs_id = integer(release.get("discogs_id"))
-    artist, title = _text(release, "artist"), _text(release, "title")
-    if discogs_id is None or artist is None or title is None:
+    title = _text(release, "title")
+    if discogs_id is None or title is None:
         return None
     return ReleaseInfo(
-        discogs_id=discogs_id, artist=artist, title=title, cover_image=None
+        discogs_id=discogs_id,
+        artist=_text(release, "artist"),
+        title=title,
+        cover_image=None,
     )
 
 

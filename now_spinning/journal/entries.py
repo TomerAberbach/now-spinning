@@ -17,6 +17,8 @@ from typing import (
     get_type_hints,
 )
 
+from ..playback import credited, release_name
+
 
 def time_base_keys() -> frozenset[str]:
     keys = {"t"}
@@ -685,7 +687,7 @@ class IdentifyBelowMinConfidence(Entry):
     def message(self) -> str:
         return (
             "Identification below the confidence bar: "
-            + _release(self.artist, self.title)
+            + release_name(self.artist, self.title)
             + detail(
                 confidence=self.confidence,
                 min_confidence=self.min_confidence,
@@ -705,7 +707,7 @@ class IdentifyNotInCollection(Entry):
     def message(self) -> str:
         return (
             "Not in the collection: "
-            + _release(self.artist, self.title)
+            + release_name(self.artist, self.title)
             + detail(confidence=self.confidence)
         )
 
@@ -718,7 +720,7 @@ class IdentifyCreditWaived(Entry):
     kind = "identify.credit_waived"
     confidence: float
     identified: str
-    credited: str
+    credited: str | None
     title: str
 
     def message(self) -> str:
@@ -760,7 +762,7 @@ class IdentifyRejectedCredit(Entry):
     confidence: float
     identified: str
     """Who the identifier credits the identification to."""
-    credited: str
+    credited: str | None
     """Who the tracklist credits the track to."""
     agreement: float | None = None
     required: float | None = None
@@ -779,7 +781,7 @@ class IdentifyRejectedCredit(Entry):
 class IdentifyAccepted(Entry):
     kind = "identify.accepted"
     release_id: int
-    artist: str
+    artist: str | None
     position: str
     title: str
     confidence: float | None = None
@@ -796,7 +798,8 @@ class IdentifyAccepted(Entry):
 
     def message(self) -> str:
         return (
-            f"Identified {self.artist} — {track_label(self.position, self.title)}"
+            "Identified "
+            + credited(self.artist, track_label(self.position, self.title))
             + detail(
                 confidence=self.confidence,
                 low_confidence=self.low_confidence,
@@ -975,7 +978,7 @@ class CollectionRelease(Entry):
     kind = "collection.release"
     log_level = logging.DEBUG
     discogs_id: int
-    artist: str
+    artist: str | None
     title: str
     tracklist: tuple[dict[str, Any], ...]
     """Parsed tracks: position, side, index, title, duration_ms."""
@@ -988,7 +991,7 @@ class CollectionRelease(Entry):
     def message(self) -> str:
         return (
             "Release in play: "
-            + _release(self.artist, self.title)
+            + release_name(self.artist, self.title)
             + detail(discogs_id=self.discogs_id, tracks=len(self.tracklist))
         )
 
@@ -1037,9 +1040,9 @@ class WorkLearned(Entry):
 
     def message(self) -> str:
         if not self.found:
-            return f"Nothing is filed under {_release(self.credit, self.title)}"
+            return f"Nothing is filed under {release_name(self.credit, self.title)}"
         return (
-            f"Learned what is filed under {_release(self.credit, self.title)}"
+            f"Learned what is filed under {release_name(self.credit, self.title)}"
             + detail(unambiguous=self.unambiguous, names=len(self.names))
         )
 
@@ -1106,7 +1109,7 @@ class WorkLearnFailed(Failure):
 
     def message(self) -> str:
         return (
-            f"Learning what is filed under {_release(self.credit, self.title)} "
+            f"Learning what is filed under {release_name(self.credit, self.title)} "
             "failed; skipping it this pass" + detail(error=self.error)
         )
 
@@ -1156,13 +1159,13 @@ class CollectionAdditionsFailed(Failure):
 @dataclass(frozen=True)
 class CollectionAwaitingNew(Entry):
     kind = "collection.awaiting_new"
-    artist: str
+    artist: str | None
     title: str
 
     def message(self) -> str:
         return (
             "Holding an identification not in the collection until the "
-            "collection grows: " + _release(self.artist, self.title)
+            "collection grows: " + release_name(self.artist, self.title)
         )
 
 
@@ -1365,7 +1368,7 @@ def track_label(position: str, title: str) -> str:
 class SuggestSuggested(Entry):
     kind = "suggest.suggested"
     release_id: int
-    artist: str
+    artist: str | None
     title: str
     affinity: float
     shared: tuple[str, ...] = ()
@@ -1375,16 +1378,12 @@ class SuggestSuggested(Entry):
 
     def message(self) -> str:
         held = "; every record has been suggested lately" if self.held_back else ""
-        return f"Suggested {_release(self.artist, self.title)}{held}" + detail(
+        return f"Suggested {release_name(self.artist, self.title)}{held}" + detail(
             affinity=self.affinity,
             shares=", ".join(self.shared) or None,
             last_played=self.last_played,
             observed=self.observed,
         )
-
-
-def _release(artist: str, title: str) -> str:
-    return f'{artist} — "{title}"'
 
 
 @dataclass(frozen=True)

@@ -26,7 +26,7 @@ TrackSpec = tuple[str, str, int | None]
 def release(
     discogs_id: int = 1,
     *,
-    artist: str = "Artist",
+    artist: str | None = "Artist",
     title: str | None = None,
     tracks: Sequence[TrackSpec] = (("A1", "Opener", 180),),
     guests: Mapping[str, Sequence[str]] | None = None,

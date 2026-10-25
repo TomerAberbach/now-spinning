@@ -21,11 +21,13 @@ from tests.collection.discogs.fakes import (
     [
         ("Couch (15)", "Couch"),
         ("Sunny Day (Real Estate)", "Sunny Day (Real Estate)"),
+        ("Various", None),
+        ("", None),
     ],
-    ids=["numbered", "parenthetical"],
+    ids=["numbered", "parenthetical", "compilation", "blank"],
 )
 async def test_the_artist_is_taken_from_the_document_without_its_suffix(
-    listed: str, artist: str
+    listed: str, artist: str | None
 ) -> None:
     document = release_document(1, "Release") | {"artists": [{"name": listed}]}
     discogs = FakeDiscogs(

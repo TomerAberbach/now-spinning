@@ -183,7 +183,7 @@ class GenresScreen:
 @dataclass(frozen=True)
 class MostPlayedRow:
     title: str
-    artist: str
+    artist: str | None
     plays: int
 
 
@@ -253,7 +253,7 @@ def stage_label(origin: Origin) -> str:
 @dataclass(frozen=True)
 class OriginsScreen:
     title: str
-    artist: str
+    artist: str | None
     origins: tuple[Origin, ...]
     """In the order of their first stage."""
     home: Place | None
@@ -401,7 +401,7 @@ class StatusKind(StrEnum):
 
 @dataclass(frozen=True)
 class ReleaseLine:
-    artist: str
+    artist: str | None
     title: str
 
     @property
@@ -446,7 +446,7 @@ def _card(snapshot: NowPlayingSnapshot) -> CardScreen:
     track = snapshot.track
     return CardScreen(
         title=track.title,
-        artist=snapshot.release.artist or None,
+        artist=snapshot.release.artist,
         release_title=snapshot.release.title or None,
         side=track.side,
         number=track.number,
@@ -476,7 +476,7 @@ def last_played_after(
         return LastTrackLine(
             position=event.now_playing.track.position,
             title=event.now_playing.track.title,
-            artist=event.now_playing.release.artist or None,
+            artist=event.now_playing.release.artist,
         )
     if isinstance(event, PlaybackEnded):
         return None

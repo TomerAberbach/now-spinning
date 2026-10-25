@@ -1313,7 +1313,7 @@ async def test_a_re_drop_leaves_the_record_before_in_its_own_file(
 
 def _named_release(release_id: int, title: str) -> journal.NamedRelease:
     return journal.NamedRelease(
-        release_id=release_id, artist="", title=title, side="A", track_index=1
+        release_id=release_id, artist=None, title=title, side="A", track_index=1
     )
 
 

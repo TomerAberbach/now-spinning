@@ -361,13 +361,16 @@ def _traced(path: Path) -> _Traced | None:
     lines = _lines(tracks, heard)
     screen = TraceScreen(
         heading=release.title,
-        subheading=f"{release.artist}. A line a track, rising with its level."
+        subheading=f"{release.artist}. {_TRACE_LEGEND}"
         if release.artist
-        else None,
+        else _TRACE_LEGEND,
         lines=lines,
     )
     drawn = sum(line.end - line.start for line in lines if line is not None)
     return _Traced(screen, drawn / len(release.tracks))
+
+
+_TRACE_LEGEND = "A line a track, rising with its level."
 
 
 class _Played(NamedTuple):

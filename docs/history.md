@@ -57,7 +57,7 @@ One track played.
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `started_at`  | When the track began. Where a [fingerprint](https://en.wikipedia.org/wiki/Acoustic_fingerprint) measured it, that measurement.                                                                         |
 | `ended_at`    | When it stopped: the gap, the run-out, the lift, or the instant the process was stopped at.                                                                                                            |
-| `release`     | The Discogs release, or null for a track nothing identified or nothing settled.                                                                                                                        |
+| `release`     | The Discogs release, or null for a track nothing identified or nothing settled. Its `artist` is null for a compilation.                                                                                |
 | `track`       | Its place in the tracklist and the track's duration, or null beside a null `release`.                                                                                                                  |
 | `anchored_by` | `fingerprint` where the identifier, the service asked what is playing, confirmed the track. `tracklist` where the playhead, the tracked position within the side, advanced onto it from the tracklist. |
 | `similarity`  | How closely the identified title agreed with the tracklist's, 0 to 1.                                                                                                                                  |

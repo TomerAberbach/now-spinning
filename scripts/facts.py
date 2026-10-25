@@ -93,7 +93,7 @@ def _print_release(
     now: datetime,
     top: int,
 ) -> None:
-    print(f"{release.artist} — {release.title}")
+    print(release.name)
     for side in release.sides:
         facts = rank(_context(release, side, releases, history, now))
         label = f"  side {side or '-'}"

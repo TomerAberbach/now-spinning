@@ -73,12 +73,18 @@ def _year(value: Any) -> int | None:
     return value if isinstance(value, int) and value > 0 else None
 
 
-def _primary_artist(release_document: dict[str, Any]) -> str:
+def _primary_artist(release_document: dict[str, Any]) -> str | None:
+    """None for a credit naming no one: a blank one, or the "Various" Discogs
+    credits a compilation to, which reads as a name."""
     names = (
         as_object(artist_document).get("name") or ""
         for artist_document in as_array(release_document.get("artists"))
     )
-    return _normalize_artist(", ".join(name for name in names if name))
+    credit = _normalize_artist(", ".join(name for name in names if name))
+    return None if not credit or credit == _VARIOUS else credit
+
+
+_VARIOUS = "Various"
 
 
 def _tracks(release_document: dict[str, Any]) -> tuple[Track, ...]:

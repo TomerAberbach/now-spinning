@@ -43,9 +43,22 @@ class TrackStarted(PlaybackEvent):
 @dataclass(frozen=True)
 class ReleaseInfo:
     discogs_id: int
-    artist: str
+    artist: str | None
+    """None where the release is credited to no one artist, as a compilation is."""
     title: str
     cover_image: str | None
+
+
+def release_name(artist: str | None, title: str) -> str:
+    """A release as text names it: its artist and its quoted title, or the
+    title alone where no one artist is credited."""
+    return credited(artist, f'"{title}"')
+
+
+def credited(artist: str | None, text: str) -> str:
+    """``text`` after the artist it is credited to, or alone where no one
+    artist is credited."""
+    return f"{artist} — {text}" if artist else text
 
 
 @dataclass(frozen=True)

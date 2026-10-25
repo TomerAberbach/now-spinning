@@ -106,9 +106,9 @@ record whose size Discogs leaves out is taken for a 12". An hour of an LP is
 from [GeoNames](https://www.geonames.org) under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-- **Trace**: the tracks of the record heard most fully as lines stacked down
-  the panel, each rising with its level and hiding the lines above it, after
-  Harold D. Craft Jr.'s plot of the pulsar CP 1919 that became the cover of Joy
+- **Trace**: the tracks of the record heard most fully as lines stacked down the
+  panel, each rising with its level and hiding the lines above it, after Harold
+  D. Craft Jr.'s plot of the pulsar CP 1919 that became the cover of Joy
   Division's *Unknown Pleasures*. The record is whichever of the last ten
   journals heard the largest share of its tracklist, the newest where two heard
   as much, so a record cued for a minute leaves the last one played through on

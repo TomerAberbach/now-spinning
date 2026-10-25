@@ -112,7 +112,7 @@ def test_a_compilation_is_named_by_its_title_alone() -> None:
     this_release = release(1, tracks=[("A1", "Caravan Nights", 300)])
     compilation = release(
         2,
-        artist="Various",
+        artist=None,
         title="Jazz Classics",
         tracks=[("A1", "Caravan Nights", 320)],
     )

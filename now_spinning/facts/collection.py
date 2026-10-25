@@ -34,7 +34,7 @@ def earliest_release(context: FactContext) -> str | None:
 
 def artist_depth(context: FactContext) -> str | None:
     artist = context.release.artist
-    if not artist or context.release.credited_to_various:
+    if artist is None:
         return None
     count = 1 + sum(1 for release in context.others if release.artist == artist)
     if count < 3:

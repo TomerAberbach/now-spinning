@@ -35,6 +35,14 @@ def test_parse_side_missing() -> None:
     assert parse_side("") == ""
 
 
+def test_a_release_credited_to_no_one_artist_is_named_by_its_title_alone() -> None:
+    credited = Release(discogs_id=1, title="Moanin'", artist="Art Blakey")
+    compilation = Release(discogs_id=2, title="Saturday Night Fever", artist=None)
+
+    assert credited.name == 'Art Blakey — "Moanin\'"'
+    assert compilation.name == '"Saturday Night Fever"'
+
+
 def test_a_side_ends_where_the_tracklist_turns_to_another_side() -> None:
     interleaved = Release(
         discogs_id=1,

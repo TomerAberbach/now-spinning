@@ -90,12 +90,17 @@ def _alias_names(document: dict[str, Any]) -> list[str]:
     ]
 
 
-def releases_query(title: str, artist: str) -> str:
-    """A release filed under ``title`` credited to ``artist``. The credit is
-    searched as a phrase in the combined credit, which finds a first credit
-    however the rest is joined; the field of any one artist's name finds
-    nothing for a credit of two."""
-    return f"release:{phrase(title)} AND artist:{phrase(artist)}"
+def releases_query(title: str, artist: str | None) -> str:
+    """A release filed under ``title`` credited to ``artist``, or to the
+    "Various Artists" MusicBrainz credits a compilation to where ``artist`` is
+    None. The credit is searched as a phrase in the combined credit, which
+    finds a first credit however the rest is joined; the field of any one
+    artist's name finds nothing for a credit of two."""
+    credit = _VARIOUS_ARTISTS if artist is None else artist
+    return f"release:{phrase(title)} AND artist:{phrase(credit)}"
+
+
+_VARIOUS_ARTISTS = "Various Artists"
 
 
 def phrase(text: str) -> str:

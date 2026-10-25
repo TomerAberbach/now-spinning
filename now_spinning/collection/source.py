@@ -57,9 +57,10 @@ class WorkSource(ABC):
 
     @abstractmethod
     async def releases_titled(
-        self, title: str, artist: str
+        self, title: str, artist: str | None
     ) -> tuple[FiledRelease, ...]:
-        """The releases filed under ``title`` credited to ``artist``."""
+        """The releases filed under ``title`` credited to ``artist``, or to
+        no one artist where ``artist`` is None."""
         ...
 
     @abstractmethod

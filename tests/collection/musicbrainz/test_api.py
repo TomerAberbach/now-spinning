@@ -151,6 +151,19 @@ async def test_a_release_is_searched_for_by_title_and_a_credit_then_looked_up() 
     assert musicbrainz.paths == ["/ws/2/release", "/ws/2/release/r1"]
 
 
+async def test_a_compilation_is_searched_for_under_various_artists() -> None:
+    musicbrainz = FakeMusicBrainz(
+        releases=[release_document("r1", "Saturday Night Fever", tracks=())]
+    )
+
+    source = _source(musicbrainz.transport())
+    await source.releases_titled("Saturday Night Fever", None)
+
+    assert musicbrainz.queries == [
+        'release:"Saturday Night Fever" AND artist:"Various Artists"'
+    ]
+
+
 def _source(
     transport: httpx2.MockTransport, rate_limit: RateLimit = NO_THROTTLE
 ) -> MusicBrainzSource:

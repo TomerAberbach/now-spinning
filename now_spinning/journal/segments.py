@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from ..clock import utc_now
-from ..playback import SAME_PLAY
+from ..playback import SAME_PLAY, release_name
 from . import entries
 from .entries import Elapsed
 from .writer import JournalFile
@@ -20,7 +20,7 @@ class NamedRelease:
     """Not a Release: the journal package imports nothing of ours."""
 
     release_id: int
-    artist: str
+    artist: str | None
     title: str
     side: str
     track_index: int
@@ -329,7 +329,8 @@ def _side_step(previous: str, side: str) -> int | None:
 
 def _release_slug(named_release: NamedRelease) -> str:
     return slug_or_id(
-        f"{named_release.artist} {named_release.title}", named_release.release_id
+        release_name(named_release.artist, named_release.title),
+        named_release.release_id,
     )
 
 

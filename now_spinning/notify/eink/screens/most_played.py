@@ -136,15 +136,15 @@ def _draw_titles(
     middle: int,
 ) -> None:
     """The title over the artist, centered together on ``middle``, each cut
-    to the room left of the bars."""
+    to the room left of the bars. A row with no artist centers its title
+    alone."""
     title_h = typesetter.line_height(fonts.title)
-    gap = round(typesetter.sp(1) * 0.75)
-    artist_h = typesetter.line_height(fonts.artist)
-    y = middle - (title_h + gap + artist_h) // 2
-    for text, font, line_h in (
-        (row.title, fonts.title, title_h + gap),
-        (row.artist, fonts.artist, artist_h),
-    ):
+    texts = [(row.title, fonts.title, title_h)]
+    if row.artist:
+        texts[0] = (row.title, fonts.title, title_h + round(typesetter.sp(1) * 0.75))
+        texts.append((row.artist, fonts.artist, typesetter.line_height(fonts.artist)))
+    y = middle - sum(line_h for _, _, line_h in texts) // 2
+    for text, font, line_h in texts:
         fitted = (
             text
             if draw.textlength(text, font=font) <= layout.text_w

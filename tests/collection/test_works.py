@@ -25,7 +25,7 @@ from now_spinning.collection.works import (
 async def test_a_title_every_work_of_which_is_the_artists_is_unambiguous() -> None:
     lookup = _lookup(nausicaa=WorkSearch((SUITE, OPENING), complete=True))
 
-    facts = await facts_of(NAUSICAA, GHIBLI.artist, Lookups(lookup))
+    facts = await facts_of(NAUSICAA, GHIBLI_CREDIT, Lookups(lookup))
 
     assert facts == WorkFacts(
         unambiguous=True, names=(WorkName("風の谷のナウシカ", unambiguous=False),)
@@ -38,7 +38,7 @@ async def test_an_other_name_shared_with_no_one_is_unambiguous_itself() -> None:
         japanese=WorkSearch((SUITE,), complete=True),
     )
 
-    facts = await facts_of(NAUSICAA, GHIBLI.artist, Lookups(lookup))
+    facts = await facts_of(NAUSICAA, GHIBLI_CREDIT, Lookups(lookup))
 
     assert facts == WorkFacts(
         unambiguous=True, names=(WorkName("風の谷のナウシカ", unambiguous=True),)
@@ -52,7 +52,7 @@ async def test_a_title_someone_else_also_wrote_a_work_under_is_ambiguous() -> No
         {"Joe Hisaishi": (("久石譲", "Joe Hisaishi"),)},
     )
 
-    facts = await facts_of("風の谷のナウシカ", GHIBLI.artist, Lookups(lookup))
+    facts = await facts_of("風の谷のナウシカ", GHIBLI_CREDIT, Lookups(lookup))
 
     assert facts is not None
     assert not facts.unambiguous
@@ -62,7 +62,7 @@ async def test_a_title_someone_else_also_wrote_a_work_under_is_ambiguous() -> No
 async def test_a_search_the_source_could_not_complete_is_ambiguous() -> None:
     lookup = _lookup(nausicaa=WorkSearch((SUITE,), complete=False))
 
-    facts = await facts_of(NAUSICAA, GHIBLI.artist, Lookups(lookup))
+    facts = await facts_of(NAUSICAA, GHIBLI_CREDIT, Lookups(lookup))
 
     assert facts is not None
     assert not facts.unambiguous
@@ -73,7 +73,7 @@ async def test_a_work_matched_loosely_is_not_filed_under_the_title() -> None:
     honey = Work(names=("Money Honey",), credits=(HISAISHI,))
     lookup = _lookup(nausicaa=WorkSearch((honey,), complete=True))
 
-    facts = await facts_of(NAUSICAA, GHIBLI.artist, Lookups(lookup))
+    facts = await facts_of(NAUSICAA, GHIBLI_CREDIT, Lookups(lookup))
 
     assert facts is None
 
@@ -81,7 +81,7 @@ async def test_a_work_matched_loosely_is_not_filed_under_the_title() -> None:
 async def test_a_credit_in_another_script_matches_through_the_artists_names() -> None:
     lookup = _lookup(nausicaa=WorkSearch((SUITE,), complete=True))
 
-    facts = await facts_of(NAUSICAA, GHIBLI.artist, Lookups(lookup))
+    facts = await facts_of(NAUSICAA, GHIBLI_CREDIT, Lookups(lookup))
 
     assert facts is not None
     assert facts.unambiguous
@@ -94,8 +94,8 @@ async def test_the_credit_is_asked_about_once_however_many_works_are_filed() -> 
     lookup = _lookup(nausicaa=WorkSearch(strangers, complete=True))
 
     lookups = Lookups(lookup)
-    await facts_of(NAUSICAA, GHIBLI.artist, lookups)
-    facts = await facts_of(NAUSICAA, GHIBLI.artist, lookups)
+    await facts_of(NAUSICAA, GHIBLI_CREDIT, lookups)
+    facts = await facts_of(NAUSICAA, GHIBLI_CREDIT, lookups)
 
     assert facts == WorkFacts(unambiguous=False, names=())
     assert lookup.artists_asked == ["Joe Hisaishi", "Royal Philharmonic Orchestra"]
@@ -143,18 +143,18 @@ def test_the_tracks_own_credit_is_the_one_a_work_is_matched_to() -> None:
 
 def test_the_cache_keeps_what_was_learned_for_the_next_process(tmp_path: Path) -> None:
     facts = WorkFacts(unambiguous=True, names=(WorkName("風の谷のナウシカ", True),))
-    WorkCache(tmp_path / "works.json").record(GHIBLI.artist, NAUSICAA, facts, at=NOW)
+    WorkCache(tmp_path / "works.json").record(GHIBLI_CREDIT, NAUSICAA, facts, at=NOW)
 
     reopened = WorkCache(tmp_path / "works.json")
 
-    assert reopened.facts(GHIBLI.artist, NAUSICAA) == facts
-    assert reopened.facts(GHIBLI.artist, "Kiki’s Delivery Service") is None
+    assert reopened.facts(GHIBLI_CREDIT, NAUSICAA) == facts
+    assert reopened.facts(GHIBLI_CREDIT, "Kiki’s Delivery Service") is None
 
 
 def test_what_was_learned_is_laid_over_the_tracklist(tmp_path: Path) -> None:
     cache = WorkCache(tmp_path / "works.json")
     facts = WorkFacts(unambiguous=True, names=(WorkName("風の谷のナウシカ", True),))
-    cache.record(GHIBLI.artist, NAUSICAA, facts, at=NOW)
+    cache.record(GHIBLI_CREDIT, NAUSICAA, facts, at=NOW)
 
     [overlaid] = cache.overlay([GHIBLI])
 
@@ -167,27 +167,27 @@ def test_a_title_nothing_is_filed_under_is_not_asked_again_within_the_ttl(
     tmp_path: Path,
 ) -> None:
     cache = WorkCache(tmp_path / "works.json")
-    cache.record(GHIBLI.artist, NAUSICAA, None, at=NOW)
+    cache.record(GHIBLI_CREDIT, NAUSICAA, None, at=NOW)
 
     pending = cache.unlearned(
         [GHIBLI], now=NOW + timedelta(days=1), ttl=timedelta(days=30)
     )
 
-    assert pending == [(GHIBLI.artist, "Kiki’s Delivery Service")]
+    assert pending == [(GHIBLI_CREDIT, "Kiki’s Delivery Service")]
 
 
 def test_what_was_learned_is_asked_again_once_the_ttl_passes(tmp_path: Path) -> None:
     cache = WorkCache(tmp_path / "works.json")
-    cache.record(GHIBLI.artist, NAUSICAA, WorkFacts(), at=NOW)
-    cache.record(GHIBLI.artist, "Kiki’s Delivery Service", None, at=NOW)
+    cache.record(GHIBLI_CREDIT, NAUSICAA, WorkFacts(), at=NOW)
+    cache.record(GHIBLI_CREDIT, "Kiki’s Delivery Service", None, at=NOW)
 
     pending = cache.unlearned(
         [GHIBLI], now=NOW + timedelta(days=31), ttl=timedelta(days=30)
     )
 
     assert pending == [
-        (GHIBLI.artist, NAUSICAA),
-        (GHIBLI.artist, "Kiki’s Delivery Service"),
+        (GHIBLI_CREDIT, NAUSICAA),
+        (GHIBLI_CREDIT, "Kiki’s Delivery Service"),
     ]
 
 
@@ -195,7 +195,7 @@ def test_a_title_on_two_releases_is_asked_about_once() -> None:
     twice = Release(
         discogs_id=2,
         title="Again",
-        artist=GHIBLI.artist,
+        artist=GHIBLI_CREDIT,
         tracks=(Track("A1", NAUSICAA, None),),
     )
     cache = WorkCache(Path("/nonexistent/never-written.json"))
@@ -218,10 +218,10 @@ async def test_a_pass_learns_every_title_the_cache_lacks(tmp_path: Path) -> None
     assert lookup.asked == [NAUSICAA, "風の谷のナウシカ", "Kiki’s Delivery Service"]
     assert cache.durations(GHIBLI.discogs_id) is None
     assert cache.durations_learned_at(GHIBLI.discogs_id) == NOW
-    assert cache.facts(GHIBLI.artist, NAUSICAA) == WorkFacts(
+    assert cache.facts(GHIBLI_CREDIT, NAUSICAA) == WorkFacts(
         unambiguous=True, names=(WorkName("風の谷のナウシカ", unambiguous=False),)
     )
-    assert cache.learned_at(GHIBLI.artist, "Kiki’s Delivery Service") == NOW
+    assert cache.learned_at(GHIBLI_CREDIT, "Kiki’s Delivery Service") == NOW
     assert cache.overlay([GHIBLI])[0].tracks[0].work is not None
 
 
@@ -260,8 +260,8 @@ async def test_a_title_that_fails_on_its_own_is_skipped_and_the_pass_goes_on(
     learned = await learning.learn([GHIBLI])
 
     assert (learned.count, learned.stopped) == (1, False)
-    assert cache.learned_at(GHIBLI.artist, NAUSICAA) is None
-    assert cache.learned_at(GHIBLI.artist, "Kiki’s Delivery Service") == NOW
+    assert cache.learned_at(GHIBLI_CREDIT, NAUSICAA) is None
+    assert cache.learned_at(GHIBLI_CREDIT, "Kiki’s Delivery Service") == NOW
 
 
 async def test_the_source_refusing_stops_the_pass_and_keeps_what_it_learned(
@@ -281,14 +281,14 @@ async def test_the_source_refusing_stops_the_pass_and_keeps_what_it_learned(
     learned = await learning.learn([GHIBLI])
 
     assert (learned.count, learned.stopped) == (1, True)
-    assert cache.facts(GHIBLI.artist, NAUSICAA) is not None
-    assert cache.learned_at(GHIBLI.artist, "Kiki’s Delivery Service") is None
+    assert cache.facts(GHIBLI_CREDIT, NAUSICAA) is not None
+    assert cache.learned_at(GHIBLI_CREDIT, "Kiki’s Delivery Service") is None
 
 
 async def test_a_pass_with_nothing_to_learn_asks_nothing(tmp_path: Path) -> None:
     cache = WorkCache(tmp_path / "works.json")
-    cache.record(GHIBLI.artist, NAUSICAA, None, at=NOW)
-    cache.record(GHIBLI.artist, "Kiki’s Delivery Service", None, at=NOW)
+    cache.record(GHIBLI_CREDIT, NAUSICAA, None, at=NOW)
+    cache.record(GHIBLI_CREDIT, "Kiki’s Delivery Service", None, at=NOW)
     cache.record_durations(GHIBLI.discogs_id, None, at=NOW)
     lookup = _lookup()
     learning = WorkLearning(
@@ -327,10 +327,11 @@ async def test_a_pressing_with_another_track_count_is_never_asked_for() -> None:
 IMAGE_SONG = Work(names=("風の谷のナウシカ",), credits=(HOSONO,))
 NAUSICAA = "Nausicaä Of The Valley Of The Wind"
 
+GHIBLI_CREDIT = "Joe Hisaishi, Royal Philharmonic Orchestra"
 GHIBLI = Release(
     discogs_id=35860810,
     title="A Symphonic Celebration",
-    artist="Joe Hisaishi, Royal Philharmonic Orchestra",
+    artist=GHIBLI_CREDIT,
     tracks=(Track("A1", NAUSICAA, None), Track("A2", "Kiki’s Delivery Service", None)),
 )
 
@@ -415,8 +416,8 @@ async def test_a_pass_learns_the_durations_of_a_release_listing_none(
 ) -> None:
     lookup = FakeWorkSource({}, {}, releases=(VINYL,), tracks={"v": SAME})
     cache = WorkCache(tmp_path / "works.json")
-    cache.record(GHIBLI.artist, NAUSICAA, None, at=NOW)
-    cache.record(GHIBLI.artist, "Kiki’s Delivery Service", None, at=NOW)
+    cache.record(GHIBLI_CREDIT, NAUSICAA, None, at=NOW)
+    cache.record(GHIBLI_CREDIT, "Kiki’s Delivery Service", None, at=NOW)
     learning = WorkLearning(
         cache, lookup, ttl=timedelta(days=30), wall_clock=lambda: NOW
     )
@@ -447,11 +448,11 @@ class FakeWorkSource(WorkSource):
         self._tracks = tracks or {}
         self.asked: list[str] = []
         self.artists_asked: list[str] = []
-        self.releases_asked: list[tuple[str, str]] = []
+        self.releases_asked: list[tuple[str, str | None]] = []
         self.tracks_asked: list[str] = []
 
     async def releases_titled(
-        self, title: str, artist: str
+        self, title: str, artist: str | None
     ) -> tuple[FiledRelease, ...]:
         self.releases_asked.append((title, artist))
         return self._releases

@@ -105,7 +105,11 @@ def _best(
                 continue
             found_as, track_title, similarity = found
             if release_sim is None:
-                release_sim = artist_similarity(artist_q, normalize(release.artist))
+                release_sim = (
+                    0.0
+                    if release.artist is None
+                    else artist_similarity(artist_q, normalize(release.artist))
+                )
             best_score = max(best_score, similarity)
             scored_readings.append(
                 Reading(

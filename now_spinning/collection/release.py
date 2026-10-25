@@ -9,7 +9,7 @@ from typing import Any
 from ..files import as_array, as_object, moment
 from ..journal.entries import CollectionRelease
 from ..journal.reader import Line
-from ..playback import ReleaseInfo
+from ..playback import ReleaseInfo, release_name
 from .work import WorkFacts
 
 
@@ -20,8 +20,6 @@ class Personnel:
     uncredited: bool = False
     """Marks a musician the sleeve does not name."""
 
-
-VARIOUS = "Various"
 
 _SIDE_RE = re.compile(r"^([A-Za-z]+)")
 
@@ -86,7 +84,8 @@ class TrackRef:
 class Release:
     discogs_id: int
     title: str
-    artist: str
+    artist: str | None
+    """None where the release is credited to no one artist, as a compilation is."""
     tracks: tuple[Track, ...] = field(default_factory=tuple)
     cover_image: str | None = None
     genres: tuple[str, ...] = ()
@@ -118,15 +117,14 @@ class Release:
             cover_image=self.cover_image,
         )
 
-    def credit(self, track: Track) -> str:
+    @property
+    def name(self) -> str:
+        return release_name(self.artist, self.title)
+
+    def credit(self, track: Track) -> str | None:
         """Who the track is credited to: its own credit where Discogs lists
         one, and the release's otherwise."""
         return ", ".join(track.artists) if track.artists else self.artist
-
-    @property
-    def credited_to_various(self) -> bool:
-        """Discogs credits a compilation to "Various", which reads as a name."""
-        return self.artist == VARIOUS
 
     def same_master(self, other: Release) -> bool:
         """Whether ``other`` is this release or another pressing under its master."""

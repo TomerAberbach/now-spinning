@@ -9,11 +9,12 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from ..draw.sheets import FillSheet
 from ..draw.text import draw_centered
-from ..draw.typeset import SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..draw.typeset import SERIF_TEXT, Typesetter
 from ..land import Line, land
 from ..panel import LIGHT_GRAY
 from ..screen import OriginsScreen, origin_texts, stage_label
-from .scale import CAPTION_SIZE, HEADING_SIZE, TEXT_SIZE
+from .heading import draw_headings
+from .scale import CAPTION_SIZE
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -36,12 +37,8 @@ def draw_origins(
     """The record above, the map below it filling what the text leaves, and
     the companies under the map. Where the text leaves too little, the map is
     left out."""
-    title_font = typesetter.font(SERIF_DISPLAY, HEADING_SIZE)
-    artist_font = typesetter.font(SERIF_TEXT, TEXT_SIZE)
     caption_font = typesetter.font(SERIF_TEXT, CAPTION_SIZE)
     room = typesetter.inner_w
-    title = typesetter.wrap(draw, origins_screen.title, title_font, room)
-    artist = typesetter.wrap(draw, origins_screen.artist, artist_font, room)
     caption = _caption_lines(
         typesetter,
         draw,
@@ -50,11 +47,9 @@ def draw_origins(
         room,
     )
     cx = typesetter.width // 2
-    y = typesetter.sp(4)
-    draw_centered(typesetter, draw, title, title_font, cx, y)
-    y += typesetter.block_h(title, title_font) + typesetter.sp(1)
-    draw_centered(typesetter, draw, artist, artist_font, cx, y)
-    y += typesetter.block_h(artist, artist_font) + typesetter.sp(3)
+    y = draw_headings(
+        typesetter, draw, origins_screen.title, origins_screen.artist
+    ) + typesetter.sp(2)
     caption_h = typesetter.block_h(caption, caption_font)
     bottom = typesetter.height - typesetter.sp(4) - caption_h - typesetter.sp(3)
     map_box = _MapBox(typesetter.margin, y, room, bottom - y)

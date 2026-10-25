@@ -365,6 +365,20 @@ def test_the_trace_is_each_track_of_the_last_record_a_second_at_a_time(
     assert max(level for line in _heard(screen) for level in line.levels) == 1.0
 
 
+def test_a_compilation_is_traced_under_its_title_alone(tmp_path: Path) -> None:
+    _write_journal(
+        tmp_path / "20261013-200000-saturday-night-fever.jsonl",
+        [60, 45, 90],
+        artist=None,
+        title="Saturday Night Fever",
+    )
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    assert screen.subheading == "A line a track, rising with its level."
+
+
 def test_the_newest_journal_holding_a_record_is_traced(tmp_path: Path) -> None:
     _write_journal(tmp_path / "20261013-200000-older.jsonl", [60] * 3, title="Old")
     _write_journal(tmp_path / "20261014-200000-newer.jsonl", [40] * 3, title="New")
@@ -568,6 +582,7 @@ def _write_journal(
     tracklist: Mapping[str, int | None] | None = None,
     extra: list[dict[str, object]] | None = None,
     release: bool = True,
+    artist: str | None = "Art Blakey",
     title: str = "Moanin'",
     quiet_ends_s: int = 0,
     began_t: int = 10,
@@ -592,7 +607,7 @@ def _write_journal(
                 "kind": "collection.release",
                 "t": 0.0,
                 "discogs_id": 1,
-                "artist": "Art Blakey",
+                "artist": artist,
                 "title": title,
                 "tracklist": [
                     {

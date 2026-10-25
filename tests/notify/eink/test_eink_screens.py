@@ -439,7 +439,11 @@ _SCREENS: list[tuple[str, PlaybackEvent, PlaybackEvent | None]] = [
 
 def test_the_straining_releases_are_still_the_long_ones() -> None:
     assert len(_KARN_EVIL.release.title) > len(_COURT_RELEASE) > len(_VANGUARD)
-    assert len(_CHEEK.release.artist) > len(_FLY_ME.release.artist) > len(_EVANS)
+    assert (
+        len(_CHEEK.release.artist or "")
+        > len(_FLY_ME.release.artist or "")
+        > len(_EVANS)
+    )
     assert len(_BLACK_HAWK.track.title) > len(_COURT.track.title)
 
 
@@ -625,6 +629,17 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
             ),
         ),
         (
+            "37b__most_played__compilation",
+            MostPlayedScreen(
+                "Most played in December",
+                "2 records, 5 plays",
+                (
+                    MostPlayedRow("Saturday Night Fever", None, 3),
+                    MostPlayedRow("Kind of Blue", "Miles Davis", 2),
+                ),
+            ),
+        ),
+        (
             "35__collection",
             CollectionScreen(
                 "18 of 53 records played since August 9",
@@ -652,6 +667,20 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
                         "Columbia 30th Street Studio", (Stage.RECORDED,), _MANHATTAN
                     ),
                     Origin("Cohearent Audio", (Stage.CUT,), _LOS_ANGELES),
+                    Origin(
+                        "Record Technology Incorporated", (Stage.PLATED,), _CAMARILLO
+                    ),
+                ),
+                _NEW_YORK,
+            ),
+        ),
+        (
+            "33b__origins__compilation",
+            OriginsScreen(
+                "Saturday Night Fever",
+                None,
+                (
+                    Origin("Criteria Studios", (Stage.RECORDED,), Place(25.89, -80.17)),
                     Origin(
                         "Record Technology Incorporated", (Stage.PLATED,), _CAMARILLO
                     ),

@@ -15,7 +15,9 @@ A release is one pressing's entry in your Discogs collection: its artist, its
 title and its tracklist. A track is one tracklist entry, with a position such as
 `A1` and, where Discogs lists one, a published duration. Discogs's index tracks
 (a composition of several movements) are flattened into their movements, and a
-heading with no position is dropped.
+heading with no position is dropped. A release Discogs credits to "Various", as
+it credits a compilation, has no artist, so everywhere that shows a release's
+artist shows its title alone.
 
 A release also keeps its formats: each entry of its vinyl as Discogs lists it,
 with how many sides it holds, and its size and speed where Discogs lists them. A

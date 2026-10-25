@@ -56,7 +56,7 @@ class MusicBrainzSource(WorkSource):
         return parse_artist_search(await self._api.search_artists(artists_query(name)))
 
     async def releases_titled(
-        self, title: str, artist: str
+        self, title: str, artist: str | None
     ) -> tuple[FiledRelease, ...]:
         return parse_release_search(
             await self._api.search_releases(releases_query(title, artist))
