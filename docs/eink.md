@@ -106,17 +106,26 @@ record whose size Discogs leaves out is taken for a 12". An hour of an LP is
 from [GeoNames](https://www.geonames.org) under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-- **Trace**: the last record's tracks as lines stacked down the panel, each
-  rising with its level and hiding the lines above it, after Harold D. Craft
-  Jr.'s plot of the pulsar CP 1919 that became the cover of Joy Division's
-  *Unknown Pleasures*. A track is a playing stretch, so two tracks played
-  without a gap read as one, and each is drawn from the journal's level trace, a
-  second at a time and smoothed over seven. The levels are scaled to the
-  record's own, so a quiet record rises as far as a loud one, and the silence at
-  either end of a track is left off. Each track spans the width whatever its
-  length, so the lines stack as a block. It needs `[journal] enabled` with its
-  level trace, and is skipped where none of the last ten journals holds three
-  tracks of a record.
+- **Trace**: the tracks of the record heard most fully as lines stacked down
+  the panel, each rising with its level and hiding the lines above it, after
+  Harold D. Craft Jr.'s plot of the pulsar CP 1919 that became the cover of Joy
+  Division's *Unknown Pleasures*. The record is whichever of the last ten
+  journals heard the largest share of its tracklist, the newest where two heard
+  as much, so a record cued for a minute leaves the last one played through on
+  the screen. Every track of the sides heard has a line, in tracklist order, and
+  the playhead places each stretch of playing in the tracklist. A stretch is cut
+  where the playhead moved to the next track with no gap, and a track heard
+  either side of a quiet passage is one line. Each line is drawn from the
+  journal's level trace, a second at a time and smoothed over seven. The levels
+  are scaled to the record's own, so a quiet record rises as far as a loud one,
+  and the silence at either end of a track is left off. A track heard from
+  within 20 seconds of its start to within 20 seconds of its end, or of no known
+  duration, spans the width whatever its length, so the lines stack as a block.
+  Otherwise the line is placed on the scale of the track's duration: it rises
+  where the needle was dropped into the track and falls where it was lifted,
+  flat either side. A track not heard for 30 seconds is a flat line. It needs
+  `[journal] enabled` with its level trace, and is skipped where none of the
+  last ten journals holds a track heard.
 
 - **Clock**: a clock face whose hours are shaded by the minutes listened in them
   over the listening screen's year, the morning hours on the inner ring and the

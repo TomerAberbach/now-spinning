@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from ..draw.sheets import LineSheet
 from ..draw.typeset import Typesetter
-from ..screen import TraceScreen
+from ..screen import TraceLine, TraceScreen
 from .heading import draw_headings
 
 if TYPE_CHECKING:
@@ -30,8 +30,8 @@ def draw_trace(
     grayscale: bool,
 ) -> None:
     """The heading and the subheading above, and the lines below, the first
-    track at the top. Each track spans the width whatever its length, so the
-    lines stack as a block, as the pulsar's do."""
+    track at the top. Each track heard to its end spans the width whatever its
+    length, so the lines stack as a block, as the pulsar's do."""
     top = draw_headings(
         typesetter, draw, trace_screen.heading, trace_screen.subheading
     ) + typesetter.sp(2)
@@ -60,11 +60,26 @@ def _lines(trace_screen: TraceScreen, w: int, h: int) -> LineSheet:
     right = sheet.right
     for at, line in enumerate(lines):
         base = rise + spacing * at
-        per_second = right / max(len(line) - 1, 1)
-        points = [
-            (second * per_second, base - level * rise)
-            for second, level in enumerate(line)
-        ]
+        points = _points(line, base, rise, right)
         sheet.polygon([*points, (right, h), (0.0, h)], fill=255)
         sheet.line(points, fill=0, width=LINE_W)
     return sheet
+
+
+def _points(
+    line: TraceLine | None, base: float, rise: float, right: float
+) -> list[tuple[float, float]]:
+    """Flat along ``base`` where nothing of the track was heard."""
+    if line is None:
+        return [(0.0, base), (right, base)]
+    start, end = right * line.start, right * line.end
+    per_second = (end - start) / max(len(line.levels) - 1, 1)
+    points = [
+        (start + second * per_second, base - level * rise)
+        for second, level in enumerate(line.levels)
+    ]
+    if line.start > 0:
+        points = [(0.0, base), (start, base), *points]
+    if line.end < 1:
+        points += [(end, base), (right, base)]
+    return points

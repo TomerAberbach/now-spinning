@@ -37,6 +37,7 @@ from now_spinning.notify.eink.screen import (
     Origin,
     OriginsScreen,
     Stage,
+    TraceLine,
     TraceScreen,
     last_played_after,
     screen_for,
@@ -508,10 +509,24 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
                 "Art Blakey & The Jazz Messengers. A line a track, rising with its "
                 "level.",
                 tuple(
-                    _track_levels(seconds, seed)
+                    TraceLine(_track_levels(seconds, seed), 0.0, 1.0)
                     for seed, seconds in enumerate(
                         (575, 420, 380, 300, 560, 410, 330, 450)
                     )
+                ),
+            ),
+        ),
+        (
+            "38a__trace__partial",
+            TraceScreen(
+                "Moanin'",
+                "Art Blakey & The Jazz Messengers. A line a track, rising with its "
+                "level.",
+                (
+                    TraceLine(_track_levels(575, 0), 0.0, 1.0),
+                    TraceLine(_track_levels(270, 1), 0.36, 1.0),
+                    TraceLine(_track_levels(150, 2), 0.0, 0.39),
+                    None,
                 ),
             ),
         ),

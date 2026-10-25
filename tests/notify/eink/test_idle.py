@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -61,6 +62,7 @@ from now_spinning.notify.eink.screen import (
     OriginsScreen,
     ReleaseLine,
     Stage,
+    TraceLine,
     TraceScreen,
     slot_of,
 )
@@ -70,7 +72,7 @@ from tests import fakes
 RECORD_LINE = ReleaseLine(artist="Talk Talk", title="Spirit of Eden")
 LISTENING_SCREEN = ListeningScreen("1 hour", None, date(2026, 1, 1), (60,))
 DISTANCE_SCREEN = DistanceScreen("1 mile of groove since January 1", None)
-TRACE_SCREEN = TraceScreen("Moanin'", None, ((0.0, 1.0),) * 3)
+TRACE_SCREEN = TraceScreen("Moanin'", None, (TraceLine((0.0, 1.0), 0.0, 1.0),) * 3)
 CLOCK_SCREEN = ClockScreen(
     "Mostly at night since January 1", None, (60,) + (0,) * 23, 30
 )
@@ -359,8 +361,8 @@ def test_the_trace_is_each_track_of_the_last_record_a_second_at_a_time(
     assert screen is not None
     assert screen.heading == "Moanin'"
     assert screen.subheading == "Art Blakey. A line a track, rising with its level."
-    assert len(screen.lines) == 3
-    assert max(level for line in screen.lines for level in line) == 1.0
+    assert _spans(screen) == [FULL, FULL, FULL]
+    assert max(level for line in _heard(screen) for level in line.levels) == 1.0
 
 
 def test_the_newest_journal_holding_a_record_is_traced(tmp_path: Path) -> None:
@@ -382,9 +384,9 @@ def test_the_quiet_at_either_end_of_a_track_is_left_off_its_line(
     screen = trace_screen(tmp_path)
 
     assert screen is not None
-    for line in screen.lines:
-        assert len(line) < 70
-        assert line[0] >= QUIET and line[-1] >= QUIET
+    for line in _heard(screen):
+        assert len(line.levels) < 70
+        assert line.levels[0] >= QUIET and line.levels[-1] >= QUIET
 
 
 def test_a_journal_late_in_a_long_process_is_traced_from_its_own_start(
@@ -401,16 +403,170 @@ def test_a_journal_late_in_a_long_process_is_traced_from_its_own_start(
     assert len(screen.lines) == 3
 
 
-def test_a_journal_of_too_few_tracks_has_no_trace(tmp_path: Path) -> None:
-    _write_journal(tmp_path / "20261013-200000.jsonl", [60, 20, 60])
+def test_a_side_lifted_partway_ends_its_line_there_and_leaves_the_rest_flat(
+    tmp_path: Path,
+) -> None:
+    tracklist = {"A1": 60, "A2": 90, "A3": 60, "B1": 60}
+    _write_journal(tmp_path / "20261013-200000.jsonl", [60, 40], tracklist=tracklist)
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    first, lifted, unheard = _spans(screen)
+    assert first == FULL
+    assert lifted is not None and lifted[0] == 0.0 and lifted[1] < 0.5
+    assert unheard is None
+
+
+@pytest.mark.parametrize("duration_s", [70, None])
+def test_a_track_heard_near_its_end_or_of_no_duration_spans_the_width(
+    tmp_path: Path, duration_s: int | None
+) -> None:
+    _write_journal(
+        tmp_path / "20261013-200000.jsonl", [60], tracklist={"A1": duration_s}
+    )
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    assert _spans(screen) == [FULL]
+
+
+def test_a_track_shorter_than_music_is_unheard(tmp_path: Path) -> None:
+    _write_journal(tmp_path / "20261013-200000.jsonl", [60, 20])
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    assert screen.lines[1] is None
+
+
+def test_a_journal_of_no_track_heard_has_no_trace(tmp_path: Path) -> None:
+    _write_journal(tmp_path / "20261013-200000.jsonl", [20, 20])
 
     assert trace_screen(tmp_path) is None
+
+
+def test_a_track_run_into_the_next_is_cut_where_the_playhead_moved_on(
+    tmp_path: Path,
+) -> None:
+    second_started_t = 70
+    _write_journal(
+        tmp_path / "20261013-200000.jsonl",
+        [120],
+        tracklist={"A1": 60, "A2": 60},
+        extra=[_seeded(85, "A2", started_t=second_started_t)],
+    )
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    assert _spans(screen) == [FULL, FULL]
+
+
+def test_a_correction_moves_the_track_from_the_start_it_names(tmp_path: Path) -> None:
+    second_stretch_t = 75
+    _write_journal(
+        tmp_path / "20261013-200000.jsonl",
+        [60, 60],
+        positions=["A1", "A3"],
+        tracklist={"A1": 60, "A2": 60, "A3": 60},
+        extra=[_seeded(95, "A2", started_t=second_stretch_t)],
+    )
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    assert _spans(screen) == [FULL, FULL, None]
+
+
+def test_a_needle_dropped_inside_a_track_starts_its_line_where_it_landed(
+    tmp_path: Path,
+) -> None:
+    second_stretch_t = 75
+    _write_journal(
+        tmp_path / "20261013-200000.jsonl",
+        [60, 60],
+        positions=["A1", None],
+        tracklist={"A1": 60, "B1": 90},
+        extra=[_seeded(95, "B1", started_t=second_stretch_t - 30)],
+    )
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    first, dropped_into = _spans(screen)
+    assert first == FULL
+    assert dropped_into == (0.333, 1.0)
+
+
+def test_a_track_heard_either_side_of_a_quiet_passage_is_one_line(
+    tmp_path: Path,
+) -> None:
+    _write_journal(
+        tmp_path / "20261013-200000.jsonl",
+        [40, 40],
+        positions=["A1", "A1"],
+        tracklist={"A1": 90, "A2": 60},
+    )
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    (heard,) = _heard(screen)
+    assert len(heard.levels) > 40
+    assert _spans(screen) == [FULL, None]
+
+
+def test_a_stretch_the_playhead_placed_nowhere_is_left_off(tmp_path: Path) -> None:
+    _write_journal(
+        tmp_path / "20261013-200000.jsonl",
+        [40, 40],
+        positions=["A1", None],
+        tracklist={"A1": 90},
+    )
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    ((start, end),) = [span for span in _spans(screen) if span is not None]
+    assert start == 0.0
+    assert end < 1.0
+
+
+def test_the_journal_that_heard_most_of_its_record_is_traced(tmp_path: Path) -> None:
+    _write_journal(tmp_path / "20261013-200000.jsonl", [60] * 3, title="Whole")
+    _write_journal(
+        tmp_path / "20261014-200000.jsonl",
+        [40],
+        tracklist={"A1": 40, "A2": 60, "A3": 60},
+        title="Cued",
+    )
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    assert screen.heading == "Whole"
+
+
+FULL = (0.0, 1.0)
+
+
+def _spans(screen: TraceScreen) -> list[tuple[float, float] | None]:
+    return [None if line is None else (line.start, line.end) for line in screen.lines]
+
+
+def _heard(screen: TraceScreen) -> list[TraceLine]:
+    return [line for line in screen.lines if line is not None]
 
 
 def _write_journal(
     path: Path,
     tracks_s: list[int],
     *,
+    positions: list[str | None] | None = None,
+    tracklist: Mapping[str, int | None] | None = None,
+    extra: list[dict[str, object]] | None = None,
     release: bool = True,
     title: str = "Moanin'",
     quiet_ends_s: int = 0,
@@ -418,8 +574,17 @@ def _write_journal(
 ) -> None:
     """A record's journal as the process writes one: a levels entry a second
     after each second of 100 ms blocks, and the turntable playing through each
-    track with 5 seconds of silence between, the first and last
-    ``quiet_ends_s`` of each track at the noise floor."""
+    stretch with 5 seconds of silence between, the first and last
+    ``quiet_ends_s`` of each stretch at the noise floor. The playhead is seeded
+    at the first stretch's start and resumes onto each later one's position.
+    ``positions`` defaults to A1 onwards and ``tracklist`` to those positions,
+    each as long as its stretch, a duration in seconds. ``extra`` entries go in
+    at their ``t``."""
+    positions = positions or [f"A{at + 1}" for at in range(len(tracks_s))]
+    tracklist = tracklist or {
+        str(position): track_s
+        for position, track_s in zip(positions, tracks_s, strict=True)
+    }
     entries: list[dict[str, object]] = []
     if release:
         entries.append(
@@ -429,12 +594,29 @@ def _write_journal(
                 "discogs_id": 1,
                 "artist": "Art Blakey",
                 "title": title,
-                "tracklist": [],
+                "tracklist": [
+                    {
+                        "position": position,
+                        "side": position[0],
+                        "index": index,
+                        "title": position,
+                        "duration_ms": None
+                        if duration_s is None
+                        else duration_s * 1000,
+                    }
+                    for index, (position, duration_s) in enumerate(
+                        tracklist.items(), start=1
+                    )
+                ],
             }
         )
     t = began_t
-    for track_s in tracks_s:
+    for at, (track_s, position) in enumerate(zip(tracks_s, positions, strict=True)):
         entries.append(_transition(t, "silence", "playing"))
+        if at == 0 and position is not None:
+            entries.append(_seeded(t, position, started_t=t))
+        elif at > 0:
+            entries.append(_resumed(t, position))
         for second in range(track_s):
             quiet = second < quiet_ends_s or second >= track_s - quiet_ends_s
             level = -80.0 if quiet else -30.0 + (second % 10)
@@ -458,7 +640,41 @@ def _write_journal(
                 }
             )
         t += 5
+    entries = sorted([*entries, *(extra or [])], key=_t)
     path.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+
+
+def _t(entry: dict[str, object]) -> float:
+    t = entry["t"]
+    assert isinstance(t, int | float)
+    return t
+
+
+def _seeded(t: float, position: str, *, started_t: float) -> dict[str, object]:
+    return {
+        "kind": "playhead.seeded",
+        "t": float(t),
+        "release_id": 1,
+        "position": position,
+        "title": position,
+        "started_t": float(started_t),
+        "duration_ms": None,
+        "duration_source": "tracklist",
+    }
+
+
+def _resumed(t: float, position: str | None) -> dict[str, object]:
+    return {
+        "kind": "playhead.resume",
+        "t": float(t),
+        "gap": "boundary",
+        "advanced": True,
+        "ask": None,
+        "offset_ms": 0,
+        "duration_ms": None,
+        "release_id": None if position is None else 1,
+        "position": position,
+    }
 
 
 def _transition(t: float, from_state: str, to_state: str) -> dict[str, object]:

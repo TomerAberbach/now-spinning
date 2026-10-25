@@ -103,12 +103,24 @@ class DecadesScreen:
 
 
 @dataclass(frozen=True)
+class TraceLine:
+    levels: tuple[float, ...]
+    """The track's level a second at a time, from 0 at the record's quietest
+    to 1 at its loudest."""
+    start: float
+    end: float
+    """The fractions of the line's width the levels span, flat either side:
+    past 0 where the needle was dropped into the track, short of 1 where it
+    left before the end."""
+
+
+@dataclass(frozen=True)
 class TraceScreen:
     heading: str
     subheading: str | None
-    lines: tuple[tuple[float, ...], ...]
-    """A track each, in the order played: its level a second at a time, from 0
-    at the record's quietest to 1 at its loudest."""
+    lines: tuple[TraceLine | None, ...]
+    """A track each, in tracklist order, for every track of the sides heard,
+    and None for a track unheard."""
 
 
 @dataclass(frozen=True)
