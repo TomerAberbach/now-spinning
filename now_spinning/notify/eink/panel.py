@@ -178,19 +178,40 @@ class WavesharePanel(Panel):
             # must not leave partials driving it.
             self._controller = _Controller.FULL
         self._epd.init()
-        _white_border(self._epd)
-        if self._controller is _Controller.WOKEN:
-            # The manual: the first refresh after deep sleep may be unclean.
-            self._epd.Clear()
+        # Shades 1 and 2 are the midtones.
+        midtones = shades % 3 != 0
+        if bool(midtones.mean() > _THROUGH_BLACK_MIDTONE_SHARE):
+            # A clear from the frame before leaves a trace of it that a large
+            # midtone shows, because a gray is the shade least saturated by its
+            # drive. Driven to black first, every pixel starts the gray refresh
+            # from the same state.
+            self._clear_through_black()
             self._controller = _Controller.FULL
-        # Shades 1 and 2 are the midtones, and only they need the 4-gray waveform.
-        if bool((shades % 3).any()):
+        else:
+            _white_border(self._epd)
+            if self._controller is _Controller.WOKEN:
+                # The manual: the first refresh after deep sleep may be unclean.
+                self._epd.Clear()
+                self._controller = _Controller.FULL
+        # Only the midtones need the 4-gray waveform.
+        if bool(midtones.any()):
             self._paint_gray(shades)
         else:
             # display_Base writes both banks: the base later partials compare to.
             self._epd.display_Base(_pack_mono(shades))
             self._arm_partials()
         self._controller = _Controller.ARMED
+
+    def _clear_through_black(self) -> None:
+        """Paint the panel black, then white.
+
+        Call it on init's own border mode, before :func:`_white_border`. A held
+        margin is never driven back from the black frame. Init's black-to-white
+        row flashes it with the frame and leaves it at paper.
+        """
+        # No bit set: ink everywhere.
+        self._epd.display(bytes(self.width // 8 * self.height))
+        self._epd.Clear()
 
     def _shades(self, image: Image) -> Shades:
         if image.size != (self.width, self.height):
@@ -283,15 +304,10 @@ class WavesharePanel(Panel):
 
     def deep_clean(self) -> None:
         self._wake_bus()
-        black = bytes(self.width // 8 * self.height)  # no bit set: ink everywhere
-        # No _white_border after this init. A held margin is never driven back
-        # from the black frames below; the init's own black-to-white row
-        # flashes it with each cycle and leaves it at paper with the screen.
         try:
             self._epd.init()
             for _ in range(_DEEP_CLEAN_CYCLES):
-                self._epd.display(black)
-                self._epd.Clear()
+                self._clear_through_black()
         finally:
             self.sleep()
 
@@ -349,6 +365,10 @@ class ChipSelectStillParked(RuntimeError):
         super().__init__(f"GPIO {pin} could not be handed back to the SPI controller")
 
 
+_THROUGH_BLACK_MIDTONE_SHARE = 0.05
+"""The share of midtone pixels past which a frame is cleared through black. A card's
+antialiased type stays under 2%, so a track change is not."""
+
 _PIN_TOOLS = ("pinctrl", "raspi-gpio")
 """The kernel's SPI driver owns the chip select, so the GPIO character device cannot
 claim it. These tools write the pin registers behind the driver."""
@@ -360,7 +380,7 @@ def _white_border(epd: Any) -> None:
     Every driver init sets the border mode, and none leaves it white: bilevel
     follows the black-to-white row and flashes it, 4-gray follows
     black-to-black and drives it solid, partial holds VCOM and drifts. So this
-    follows every init except the deep clean's.
+    follows every init but the one a clear through black runs on.
     """
     epd.send_command(0x3C)
     epd.send_data(_BORDER_WHITE)

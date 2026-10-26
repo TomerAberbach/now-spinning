@@ -236,8 +236,12 @@ A strip is full-width and black and white only. With `grayscale` on, text is
 [antialiased](https://en.wikipedia.org/wiki/Spatial_anti-aliasing) into the
 panel's four shades and a full refresh uses the slower 4-gray waveform. Where
 much of a frame is gray, that waveform leaves black looking gray, so a partial
-refresh follows it and drives the black pixels alone to black again. The bar's
-strip is flattened to black and white so its partial refreshes stay flash-free.
+refresh follows it and drives the black pixels alone to black again. A frame
+more than a twentieth gray is cleared through black before it is painted,
+because a single clear leaves a trace of the frame before that a large gray
+shows. A card's antialiased type stays under that, so a track change is not
+cleared through black. The bar's strip is flattened to black and white so its
+partial refreshes stay flash-free.
 
 ### The progress bar
 

@@ -1326,6 +1326,48 @@ def test_waveshare_full_refresh_clears_once_when_waking_from_sleep() -> None:
     assert names == ["init", "Clear", "display_Base", "init_Part"]
 
 
+@pytest.mark.parametrize("woken", [False, True])
+def test_a_frame_with_a_large_gray_area_is_cleared_through_black_first(
+    woken: bool,
+) -> None:
+    epd = FakeEpd()
+    panel = waveshare(epd)
+    image = panel_image(epd, gray=True)
+    image.paste(170, (0, 0, epd.width, epd.height // 10))
+    if woken:
+        panel.sleep()
+    epd.calls.clear()
+
+    panel.paint_full(image)
+    names = driver_calls(epd)
+
+    assert names[: names.index("init_4GRAY")] == ["init", "display", "Clear"]
+    black = next(c[1][0] for c in epd.calls if c[0] == "display")
+    assert set(black) == {0x00}
+
+
+def test_a_clear_through_black_runs_before_the_border_is_held() -> None:
+    epd = FakeEpd()
+    panel = waveshare(epd)
+    image = panel_image(epd, gray=True)
+    image.paste(170, (0, 0, epd.width, epd.height // 10))
+    epd.calls.clear()
+
+    panel.paint_full(image)
+
+    cleared_at = [name for name, _ in epd.calls].index("Clear")
+    assert epd.calls.index(("send_command", (0x3C,))) > cleared_at
+
+
+def test_a_frame_gray_only_at_its_type_is_not_cleared_through_black() -> None:
+    epd = FakeEpd()
+    panel = waveshare(epd)
+
+    panel.paint_full(panel_image(epd, gray=True))
+
+    assert "display" not in driver_calls(epd) and "Clear" not in driver_calls(epd)
+
+
 def driver_calls(epd: Any) -> list[str]:
     return [name for name, _ in epd.calls if name not in ("send_command", "send_data")]
 
