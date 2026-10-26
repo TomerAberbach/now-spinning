@@ -161,7 +161,9 @@ from [GeoNames](https://www.geonames.org) under
   dark to empty and shows how much of the collection is played. The heading
   counts the records played, and the subheading names the one played most where
   one was played more than once. The cells grow to fill the panel, so a small
-  collection is drawn as large cells and a large one as small ones.
+  collection is drawn as large cells and a large one as small ones. The shades
+  of the played records are dithered from black and white alone, because the
+  panel's own grays settle into grain over a large cell.
 
 - **Genres**: the time listened to each genre week by week over the listening
   screen's year, as bands stacked about a middle line that swell where a genre

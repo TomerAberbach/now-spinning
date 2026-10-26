@@ -24,7 +24,7 @@ def shade_of(count: int, bounds: Sequence[int]) -> int:
 
 SHADES = (255, 212, 170, 85, 0)
 """The grays the cells are drawn in, lightest first, before dithering. 212 is
-between the panel's shades, so it is made of white and light gray."""
+between the panel's shades, so it is dithered even where the rest are not."""
 
 LESS = "LESS"
 MORE = "MORE"
@@ -37,30 +37,45 @@ def cell_of(pitch: int) -> int:
 
 
 def draw_cell(
-    onto: Image, xy: tuple[int, int], size: int, shade: int, *, grayscale: bool
+    onto: Image,
+    xy: tuple[int, int],
+    size: int,
+    shade: int,
+    *,
+    bilevel: bool,
+    grayscale: bool,
 ) -> None:
-    """Shade 0 as an outline, so an empty cell still shows."""
+    """Shade 0 as an outline, so an empty cell still shows.
+
+    ``bilevel`` dithers a fill in black and white alone, which the panel holds
+    evenly over a large cell, where its own grays settle into grain. An outline
+    keeps the panel's grays where the frame has them, because a one-pixel line
+    dithered breaks into dots."""
     # A sheet a cell, so the dither's pattern starts at the cell's corner and
     # cells of one shade are drawn alike.
     sheet = FillSheet.blank(size, size)
     box = (0, 0, size - 1, size - 1)
     if shade == 0:
         sheet.rectangle(box, outline=SHADES[2], width=1)
+        sheet.paste(onto, xy, grayscale=grayscale)
     else:
         sheet.rectangle(box, fill=SHADES[shade])
-    sheet.paste(onto, xy, grayscale=grayscale)
+        sheet.paste(onto, xy, grayscale=grayscale and not bilevel)
 
 
 class Legend(NamedTuple):
-    """A cell of each shade, at a fixed size whatever the grid's."""
+    """A cell of each shade, at a fixed size whatever the grid's.
+
+    ``bilevel`` is the grid's, so the legend's shades match its cells'."""
 
     pitch: int
     cell: int
+    bilevel: bool
 
     @classmethod
-    def of(cls, typesetter: Typesetter) -> Legend:
+    def of(cls, typesetter: Typesetter, *, bilevel: bool) -> Legend:
         pitch = round(typesetter.height * LEGEND_PITCH)
-        return cls(pitch, cell_of(pitch))
+        return cls(pitch, cell_of(pitch), bilevel)
 
     @property
     def w(self) -> int:
@@ -87,7 +102,9 @@ class Legend(NamedTuple):
         draw_beside(typesetter, draw, more_x, middle, MORE, font)
         for shade in range(len(SHADES)):
             xy = (cells_x + shade * self.pitch, y)
-            draw_cell(image, xy, self.cell, shade, grayscale=grayscale)
+            draw_cell(
+                image, xy, self.cell, shade, bilevel=self.bilevel, grayscale=grayscale
+            )
 
 
 LEGEND_PITCH = 0.026

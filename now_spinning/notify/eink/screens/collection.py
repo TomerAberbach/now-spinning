@@ -31,7 +31,7 @@ def draw_collection(
     top = draw_headings(
         typesetter, draw, collection_screen.heading, collection_screen.subheading
     ) + typesetter.sp(3)
-    legend = Legend.of(typesetter)
+    legend = Legend.of(typesetter, bilevel=BILEVEL)
     bottom = typesetter.height - typesetter.sp(4) - legend.cell - typesetter.sp(3)
     grid = _grid(typesetter, len(collection_screen.plays), bottom - top)
     y = top + (bottom - top - grid.h) // 2
@@ -50,6 +50,11 @@ def draw_collection(
 PLAY_BOUNDS = (1, 2, 3, 5)
 """The plays each darker shade begins at: once, twice, three or four times, and
 more."""
+
+BILEVEL = True
+"""The grid's and the legend's. A small collection's cells are large enough for the
+panel's grays to settle into grain, and a large one's are drawn as they are so the
+screen keeps its texture as the collection grows."""
 
 MAX_PITCH = 0.12
 """A fraction of the panel's height, so a small collection is not drawn as tiles."""
@@ -108,5 +113,6 @@ def _draw_cells(
             (grid.x + column * grid.pitch, y + row * grid.pitch),
             grid.cell,
             shade_of(plays, PLAY_BOUNDS),
+            bilevel=BILEVEL,
             grayscale=grayscale,
         )

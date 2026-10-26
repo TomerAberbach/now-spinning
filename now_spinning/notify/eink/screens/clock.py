@@ -37,7 +37,7 @@ def draw_clock(
     top = draw_headings(
         typesetter, draw, clock_screen.heading, clock_screen.subheading
     ) + typesetter.sp(2)
-    legend = Legend.of(typesetter)
+    legend = Legend.of(typesetter, bilevel=False)
     bottom = typesetter.height - typesetter.sp(4) - legend.cell - typesetter.sp(2)
     face = _Face(typesetter.width // 2, (top + bottom) // 2, (bottom - top) // 2)
     FillSheet(_face_image(face.r, clock_screen)).paste(

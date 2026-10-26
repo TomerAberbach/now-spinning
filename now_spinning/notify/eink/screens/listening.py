@@ -121,7 +121,7 @@ def _draw_grid(
     _draw_cells(
         image, grid, listening_screen, last_monday, cells_y, grayscale=grayscale
     )
-    Legend(grid.pitch, grid.cell).draw_ending_at(
+    Legend(grid.pitch, grid.cell, bilevel=BILEVEL).draw_ending_at(
         typesetter,
         image,
         draw,
@@ -176,7 +176,9 @@ def _draw_cells(
         day = listening_screen.first_day + timedelta(days=offset)
         column = _COLUMNS - 1 - (last_monday - _monday(day)).days // 7
         xy = (grid.x + column * grid.pitch, y + day.weekday() * grid.pitch)
-        draw_cell(image, xy, grid.cell, shade(minutes), grayscale=grayscale)
+        draw_cell(
+            image, xy, grid.cell, shade(minutes), bilevel=BILEVEL, grayscale=grayscale
+        )
 
 
 _COLUMNS = WEEKS + 1
@@ -197,6 +199,9 @@ def shade(minutes: int) -> int:
     longest bound."""
     return shade_of(minutes, SHADE_MINUTES)
 
+
+BILEVEL = False
+"""The grid's and the legend's."""
 
 SHADE_MINUTES = (1, 45, 90, 180)
 """A side runs about 20 minutes, so the bounds are a side or two, a record, and two."""
