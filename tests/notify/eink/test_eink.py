@@ -21,6 +21,7 @@ from now_spinning.config import EinkConfig
 from now_spinning.control import ScreenRefused, ScreenReply, ScreenShown
 from now_spinning.history import HistoryReader
 from now_spinning.history.lines import write_playback
+from now_spinning.idle_slot import IdleSlot
 from now_spinning.journal.reader import read
 from now_spinning.notify.eink.draw.typeset import (
     MONO,
@@ -1991,13 +1992,28 @@ async def test_a_screen_request_is_painted_at_night(tmp_path: Path) -> None:
     assert reply == ScreenShown("distance")
 
 
-async def test_a_screen_request_with_nothing_to_show_says_so() -> None:
-    sink = sink_with(FakePanel())
+async def test_a_screen_request_with_nothing_to_show_says_so(tmp_path: Path) -> None:
+    history_reader = HistoryReader(tmp_path)
+    sink = sink_with(
+        FakePanel(), idle_screens=IdleScreens(history_reader=history_reader)
+    )
     await show(sink, identified_event(), lifted())
 
     reply = await requested_screen(sink)
 
     assert reply == ScreenRefused("the idle rotation has nothing to show")
+
+
+@pytest.mark.parametrize("slot", [None, IdleSlot.COLLECTION])
+async def test_a_screen_request_with_the_history_off_says_so(
+    slot: IdleSlot | None,
+) -> None:
+    sink = sink_with(FakePanel())
+    await show(sink, identified_event(), lifted())
+
+    reply = await requested_screen(sink, slot)
+
+    assert reply == ScreenRefused("the history is off")
 
 
 async def test_a_screen_request_made_as_an_event_arrives_is_answered(
@@ -2014,9 +2030,13 @@ async def test_a_screen_request_made_as_an_event_arrives_is_answered(
     assert isinstance(reply, ScreenShown)
 
 
-async def test_a_paint_that_failed_before_a_screen_request_is_not_its_answer() -> None:
+async def test_a_paint_that_failed_before_a_screen_request_is_not_its_answer(
+    tmp_path: Path,
+) -> None:
     panel = FakePanel()
-    sink = sink_with(panel)
+    sink = sink_with(
+        panel, idle_screens=IdleScreens(history_reader=HistoryReader(tmp_path))
+    )
     paint_full = panel.paint_full
     panel.paint_full = _raising(OSError(5, "Input/output error"))
     await show(sink, identified_event())
@@ -2038,9 +2058,65 @@ async def test_a_stop_answers_a_screen_request_still_waiting() -> None:
     assert await request == ScreenRefused("the panel is stopping")
 
 
-async def requested_screen(sink: EinkSink) -> ScreenReply:
-    """The request, answered by the turn the worker would take."""
-    request = asyncio.create_task(sink.next_screen())
+async def test_a_set_screen_request_shows_the_screen_named(tmp_path: Path) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+
+    reply = await requested_screen(sink, IdleSlot.DISTANCE)
+
+    assert reply == ScreenShown("distance")
+    assert isinstance(painted_screen(sink), DistanceScreen)
+
+
+async def test_the_rotation_goes_on_from_a_screen_set(tmp_path: Path) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+    await requested_screen(sink, IdleSlot.LISTENING)
+
+    reply = await requested_screen(sink)
+
+    assert reply == ScreenShown("distance")
+
+
+async def test_a_set_screen_request_with_nothing_to_show_says_so(
+    tmp_path: Path,
+) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+
+    reply = await requested_screen(sink, IdleSlot.TRACE)
+
+    assert reply == ScreenRefused("the trace screen has nothing to show")
+    assert isinstance(painted_screen(sink), ListeningScreen)
+
+
+async def test_screens_set_in_turn_leave_the_last_one_showing(tmp_path: Path) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+    requests = [
+        asyncio.create_task(sink.set_screen(slot))
+        for slot in (IdleSlot.DISTANCE, IdleSlot.LISTENING, IdleSlot.DISTANCE)
+    ]
+    await asyncio.sleep(0)
+
+    await sink.step()
+    await sink.step()
+    await sink.step()
+
+    assert await asyncio.gather(*requests) == [
+        ScreenShown("distance"),
+        ScreenShown("listening"),
+        ScreenShown("distance"),
+    ]
+    assert isinstance(painted_screen(sink), DistanceScreen)
+
+
+async def requested_screen(sink: EinkSink, slot: IdleSlot | None = None) -> ScreenReply:
+    """The request for ``slot``'s screen, or with None the next, answered by the
+    turn the worker would take."""
+    request = asyncio.create_task(
+        sink.next_screen() if slot is None else sink.set_screen(slot)
+    )
     await asyncio.sleep(0)
     await sink.step()
     return await request

@@ -26,8 +26,10 @@ from now_spinning.control import (
     ScreenShown,
     request_next_screen,
     request_recording,
+    request_set_screen,
     request_snapshot,
 )
+from now_spinning.idle_slot import IdleSlot
 from now_spinning.journal import JournalSnapshot, entries
 from now_spinning.thread import to_thread
 
@@ -59,11 +61,16 @@ async def test_a_refused_recording_is_answered_with_why(socket_path: Path) -> No
     assert [type(reply) for reply in replies] == [RecordingRefused]
 
 
+@pytest.mark.parametrize(
+    "request_line", [b"record please", b'{"set_screen": "card"}', b'{"set_screen": []}']
+)
 @pytest.mark.usefixtures("journal_file")
-async def test_a_malformed_request_is_refused(socket_path: Path) -> None:
+async def test_a_malformed_request_is_refused(
+    socket_path: Path, request_line: bytes
+) -> None:
     async with a_server(socket_path):
         reader, writer = await asyncio.open_unix_connection(socket_path)
-        writer.write(b"record please\n")
+        writer.write(request_line + b"\n")
         reply = json.loads(await reader.readline())
         writer.close()
 
@@ -211,13 +218,41 @@ async def test_a_next_screen_request_with_no_panel_is_refused(
     assert isinstance(reply, ScreenRefused)
 
 
+async def test_a_set_screen_request_passes_the_slot_on(socket_path: Path) -> None:
+    screens = FakeScreens(ScreenShown("origins"))
+
+    async with ControlServer(socket_path, Recorder(None), screens=screens):
+        reply = await to_thread(
+            lambda: request_set_screen(socket_path, IdleSlot.ORIGINS)
+        )
+
+    assert reply == ScreenShown("origins")
+    assert screens.slots == [IdleSlot.ORIGINS]
+
+
+async def test_a_set_screen_request_with_no_panel_is_refused(
+    socket_path: Path,
+) -> None:
+    async with ControlServer(socket_path, Recorder(None)):
+        reply = await to_thread(
+            lambda: request_set_screen(socket_path, IdleSlot.ORIGINS)
+        )
+
+    assert isinstance(reply, ScreenRefused)
+
+
 class FakeScreens(ScreenControl):
     def __init__(self, reply: ScreenReply):
         self._reply = reply
         self.asked = 0
+        self.slots: list[IdleSlot] = []
 
     async def next_screen(self) -> ScreenReply:
         self.asked += 1
+        return self._reply
+
+    async def set_screen(self, slot: IdleSlot) -> ScreenReply:
+        self.slots.append(slot)
         return self._reply
 
 

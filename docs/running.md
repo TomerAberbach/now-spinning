@@ -65,6 +65,7 @@ now-spinning [-c PATH] [-v] [--replay PATH [--loop]]
 now-spinning [-c PATH] record SECONDS
 now-spinning [-c PATH] snapshot [JOURNAL]
 now-spinning [-c PATH] next-screen
+now-spinning [-c PATH] set-screen NAME
 now-spinning [-c PATH] init
 now-spinning [-c PATH] service-unit
 now-spinning [-c PATH] [-v] durations-report
@@ -73,18 +74,19 @@ now-spinning [-c PATH] [-v] durations-report
 The default mode is a run: a process over a live or replayed audio source. The
 subcommands do one thing and exit.
 
-| Flag or command       | What it does                                                                                                                                                                       |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-c`, `--config PATH` | The config file. Defaults to `config.toml` in the working directory                                                                                                                |
-| `-v`, `--verbose`     | Show debug-level journal entries on the terminal, including the level trace. The files are unaffected                                                                              |
-| `--replay PATH`       | Replay a recorded [WAV](https://en.wikipedia.org/wiki/WAV) through the full pipeline instead of reading the audio device                                                           |
-| `--loop`              | Repeat the replayed WAV. Only with `--replay`                                                                                                                                      |
-| `record SECONDS`      | Ask the running process to record its audio to a 16-bit WAV beside its journal, wait until it is saved, then print its path. See [debugging.md](debugging.md)                      |
-| `snapshot [JOURNAL]`  | Print the running process's open journal, with the entries it holds until what is playing is settled. With `JOURNAL`, print nothing and fail unless the open journal has that name |
-| `next-screen`         | Ask the running process to show the panel's next idle screen now, even at night, and print which it showed. Refused while a record is playing. See [eink.md](eink.md)              |
-| `init`                | Write a starting `config.toml` and `.env` beside it, then print the command that runs the install                                                                                  |
-| `service-unit`        | Print a [systemd](https://en.wikipedia.org/wiki/Systemd) unit for the install, filled in from where it is run. Fails when the config is missing                                    |
-| `durations-report`    | Print the observed track durations that are missing from or contradict Discogs. See [durations.md](durations.md)                                                                   |
+| Flag or command       | What it does                                                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-c`, `--config PATH` | The config file. Defaults to `config.toml` in the working directory                                                                                                                   |
+| `-v`, `--verbose`     | Show debug-level journal entries on the terminal, including the level trace. The files are unaffected                                                                                 |
+| `--replay PATH`       | Replay a recorded [WAV](https://en.wikipedia.org/wiki/WAV) through the full pipeline instead of reading the audio device                                                              |
+| `--loop`              | Repeat the replayed WAV. Only with `--replay`                                                                                                                                         |
+| `record SECONDS`      | Ask the running process to record its audio to a 16-bit WAV beside its journal, wait until it is saved, then print its path. See [debugging.md](debugging.md)                         |
+| `snapshot [JOURNAL]`  | Print the running process's open journal, with the entries it holds until what is playing is settled. With `JOURNAL`, print nothing and fail unless the open journal has that name    |
+| `next-screen`         | Ask the running process to show the panel's next idle screen now, even at night, and print which it showed. Refused while a record is playing. See [eink.md](eink.md)                 |
+| `set-screen NAME`     | Ask the running process to show the idle screen of the slot `NAME` now, even at night, and go on with the rotation from it. Refused while a record is playing. See [eink.md](eink.md) |
+| `init`                | Write a starting `config.toml` and `.env` beside it, then print the command that runs the install                                                                                     |
+| `service-unit`        | Print a [systemd](https://en.wikipedia.org/wiki/Systemd) unit for the install, filled in from where it is run. Fails when the config is missing                                       |
+| `durations-report`    | Print the observed track durations that are missing from or contradict Discogs. See [durations.md](durations.md)                                                                      |
 
 `-c` and `-v` may come before or after a subcommand. Only a run and
 `durations-report` take `-v`, and a run flag given with a subcommand is an
@@ -161,8 +163,8 @@ output with `journalctl -u now-spinning -f`. Every line it shows is a
 - `now_spinning/__main__.py`: the entry point, the signal handlers, and the
   order things are built and torn down in
 - `now_spinning/args.py`: the command line
-- `now_spinning/control.py`: the socket `record`, `snapshot` and `next-screen`
-  reach the running process through
+- `now_spinning/control.py`: the socket `record`, `snapshot`, `next-screen` and
+  `set-screen` reach the running process through
 - `now_spinning/config.py`: the sections, their defaults and validators, and the
   rooting of relative paths at the config directory
 - `now_spinning/install.py`: `init` and `service-unit`

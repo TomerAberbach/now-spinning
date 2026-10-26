@@ -17,7 +17,8 @@
 cache_dir = "cache"
 
 # Where a running process takes the requests of `now-spinning record`,
-# `now-spinning snapshot` and `now-spinning next-screen`.
+# `now-spinning snapshot`, `now-spinning next-screen` and
+# `now-spinning set-screen`.
 control_socket = "control.sock"
 
 # How every distance is written: "imperial" for miles, "metric" for kilometers.

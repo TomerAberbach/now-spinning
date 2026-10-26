@@ -4,6 +4,7 @@ import argparse
 from dataclasses import dataclass
 
 from .config import DEFAULT_CONFIG_NAME
+from .idle_slot import IdleSlot
 
 
 @dataclass(frozen=True)
@@ -47,7 +48,22 @@ class NextScreen:
     config_path: str = DEFAULT_CONFIG_NAME
 
 
-Args = Run | Init | ServiceUnit | DurationsReport | Record | Snapshot | NextScreen
+@dataclass(frozen=True)
+class SetScreen:
+    slot: IdleSlot
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
+Args = (
+    Run
+    | Init
+    | ServiceUnit
+    | DurationsReport
+    | Record
+    | Snapshot
+    | NextScreen
+    | SetScreen
+)
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
@@ -121,6 +137,16 @@ def _parser() -> argparse.ArgumentParser:
         ),
         subcommand=True,
     )
+
+    set_screen = subparsers.add_parser(
+        "set-screen",
+        help="Ask the running process to show one idle screen now, then go on "
+        "with the rotation from it",
+    )
+    set_screen.add_argument(
+        "name", choices=[slot.value for slot in IdleSlot], help="The screen"
+    )
+    _add_config_argument(set_screen, subcommand=True)
     return parser
 
 
@@ -148,6 +174,8 @@ def _args_of(parser: argparse.ArgumentParser, namespace: argparse.Namespace) -> 
             return Record(namespace.seconds, config_path=config_path)
         case "next-screen":
             return NextScreen(config_path)
+        case "set-screen":
+            return SetScreen(IdleSlot(namespace.name), config_path=config_path)
         case _:
             return Snapshot(namespace.journal, config_path=config_path)
 

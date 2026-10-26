@@ -24,6 +24,7 @@ from .audio.recorder import (
     RecordingStarted,
 )
 from .files import as_array, as_object
+from .idle_slot import ROTATION, IdleSlot
 from .journal import JournalSnapshot, entries
 from .thread import to_thread
 
@@ -32,6 +33,12 @@ class ScreenControl(ABC):
     @abstractmethod
     async def next_screen(self) -> ScreenReply:
         """Show the idle rotation's next screen now, night or not."""
+        ...
+
+    @abstractmethod
+    async def set_screen(self, slot: IdleSlot) -> ScreenReply:
+        """Show ``slot``'s screen now, night or not. The rotation moves on from
+        it."""
         ...
 
 
@@ -116,21 +123,24 @@ class ControlServer:
             case None:
                 yield RecordingRefused(
                     "malformed",
-                    'send one line of {"record_s": <seconds>}, {"snapshot": true} '
-                    'or {"next_screen": true}',
+                    'send one line of {"record_s": <seconds>}, {"snapshot": true}, '
+                    '{"next_screen": true} or {"set_screen": <slot>}',
                 ).journaled()
             case _SnapshotRequest():
                 snapshot = await to_thread(journal.snapshot)
                 yield NoJournal() if snapshot is None else snapshot
-            case _NextScreenRequest():
-                yield (
-                    ScreenRefused("the e-ink panel is off")
-                    if self._screens is None
-                    else await self._screens.next_screen()
-                )
+            case _ScreenRequest(slot=slot):
+                yield await self._screen_reply(slot)
             case record_s:
                 async for reply in self._recording(record_s):
                     yield reply
+
+    async def _screen_reply(self, slot: IdleSlot | None) -> ScreenReply:
+        if self._screens is None:
+            return ScreenRefused("the e-ink panel is off")
+        if slot is None:
+            return await self._screens.next_screen()
+        return await self._screens.set_screen(slot)
 
     async def _recording(self, record_s: float) -> AsyncIterator[Reply]:
         started = self._recorder.record(record_s)
@@ -184,12 +194,14 @@ class _SnapshotRequest: ...
 
 
 @dataclass(frozen=True)
-class _NextScreenRequest: ...
+class _ScreenRequest:
+    slot: IdleSlot | None
+    """None for the idle rotation's next screen."""
 
 
-def _parsed(request: bytes) -> float | _SnapshotRequest | _NextScreenRequest | None:
-    """The seconds a recording is asked for, a snapshot or next screen request,
-    or None for anything else."""
+def _parsed(request: bytes) -> float | _SnapshotRequest | _ScreenRequest | None:
+    """The seconds a recording is asked for, a snapshot or screen request, or
+    None for anything else."""
     try:
         raw = as_object(json.loads(request))
     except ValueError:
@@ -197,7 +209,9 @@ def _parsed(request: bytes) -> float | _SnapshotRequest | _NextScreenRequest | N
     if raw.get("snapshot") is True:
         return _SnapshotRequest()
     if raw.get("next_screen") is True:
-        return _NextScreenRequest()
+        return _ScreenRequest(None)
+    if (name := raw.get("set_screen")) in ROTATION:
+        return _ScreenRequest(IdleSlot(name))
     record_s = raw.get("record_s")
     if isinstance(record_s, bool) or not isinstance(record_s, int | float):
         return None
@@ -229,7 +243,14 @@ def request_snapshot(path: Path) -> JournalSnapshot | NoJournal:
 
 
 def request_next_screen(path: Path) -> ScreenReply:
-    reply = _single_reply(path, {"next_screen": True})
+    return _as_screen_reply(_single_reply(path, {"next_screen": True}))
+
+
+def request_set_screen(path: Path, slot: IdleSlot) -> ScreenReply:
+    return _as_screen_reply(_single_reply(path, {"set_screen": slot}))
+
+
+def _as_screen_reply(reply: Reply) -> ScreenReply:
     if not isinstance(reply, ScreenShown | ScreenRefused):
         raise ValueError(f"not a screen reply: {reply}")
     return reply

@@ -107,19 +107,31 @@ class IdleScreens:
     async def next_screen(self, showing: Drawable | None, first: IdleSlot) -> Drawable:
         """The slots are tried in rotation order from ``first``. Where no slot
         has anything to show, an end of record is painted again and anything
-        else gives way to a blank. The collection is read on the loop, because
-        it builds the view it answers with as it is read."""
-        if self._history_reader is not None:
-            releases = () if self._collection is None else self._collection.releases
-            history = await to_thread(self._history_reader.read)
-            now = self._wall_clock()
-            for slot in slots_from(first):
-                screen = await self._screen(slot, history, releases, now)
-                if screen is not None:
-                    return screen
+        else gives way to a blank."""
+        screen = await self._first_of(slots_from(first))
+        if screen is not None:
+            return screen
         if showing is not None and (is_end_of_record(showing) or is_idle(showing)):
             return showing
         return BlankScreen()
+
+    async def screen_of(self, slot: IdleSlot) -> Drawable | None:
+        """``slot``'s screen, or None where it has nothing to show."""
+        return await self._first_of((slot,))
+
+    async def _first_of(self, slots: Iterable[IdleSlot]) -> Drawable | None:
+        if self._history_reader is None:
+            return None
+        # Read on the loop, because the collection builds the view it answers
+        # with as it is read.
+        releases = () if self._collection is None else self._collection.releases
+        history = await to_thread(self._history_reader.read)
+        now = self._wall_clock()
+        for slot in slots:
+            screen = await self._screen(slot, history, releases, now)
+            if screen is not None:
+                return screen
+        return None
 
     def night_left(self, *, start_hour: int, end_hour: int) -> timedelta | None:
         """How long the night now falls in has left to run, on the rotation's

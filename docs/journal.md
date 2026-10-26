@@ -440,12 +440,12 @@ for: a panel woken from sleep, for instance, paints the frame in full. `woke`
 records that the panel was asleep before this frame, so the screen blanked to
 white before it painted. `cause` records what asked for the paint: `event` for
 an event the sinks received, `stop` for the blank painted on shutdown, `request`
-for `now-spinning next-screen`, or one of the sink's own timers (`grace`,
-`idle`, `tick`, `anti_burn_in`, `bar_completed`), which run on the panel's
-schedule. `eink.standing` follows a screen meant to be read, such as the end of
-a side, and records how long the screen stands before the idle rotation takes
-over. `eink.night` records the idle rotation standing still for the night, and
-how long until it moves.
+for `now-spinning next-screen` or `set-screen`, or one of the sink's own timers
+(`grace`, `idle`, `tick`, `anti_burn_in`, `bar_completed`), which run on the
+panel's schedule. `eink.standing` follows a screen meant to be read, such as the
+end of a side, and records how long the screen stands before the idle rotation
+takes over. `eink.night` records the idle rotation standing still for the night,
+and how long until it moves.
 
 ### History
 

@@ -4,12 +4,14 @@ import asyncio
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from enum import Enum
+from itertools import takewhile
 
 from ... import journal
 from ...config import EinkConfig
 from ...control import ScreenControl, ScreenRefused, ScreenReply, ScreenShown
+from ...idle_slot import IdleSlot
 from ...journal import entries
 from ...playback import PlaybackEnded, PlaybackEvent
 from ...thread import to_thread
@@ -73,7 +75,7 @@ class EinkSink(EventSink, ScreenControl):
         """Whether the last playback event ended a playback, or none has
         arrived. A side that ran out is still playing until its playback
         ends."""
-        self._screen_requests: list[asyncio.Future[ScreenReply]] = []
+        self._screen_requests: list[_ScreenRequest] = []
         """Answered by the worker, so a request paints between its other jobs."""
         self._wake = asyncio.Event()
         self._stopping = asyncio.Event()
@@ -122,8 +124,8 @@ class EinkSink(EventSink, ScreenControl):
         return max(0.0, min(timer.at for timer in timers) - now)
 
     async def step(self) -> bool:
-        """One job: an event, the screen requests, or a due timer. False where
-        there was none."""
+        """One job: an event, the screen requests one move answers, or a due
+        timer. False where there was none."""
         now = self._clock()
         if (screen := self._next_queued()) is not None:
             self._state = self._state.arrived(screen, now)
@@ -146,6 +148,12 @@ class EinkSink(EventSink, ScreenControl):
         return False
 
     async def next_screen(self) -> ScreenReply:
+        return await self._requested(None)
+
+    async def set_screen(self, slot: IdleSlot) -> ScreenReply:
+        return await self._requested(slot)
+
+    async def _requested(self, slot: IdleSlot | None) -> ScreenReply:
         worker = self._worker
         if (
             self._panel is None
@@ -153,29 +161,35 @@ class EinkSink(EventSink, ScreenControl):
             or (worker is not None and worker.done())
         ):
             return ScreenRefused("the panel is not running")
-        request = asyncio.get_running_loop().create_future()
+        request = _ScreenRequest(slot, asyncio.get_running_loop().create_future())
         self._screen_requests.append(request)
         self._wake.set()
-        return await request
+        return await request.reply
 
     async def _answer_screen_requests(self) -> None:
-        """Every request waiting is answered by one move. Each stays listed
-        until answered, so a stop that cancels the move still answers it."""
-        requests = list(self._screen_requests)
-        reply = await self._shown_next()
+        """One move answers the first request waiting and those right after it
+        that ask for the same, so the panel ends on the last one asked for.
+        Each stays listed until answered, so a stop that cancels the move still
+        answers it."""
+        slot = self._screen_requests[0].slot
+        requests = list(takewhile(lambda r: r.slot is slot, self._screen_requests))
+        reply = await self._shown(slot)
         for request in requests:
             self._screen_requests.remove(request)
-            if not request.done():
-                request.set_result(reply)
+            if not request.reply.done():
+                request.reply.set_result(reply)
 
-    async def _shown_next(self) -> ScreenReply:
+    async def _shown(self, slot: IdleSlot | None) -> ScreenReply:
         if not self._between_records:
             return ScreenRefused("a record is playing")
-        painted = await self._paint_idle(cause="request")
+        if not self._idle_screens.rotates:
+            return ScreenRefused("the history is off")
+        painted = await self._paint_idle(cause="request", slot=slot)
         if painted is _Unpainted.FAILED:
             return ScreenRefused("the panel failed to paint; the journal says why")
         if painted is _Unpainted.NOTHING or not is_idle(painted):
-            return ScreenRefused("the idle rotation has nothing to show")
+            subject = "idle rotation" if slot is None else f"{slot} screen"
+            return ScreenRefused(f"the {subject} has nothing to show")
         return ScreenShown(_screen_name(painted))
 
     def _next_queued(self) -> Screen | None:
@@ -231,16 +245,19 @@ class EinkSink(EventSink, ScreenControl):
         self._state = self._state.idle_resuming_at(resumes_at)
         journal.write(entries.EinkNight(resumes_in_s=round(night.total_seconds())))
 
-    async def _paint_idle(self, *, cause: str) -> Drawable | _Unpainted:
-        """The screen painted, or why none was."""
+    async def _paint_idle(
+        self, *, cause: str, slot: IdleSlot | None = None
+    ) -> Drawable | _Unpainted:
+        """The screen painted, or why none was: ``slot``'s, or with None the
+        rotation's next."""
         showing = self.showing
         try:
-            screen = await self._idle_screens.next_screen(
-                showing, self._state.first_slot(self._policy)
-            )
+            screen = await self._idle_screen(slot)
         except Exception as error:
             self._failed(error)
             return _Unpainted.FAILED
+        if screen is None:
+            return _Unpainted.NOTHING
         if isinstance(screen, BlankScreen) and isinstance(showing, BlankScreen | None):
             # Nothing to show and nothing shown: a blank would only flash.
             self._state = self._state.rotating_at(None)
@@ -250,6 +267,13 @@ class EinkSink(EventSink, ScreenControl):
         if not await self._paint(screen, cause=cause, force=True):
             return _Unpainted.FAILED
         return screen
+
+    async def _idle_screen(self, slot: IdleSlot | None) -> Drawable | None:
+        if slot is not None:
+            return await self._idle_screens.screen_of(slot)
+        return await self._idle_screens.next_screen(
+            self.showing, self._state.first_slot(self._policy)
+        )
 
     async def _paint(
         self, screen: Drawable, *, cause: str, force: bool = False
@@ -354,8 +378,8 @@ class EinkSink(EventSink, ScreenControl):
             except Exception:
                 pass  # the worker died on its own, and the bus is free
         for request in self._screen_requests:
-            if not request.done():
-                request.set_result(ScreenRefused("the panel is stopping"))
+            if not request.reply.done():
+                request.reply.set_result(ScreenRefused("the panel is stopping"))
         self._screen_requests = []
         await self._idle_screens.aclose()
         if self._panel is not None:
@@ -371,6 +395,13 @@ class EinkSink(EventSink, ScreenControl):
         # Every event but an ending happens during a playback.
         self._between_records = isinstance(event, PlaybackEnded)
         self._wake.set()
+
+
+@dataclass(frozen=True)
+class _ScreenRequest:
+    slot: IdleSlot | None
+    """None for the idle rotation's next screen."""
+    reply: asyncio.Future[ScreenReply]
 
 
 class _Unpainted(Enum):

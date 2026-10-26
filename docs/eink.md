@@ -209,8 +209,10 @@ anything else gives way to a blank.
 
 A lift starts the rotation at once, and so does a process that starts with the
 history on. `now-spinning next-screen` moves it on at once, even at night, and
-is refused while a record is playing. A history with nothing in it leaves the
-panel as it was.
+`now-spinning set-screen NAME` shows the screen of that slot, such as `origins`
+or `most_played`, and the rotation goes on from it. They are refused while a
+record is playing or where the history is off. A screen with nothing to show is
+refused too, and the panel stays as it was.
 
 ### The night
 

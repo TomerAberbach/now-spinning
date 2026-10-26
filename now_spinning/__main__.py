@@ -20,6 +20,7 @@ from .args import (
     Run,
     RunSource,
     ServiceUnit,
+    SetScreen,
     Snapshot,
     parse_args,
 )
@@ -46,6 +47,7 @@ from .control import (
     ScreenShown,
     request_next_screen,
     request_recording,
+    request_set_screen,
     request_snapshot,
 )
 from .identify import build_identifier
@@ -74,7 +76,11 @@ def main(argv: list[str] | None = None) -> int:
         case Snapshot() as snapshot:
             return _snapshot(snapshot)
         case NextScreen(config_path=config_path):
-            return _next_screen(config_path)
+            return _screen_shown(_asked(config_path, request_next_screen))
+        case SetScreen(slot=slot, config_path=config_path):
+            return _screen_shown(
+                _asked(config_path, lambda path: request_set_screen(path, slot))
+            )
         case Run() as run:
             return asyncio.run(_main(run))
 
@@ -181,8 +187,7 @@ def _snapshot(args: Snapshot) -> int:
     return 0
 
 
-def _next_screen(config_path: str) -> int:
-    reply = _asked(config_path, request_next_screen)
+def _screen_shown(reply: ScreenReply | int) -> int:
     if isinstance(reply, int):
         return reply
     match reply:
