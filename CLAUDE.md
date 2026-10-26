@@ -121,7 +121,7 @@ now-spinning
 │           │   └── origins.py    # Where the record played last was made, on a map
 │           └── draw/         # What the screens are drawn with, below the screens
 │               ├── typeset.py    # Shaped type through Raqm; pins fribidi
-│               ├── text.py       # Type centered, or placed by its ink
+│               ├── text.py       # Type centered, placed by its ink, or on a label
 │               ├── sheets.py     # Grays dithered, and fine lines supersampled
 │               ├── dither.py     # Grays the panel cannot drive, made of the ones it can
 │               ├── cells.py      # The shaded cells and the legend the grids share

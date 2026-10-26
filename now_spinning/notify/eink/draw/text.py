@@ -1,6 +1,3 @@
-"""Type set where a screen needs it: centered across a point, or placed by its
-ink rather than by the font's line."""
-
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -11,6 +8,28 @@ if TYPE_CHECKING:
     from PIL.ImageFont import FreeTypeFont
 
     from .typeset import Typesetter
+
+
+def label_size(draw: ImageDraw, text: str, font: FreeTypeFont) -> tuple[float, float]:
+    """The width and height of ``text``'s ink with the label's paper around it."""
+    left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+    return right - left + 2 * _LABEL_PAD, bottom - top + 2 * _LABEL_PAD
+
+
+def draw_label(
+    draw: ImageDraw, text: str, font: FreeTypeFont, x: float, y: float
+) -> None:
+    """``text`` in black on paper, so it reads over any shade.
+
+    The paper's top left is at ``(x, y)``, and its size is :func:`label_size`'s."""
+    w, h = label_size(draw, text, font)
+    draw.rectangle((x, y, x + w, y + h), fill=255)
+    left, top, _, _ = draw.textbbox((0, 0), text, font=font)
+    draw.text((x + _LABEL_PAD - left, y + _LABEL_PAD - top), text, font=font, fill=0)
+
+
+_LABEL_PAD = 3
+"""Pixels of paper around a label's ink."""
 
 
 def draw_centered(

@@ -8,7 +8,7 @@ import math
 from typing import TYPE_CHECKING, NamedTuple
 
 from ..draw.sheets import FillSheet
-from ..draw.text import draw_centered
+from ..draw.text import draw_centered, draw_label, label_size
 from ..draw.typeset import SERIF_TEXT, Typesetter
 from ..land import Line, land
 from ..panel import LIGHT_GRAY
@@ -134,7 +134,7 @@ def _draw_map(
     for xy, label, r in marks:
         box = _label_box(draw, label, label_font, xy, r + gap, map_box, taken)
         if box is not None:
-            _draw_label(draw, label, label_font, box)
+            draw_label(draw, label, label_font, *box[:2])
             taken.append(box)
 
 
@@ -153,8 +153,7 @@ def _label_box(
     """Right of the point, then left, above and below, wherever the label
     stays in the map box and overlaps nothing. None where no side has room."""
     x, y = xy
-    left, top, right, bottom = draw.textbbox((0, 0), label, font=font)
-    w, h = right - left + 2 * _LABEL_PAD, bottom - top + 2 * _LABEL_PAD
+    w, h = label_size(draw, label, font)
     for bx, by in (
         (x + clearance, y - h / 2),
         (x - clearance - w, y - h / 2),
@@ -171,21 +170,6 @@ def _label_box(
         if inside and not any(_overlap(box, other) for other in taken):
             return box
     return None
-
-
-_LABEL_PAD = 3
-
-
-def _draw_label(draw: ImageDraw, label: str, font: FreeTypeFont, box: _Box) -> None:
-    """On white, so the label reads over the land."""
-    draw.rectangle(box, fill=255)
-    left, top, _, _ = draw.textbbox((0, 0), label, font=font)
-    draw.text(
-        (box[0] + _LABEL_PAD - left, box[1] + _LABEL_PAD - top),
-        label,
-        font=font,
-        fill=0,
-    )
 
 
 def _overlap(one: _Box, other: _Box) -> bool:
