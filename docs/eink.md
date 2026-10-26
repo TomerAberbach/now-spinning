@@ -169,8 +169,10 @@ from [GeoNames](https://www.geonames.org) under
   listening and the centered baseline of ThemeRiver. The five genres listened to
   most are bands of their own, the most in the middle, and the rest one band. A
   record Discogs files under several genres is shared among them. Each band is
-  named at its widest where the name fits, and the heading counts the weeks the
-  genre listened to most led. The screen needs three weeks of history.
+  named on a white label where it has the most room for one, because black type
+  is hard to read on the light gray the panel drives. A band too thin for its
+  label goes unnamed. The heading counts the weeks the genre listened to most
+  led. The screen needs three weeks of history.
 
 - **Most played**: the records played most in the current month, up to five,
   each with its rank, title, artist and plays as a bar. A record played as often

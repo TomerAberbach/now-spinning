@@ -11,14 +11,16 @@ Byron and Wattenberg set out in "Stacked Graphs: Geometry & Aesthetics"
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterator
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
 from ..draw.sheets import FillSheet
-from ..draw.text import draw_ink_centered, draw_spaced
+from ..draw.text import draw_label, draw_spaced, label_size
 from ..draw.typeset import MONO, SERIF_TEXT, Typesetter
 from ..panel import DARK_GRAY, LIGHT_GRAY
 from ..screen import GenresScreen
@@ -40,7 +42,7 @@ def draw_genres(
     grayscale: bool,
 ) -> None:
     """The heading and the subheading above, the bands below them, each
-    named at its widest where its name fits, and the months under them."""
+    named on a label where it has room for one, and the months under them."""
     label_font = typesetter.font(MONO, LABEL_SIZE)
     name_font = typesetter.font(SERIF_TEXT, CAPTION_SIZE)
     top = draw_headings(
@@ -51,13 +53,13 @@ def draw_genres(
     stream = _Stream.of(genres_screen, typesetter.inner_w, bottom - top)
     stream.sheet().paste(image, (typesetter.margin, top), grayscale=grayscale)
     for band in stream.bands:
-        _name(typesetter, draw, name_font, band, typesetter.margin, top)
+        _name(draw, name_font, band, typesetter.margin, top)
     _draw_months(typesetter, draw, genres_screen, label_font, bottom + typesetter.sp(2))
 
 
 SHADES = (LIGHT_GRAY, DARK_GRAY, 212)
 """A band's gray, in turn down the stream. White would lose a band against the
-paper, and black its name."""
+paper."""
 
 SMOOTHING_WEEKS = 0.6
 """How far a week's minutes spread either side, so the bands swell and narrow
@@ -116,38 +118,27 @@ class _Stream(NamedTuple):
         return sheet
 
 
-def _name(
-    typesetter: Typesetter,
-    draw: ImageDraw,
-    font: FreeTypeFont,
-    band: _Band,
-    x0: int,
-    y0: int,
-) -> None:
-    """At the band's widest column where the band stays thick enough for the
-    name all along it. White on the dark gray, black otherwise."""
-    left, top, right, bottom = draw.textbbox((0, 0), band.genre, font=font)
-    thickness = [low - high for high, low in zip(band.top, band.bottom, strict=True)]
-    x = _name_column(thickness, round(right - left), bottom - top + typesetter.sp(1))
-    if x is None:
-        return
-    middle = (band.top[x] + band.bottom[x]) / 2
-    draw_ink_centered(
-        draw, band.genre, font, x0 + x, y0 + middle, fill=255 if band.shade < 128 else 0
-    )
+def _name(draw: ImageDraw, font: FreeTypeFont, band: _Band, x0: int, y0: int) -> None:
+    """On a label, because the panel drives the light gray darker than its value
+    and a name set on the band itself reads poorly."""
+    w, h = label_size(draw, band.genre, font)
+    corner = _label_corner(band, math.ceil(w), h)
+    if corner is not None:
+        x, y = corner
+        draw_label(draw, band.genre, font, x0 + x, y0 + y)
 
 
-def _name_column(thickness: list[float], w: int, room: float) -> int | None:
-    """The thickest column with at least ``room`` all along ``w`` around it."""
-    for x in sorted(range(len(thickness)), key=thickness.__getitem__, reverse=True):
-        if thickness[x] < room:
-            return None
-        span = range(x - w // 2, x + w // 2 + 1)
-        if span.start < 0 or span.stop > len(thickness):
-            continue
-        if min(thickness[column] for column in span) >= room:
-            return x
-    return None
+def _label_corner(band: _Band, w: int, h: float) -> tuple[int, float] | None:
+    """The top left of a ``w`` by ``h`` label where the band has the most room
+    for it, or None where the label would reach past the band's edges."""
+    if w > len(band.top):
+        return None
+    top = sliding_window_view(np.array(band.top), w).max(axis=1)
+    bottom = sliding_window_view(np.array(band.bottom), w).min(axis=1)
+    x = int((bottom - top).argmax())
+    if bottom[x] - top[x] < h:
+        return None
+    return x, float(top[x] + bottom[x] - h) / 2
 
 
 def _draw_months(

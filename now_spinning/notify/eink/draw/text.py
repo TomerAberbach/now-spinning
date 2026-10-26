@@ -67,13 +67,7 @@ def draw_beside(
 
 
 def draw_ink_centered(
-    draw: ImageDraw,
-    text: str,
-    font: FreeTypeFont,
-    x: float,
-    y: float,
-    *,
-    fill: int = 0,
+    draw: ImageDraw, text: str, font: FreeTypeFont, x: float, y: float
 ) -> None:
     """``text``'s ink centered on ``(x, y)``."""
     left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
@@ -81,7 +75,7 @@ def draw_ink_centered(
         (x - (right - left) / 2 - left, y - (bottom - top) / 2 - top),
         text,
         font=font,
-        fill=fill,
+        fill=0,
     )
 
 
