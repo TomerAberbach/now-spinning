@@ -37,7 +37,6 @@ from now_spinning.notify.eink.screen import (
     Origin,
     OriginsScreen,
     Stage,
-    TraceLine,
     TraceScreen,
     last_played_after,
     screen_for,
@@ -57,6 +56,7 @@ from now_spinning.playback import (
     TrackInfo,
     TrackStarted,
 )
+from now_spinning.stats.trace import TraceLine
 from tests import fakes, goldens
 from tests.paths import EXAMPLES
 

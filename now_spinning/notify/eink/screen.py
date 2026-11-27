@@ -23,6 +23,7 @@ from ...playback import (
     TrackStarted,
     clock_text,
 )
+from ...stats.trace import TraceLine
 
 
 @dataclass(frozen=True)
@@ -101,18 +102,6 @@ class DecadesScreen:
     bars: tuple[DecadeBar, ...]
     """One a decade, oldest first, from the first decade listened to through
     the last."""
-
-
-@dataclass(frozen=True)
-class TraceLine:
-    levels: tuple[float, ...]
-    """The track's level a second at a time, from 0 at the record's quietest
-    to 1 at its loudest."""
-    start: float
-    end: float
-    """The fractions of the line's width the levels span, flat either side:
-    past 0 where the needle was dropped into the track, short of 1 where it
-    left before the end."""
 
 
 @dataclass(frozen=True)

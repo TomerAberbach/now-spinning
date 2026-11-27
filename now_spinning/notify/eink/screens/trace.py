@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ....stats.trace import TraceLine
 from ..draw.sheets import LineSheet
 from ..draw.typeset import Typesetter
-from ..screen import TraceLine, TraceScreen
+from ..screen import TraceScreen
 from .heading import draw_headings
 
 if TYPE_CHECKING:

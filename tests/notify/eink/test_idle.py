@@ -28,7 +28,6 @@ from now_spinning.history.lines import (
 )
 from now_spinning.idle_slot import ROTATION, IdleSlot
 from now_spinning.notify.eink.idle import (
-    QUIET,
     IdleScreens,
     clock_screen,
     collection_screen,
@@ -63,10 +62,10 @@ from now_spinning.notify.eink.screen import (
     OriginsScreen,
     ReleaseLine,
     Stage,
-    TraceLine,
     TraceScreen,
     slot_of,
 )
+from now_spinning.stats.trace import QUIET, TraceLine
 from now_spinning.units import Units
 from tests import fakes
 

@@ -83,6 +83,8 @@ now-spinning
 │   │
 │   ├── example/              # The example format, the replay over one, and the truth export
 │   ├── facts/                # What a side can end with, ranked; pure, like suggest.py
+│   ├── stats/                # What the idle screens count, with none of their wording. Reads only
+│   │                         # the history, releases and journal it is handed
 │   ├── history/              # The listening history: a line per listen, a file per month;
 │   │                         # lines.py writes and reads every line kind
 │   │
