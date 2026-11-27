@@ -14,7 +14,7 @@ now-spinning
 │   ├── process.py            # The loop and composition root: build_signal, build_turntable,
 │   │                         # build_album_session
 │   ├── clock.py              # utc_now: the wall clock, read here alone
-│   ├── live_state.py         # LiveState: what the process is doing now, from what it journals
+│   ├── live_state.py         # LiveState: what the process is doing now
 │   ├── idle_slot.py          # IdleSlot: the idle rotation's cycle of slots, apart from its screens
 │   ├── units.py              # How a distance is written: miles or kilometers
 │   ├── thread.py             # to_thread: blocking work on daemon threads; on_the_calling_thread
@@ -92,6 +92,7 @@ now-spinning
 │   └── notify/               # Where playback events go
 │       ├── sinks.py          # EventSink ABC + EventDispatcher
 │       ├── webhook.py        # The webhook sink
+│       ├── live.py           # The live state's sink, always on
 │       ├── history.py        # The history sink
 │       ├── endings.py        # Enrich an ending with a fact or a suggestion
 │       ├── fact_finder.py    # Picks the fact for a side ending

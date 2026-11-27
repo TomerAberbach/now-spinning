@@ -38,7 +38,7 @@ from now_spinning.control import (
 )
 from now_spinning.idle_slot import IdleSlot
 from now_spinning.journal import JournalSnapshot, entries
-from now_spinning.live_state import AudioState, LiveObserver, LiveState
+from now_spinning.live_state import AudioState, LiveObserver, LiveState, encoded
 from now_spinning.thread import to_thread
 
 
@@ -302,8 +302,8 @@ async def test_a_watch_is_answered_with_the_state_now_and_at_each_change(
         second = await to_thread(lambda: next(states))
 
     assert [first, second] == [
-        LiveState(),
-        LiveState(AudioState(dropped_blocks=2)),
+        encoded(LiveState()),
+        encoded(LiveState(AudioState(dropped_blocks=2))),
     ]
 
 

@@ -132,8 +132,8 @@ token is `DISCOGS_TOKEN`, read from the first of these that has it:
 `now-spinning watch` prints what the running process is doing now, a line of
 JSON at each change, until it is interrupted:
 
-```json
-{"audio": {"turntable": "playing", "level_dbfs": -24.1, "floor_dbfs": -71.0, "dropped_blocks": 0, "identify": "accepted"}}
+```
+{"audio": {"turntable": "playing", "level_dbfs": -24.1, ...}, "playing": {"kind": "track", ...}}
 ```
 
 The level and the floor are the last ones journaled, about a second old while a
@@ -151,6 +151,26 @@ record plays and up to a minute old while the turntable is idle. With
 | `refused`           | The identifier refused the request                    |
 | `no_answer`         | The call was cancelled, failed or went unanswered     |
 | `gave_up`           | No attempts are left                                  |
+
+`not_in_collection` holds the artist and title of the last answer, where it is
+of no release in the collection, and keeps them when the attempts run out after
+it.
+
+`playing` is what the [playback events](webhook.md) add up to, by its `kind`:
+
+| `kind`           | Meaning                                                                 |
+| ---------------- | ----------------------------------------------------------------------- |
+| `nothing`        | No playback, or one ended by a lift                                     |
+| `unidentified`   | A playback whose track nothing has named                                |
+| `track`          | A track, with when it began                                             |
+| `between_tracks` | A track ended, with `side_ended`                                        |
+| `side_ended`     | A side ended, with its fact and its suggestion, until the next playback |
+| `record_ended`   | A record ended, likewise                                                |
+
+The events are held until what follows proves them, so `playing` trails `audio`.
+A gap reads as `track` until the next track is known, and `playing` waits up to
+30 seconds behind an ending while its fact is looked up. `audio`'s `turntable`
+is current throughout.
 
 The line is repeated every 10 seconds where nothing changes.
 

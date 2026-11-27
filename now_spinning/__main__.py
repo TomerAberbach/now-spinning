@@ -8,7 +8,6 @@ import signal
 import sys
 from collections.abc import Callable
 from contextlib import AsyncExitStack, aclosing
-from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
@@ -213,7 +212,7 @@ def _watch(config_path: str) -> int:
     try:
         for live_state in request_watch(control_socket):
             try:
-                print(json.dumps(asdict(live_state)), flush=True)
+                print(json.dumps(live_state), flush=True)
             except BrokenPipeError:
                 # Python flushes stdout again at exit, which would raise again.
                 os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
@@ -341,8 +340,9 @@ async def _fetch_and_run(
 
     locator = build_locator(config, contact_source)
     eink_sink = build_eink_sink(config, collection, locator)
+    live_observer = LiveObserver()
     event_dispatcher = build_dispatcher(
-        config, collection, locator, eink_sink=eink_sink
+        config, collection, locator, live_observer, eink_sink=eink_sink
     )
     source, recorder = _audio_source(run.source, config)
     album_session = build_album_session(
@@ -366,6 +366,7 @@ async def _fetch_and_run(
         recorder,
         config.control_socket,
         eink_sink,
+        live_observer,
     )
 
 
@@ -455,13 +456,14 @@ async def _run_process(
     recorder: Recorder,
     control_socket: Path,
     screens: ScreenControl | None,
+    live_observer: LiveObserver,
 ) -> None:
     async with AsyncExitStack() as exit_stack:
         await exit_stack.enter_async_context(collection)
         # Entered after the collection the sinks read and before the process,
         # so what the process reports while stopping still reaches them.
         await exit_stack.enter_async_context(event_dispatcher)
-        live_observer = await exit_stack.enter_async_context(LiveObserver())
+        await exit_stack.enter_async_context(live_observer)
         # The recorder exits first, so a recording cut short is saved while its
         # client is still connected to hear so.
         await exit_stack.enter_async_context(

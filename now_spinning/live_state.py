@@ -1,16 +1,30 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncGenerator, Callable
 from contextlib import suppress
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime
 from enum import StrEnum
 from types import TracebackType
-from typing import Self
+from typing import Any, Literal, Self
 
 from . import journal
+from .files import stamp
 from .journal import entries
 from .journal.entries import Entry
+from .playback import (
+    NowPlayingSnapshot,
+    PlaybackEnded,
+    PlaybackEvent,
+    PlaybackStarted,
+    RecordEnded,
+    SideEnded,
+    TrackEnded,
+    TrackIdentified,
+    TrackStarted,
+)
 
 
 class IdentifyProgress(StrEnum):
@@ -34,6 +48,60 @@ class AudioState:
     dropped_blocks: int = 0
     identify: IdentifyProgress | None = None
     """Of this playback's last identify, and None before its first."""
+    not_in_collection: Unowned | None = None
+    """What the last answer named, where it is of no release in the collection. Kept
+    when the attempts run out after it."""
+
+
+@dataclass(frozen=True)
+class Unowned:
+    artist: str
+    title: str
+
+
+@dataclass(frozen=True)
+class NothingPlaying:
+    kind: Literal["nothing"] = field(default="nothing", init=False)
+
+
+@dataclass(frozen=True)
+class Unidentified:
+    """A playback whose track nothing has named."""
+
+    kind: Literal["unidentified"] = field(default="unidentified", init=False)
+
+
+@dataclass(frozen=True)
+class TrackPlaying:
+    now_playing: NowPlayingSnapshot
+    started_at: datetime
+    """When the track began, which its position is counted from."""
+    kind: Literal["track"] = field(default="track", init=False)
+
+
+@dataclass(frozen=True)
+class BetweenTracks:
+    after: NowPlayingSnapshot | None
+    """The track that ended, where it was named."""
+    side_ended: bool
+    kind: Literal["between_tracks"] = field(default="between_tracks", init=False)
+
+
+@dataclass(frozen=True)
+class SideOver:
+    ending: SideEnded
+    kind: Literal["side_ended"] = field(default="side_ended", init=False)
+
+
+@dataclass(frozen=True)
+class RecordOver:
+    ending: RecordEnded
+    kind: Literal["record_ended"] = field(default="record_ended", init=False)
+
+
+Playing = (
+    NothingPlaying | Unidentified | TrackPlaying | BetweenTracks | SideOver | RecordOver
+)
 
 
 @dataclass(frozen=True)
@@ -41,6 +109,29 @@ class LiveState:
     """What the process is doing now."""
 
     audio: AudioState = AudioState()
+    playing: Playing = NothingPlaying()
+
+
+def playing_after(playing: Playing, event: PlaybackEvent) -> Playing:
+    match event:
+        case PlaybackStarted() | TrackStarted():
+            return Unidentified()
+        case TrackIdentified(now_playing=now_playing, occurred_at=occurred_at):
+            return TrackPlaying(now_playing, now_playing.started_at(occurred_at))
+        case TrackEnded(side_ended=side_ended):
+            track = playing.now_playing if isinstance(playing, TrackPlaying) else None
+            return BetweenTracks(track, side_ended)
+        case PlaybackEnded(ending=SideEnded() as ending):
+            return SideOver(ending)
+        case PlaybackEnded(ending=RecordEnded() as ending):
+            return RecordOver(ending)
+        case _:
+            return NothingPlaying()
+
+
+def encoded(live_state: LiveState) -> dict[str, Any]:
+    """As JSON holds it."""
+    return json.loads(json.dumps(asdict(live_state), default=stamp))
 
 
 def after(live_state: LiveState, entry: Entry) -> LiveState:
@@ -49,7 +140,11 @@ def after(live_state: LiveState, entry: Entry) -> LiveState:
 
 def _audio_after(audio: AudioState, entry: Entry) -> AudioState:
     if (progress := _IDENTIFY_PROGRESS.get(type(entry))) is not None:
-        return replace(audio, identify=progress)
+        return replace(
+            audio,
+            identify=progress,
+            not_in_collection=_unowned_after(audio.not_in_collection, entry),
+        )
     match entry:
         case entries.TurntableTransitioned():
             return replace(
@@ -59,6 +154,9 @@ def _audio_after(audio: AudioState, entry: Entry) -> AudioState:
                 floor_dbfs=entry.floor,
                 identify=(
                     None if entry.to_state == "idle" else _unanswered(audio.identify)
+                ),
+                not_in_collection=(
+                    None if entry.to_state == "idle" else audio.not_in_collection
                 ),
             )
         case entries.Levels(dbfs=dbfs, floor=floor):
@@ -76,6 +174,16 @@ def _audio_after(audio: AudioState, entry: Entry) -> AudioState:
             return replace(audio, identify=_unanswered(audio.identify))
         case _:
             return audio
+
+
+def _unowned_after(unowned: Unowned | None, entry: Entry) -> Unowned | None:
+    match entry:
+        case entries.IdentifyNotInCollection(artist=artist, title=title):
+            return Unowned(artist, title)
+        case entries.IdentifyGaveUp():
+            return unowned
+        case _:
+            return None
 
 
 def _unanswered(identify: IdentifyProgress | None) -> IdentifyProgress | None:
@@ -99,7 +207,8 @@ _IDENTIFY_PROGRESS: dict[type[Entry], IdentifyProgress] = {
 
 
 class LiveObserver:
-    """Keeps the live state from the entries the process journals."""
+    """Keeps the live state from the entries the process journals and the
+    playback events."""
 
     def __init__(self, *, heartbeat_s: float = 10.0):
         self._heartbeat_s = heartbeat_s
@@ -128,8 +237,14 @@ class LiveObserver:
         if self._stop_observing is not None:
             self._stop_observing()
 
+    def play(self, event: PlaybackEvent) -> None:
+        playing = playing_after(self._live_state.playing, event)
+        self._become(replace(self._live_state, playing=playing))
+
     def _apply(self, entry: Entry) -> None:
-        live_state = after(self._live_state, entry)
+        self._become(after(self._live_state, entry))
+
+    def _become(self, live_state: LiveState) -> None:
         if live_state == self._live_state:
             return
         self._live_state = live_state

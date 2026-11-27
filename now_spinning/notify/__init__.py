@@ -13,9 +13,11 @@ from ..collection.places import Place, PlaceCache, PlaceLocator, place_cache_pat
 from ..collection.source import ContactSource
 from ..config import Config
 from ..history import HistoryReader
+from ..live_state import LiveObserver
 from .endings import EndingEnricher
 from .fact_finder import CollectionFactFinder, FactFinder
 from .history import HistorySink
+from .live import LiveSink
 from .sinks import EventDispatcher, EventSink
 from .suggester import HistorySuggester, Suggester
 from .webhook import WebhookSink
@@ -40,12 +42,14 @@ def build_dispatcher(
     config: Config,
     collection: Collection,
     locator: PlaceLocator | None,
+    live_observer: LiveObserver,
     *,
     eink_sink: EinkSink | None = None,
 ) -> EventDispatcher:
-    """``eink_sink`` joins the sinks the config turns on."""
+    """``eink_sink`` joins the sinks the config turns on. ``live_observer`` is
+    told of every event, whatever the config."""
     return EventDispatcher(
-        _sinks(config, eink_sink),
+        [LiveSink(live_observer), *_sinks(config, eink_sink)],
         enricher=_enricher(config, collection, locator),
     )
 

@@ -1,16 +1,41 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from now_spinning import journal
 from now_spinning.journal import entries
-from now_spinning.journal.entries import Entry
+from now_spinning.journal.entries import Elapsed, Entry
 from now_spinning.live_state import (
     AudioState,
+    BetweenTracks,
     IdentifyProgress,
     LiveObserver,
     LiveState,
+    NothingPlaying,
+    Playing,
+    RecordOver,
+    SideOver,
+    TrackPlaying,
+    Unidentified,
+    Unowned,
     after,
+    encoded,
+    playing_after,
+)
+from now_spinning.notify.live import LiveSink
+from now_spinning.playback import (
+    NowPlayingSnapshot,
+    PlaybackEnded,
+    PlaybackEvent,
+    PlaybackStarted,
+    RecordEnded,
+    ReleaseInfo,
+    SideEnded,
+    TrackEnded,
+    TrackIdentified,
+    TrackInfo,
 )
 from now_spinning.thread import to_thread
 
@@ -107,3 +132,107 @@ async def test_a_live_state_exited_stops_observing() -> None:
     journal.write(transitioned("playing"))
 
     assert await anext(live_observer.watch()) == LiveState()
+
+
+NOW = datetime(2026, 10, 12, 20, 0, tzinfo=UTC)
+RELEASE = ReleaseInfo(
+    discogs_id=1, artist="Miles Davis", title="Kind of Blue", cover_image=None
+)
+TRACK = TrackInfo(
+    side="A", position="A3", index=3, title="Blue in Green", duration_ms=337_000
+)
+SNAPSHOT = NowPlayingSnapshot(
+    release=RELEASE,
+    track=TRACK,
+    play_offset_ms=90_000,
+    fingerprint_id="f",
+    similarity=1.0,
+    next_track=None,
+)
+TRACK_PLAYING = TrackPlaying(SNAPSHOT, NOW - timedelta(seconds=90))
+SIDE_ENDED = SideEnded(RELEASE, "A")
+RECORD_ENDED = RecordEnded(RELEASE, "B")
+
+
+@pytest.mark.parametrize(
+    "before, event, playing",
+    [
+        (NothingPlaying(), PlaybackStarted(NOW), Unidentified()),
+        (NothingPlaying(), TrackIdentified(NOW, SNAPSHOT), TRACK_PLAYING),
+        (TRACK_PLAYING, TrackEnded(NOW), BetweenTracks(SNAPSHOT, side_ended=False)),
+        (
+            Unidentified(),
+            TrackEnded(NOW, side_ended=True),
+            BetweenTracks(None, side_ended=True),
+        ),
+        (
+            TRACK_PLAYING,
+            PlaybackEnded(NOW, SIDE_ENDED, started_at=NOW),
+            SideOver(SIDE_ENDED),
+        ),
+        (
+            TRACK_PLAYING,
+            PlaybackEnded(NOW, RECORD_ENDED, started_at=NOW),
+            RecordOver(RECORD_ENDED),
+        ),
+        (TRACK_PLAYING, PlaybackEnded(NOW, started_at=NOW), NothingPlaying()),
+    ],
+    ids=[
+        "needle down",
+        "identified",
+        "a gap",
+        "an unnamed side's end",
+        "side ended",
+        "record ended",
+        "lifted",
+    ],
+)
+def test_what_is_playing_follows_the_events(
+    before: Playing, event: PlaybackEvent, playing: Playing
+) -> None:
+    assert playing_after(before, event) == playing
+
+
+async def test_an_event_handled_by_the_sink_reaches_a_watcher() -> None:
+    async with LiveObserver() as live_observer:
+        states = live_observer.watch()
+        await anext(states)
+        await LiveSink(live_observer).handle(TrackIdentified(NOW, SNAPSHOT))
+
+        assert (await anext(states)).playing == TRACK_PLAYING
+
+
+def test_the_encoded_state_is_what_json_holds() -> None:
+    playing = encoded(LiveState(playing=TRACK_PLAYING))["playing"]
+
+    assert playing["kind"] == "track"
+    assert playing["started_at"] == "2026-10-12T19:58:30Z"
+    assert playing["now_playing"]["track"]["title"] == "Blue in Green"
+
+
+def test_an_unowned_record_is_named_until_the_next_attempt() -> None:
+    asked = after(LiveState(), UNOWNED)
+
+    again = after(asked, ASKED_AGAIN)
+
+    assert asked.audio.not_in_collection == Unowned("Sault", "Wildfires")
+    assert again.audio.not_in_collection is None
+
+
+def test_an_unowned_record_is_still_named_after_the_attempts_run_out() -> None:
+    asked = after(LiveState(), UNOWNED)
+
+    gave_up = after(asked, entries.IdentifyGaveUp(attempts=5))
+
+    assert gave_up.audio.identify is IdentifyProgress.GAVE_UP
+    assert gave_up.audio.not_in_collection == Unowned("Sault", "Wildfires")
+
+
+UNOWNED = entries.IdentifyNotInCollection(artist="Sault", title="Wildfires")
+ASKED_AGAIN = entries.IdentifyRequest(
+    attempt=2,
+    seconds=1.0,
+    clip_start_t=Elapsed(0.0),
+    clip_end_t=Elapsed(1.0),
+    bytes=1,
+)

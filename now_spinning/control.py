@@ -10,7 +10,7 @@ import os
 import socket
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
@@ -26,7 +26,7 @@ from .audio.recorder import (
 from .files import as_array, as_object
 from .idle_slot import ROTATION, IdleSlot
 from .journal import JournalSnapshot, entries
-from .live_state import AudioState, IdentifyProgress, LiveObserver, LiveState
+from .live_state import LiveObserver, encoded
 from .thread import to_thread
 
 
@@ -78,6 +78,12 @@ class ScreenUnqueued:
 
 
 QueueReply = ScreenQueued | ScreenUnqueued | ScreenRefused
+
+
+@dataclass(frozen=True)
+class LiveUpdate:
+    raw: dict[str, Any]
+    """The live state, as JSON holds it."""
 
 
 class ControlServer:
@@ -186,7 +192,7 @@ class ControlServer:
                     self._live_observer.watch()
                 ) as live_states:
                     async for live_state in live_states:
-                        yield live_state
+                        yield LiveUpdate(encoded(live_state))
             case record_s:
                 async for reply in self._recording(record_s):
                     yield reply
@@ -328,15 +334,15 @@ def request_snapshot(path: Path) -> JournalSnapshot | NoJournal:
     return reply
 
 
-def request_watch(path: Path) -> Iterator[LiveState]:
+def request_watch(path: Path) -> Iterator[dict[str, Any]]:
     """The state now and at each change, until the process stops."""
-    return (_as_live_state(reply) for reply in _request(path, {"watch": True}))
+    return (_live(reply) for reply in _request(path, {"watch": True}))
 
 
-def _as_live_state(reply: Reply) -> LiveState:
-    if not isinstance(reply, LiveState):
+def _live(reply: Reply) -> dict[str, Any]:
+    if not isinstance(reply, LiveUpdate):
         raise ValueError(f"not a live state: {reply}")
-    return reply
+    return reply.raw
 
 
 def request_next_screen(path: Path) -> ScreenReply:
@@ -401,7 +407,7 @@ class NoJournal:
 
 RecordingReply = RecordingStarted | RecordingSaved | RecordingFailed | RecordingRefused
 Reply = (
-    RecordingReply | JournalSnapshot | NoJournal | ScreenReply | QueueReply | LiveState
+    RecordingReply | JournalSnapshot | NoJournal | ScreenReply | QueueReply | LiveUpdate
 )
 
 
@@ -427,8 +433,8 @@ def _encode(reply: Reply) -> bytes:
             raw = {"queued": slot, "replaced": replaced}
         case ScreenUnqueued(slot=slot):
             raw = {"unqueued": slot}
-        case LiveState():
-            raw = {"live": asdict(reply)}
+        case LiveUpdate(raw=live):
+            raw = {"live": live}
     return json.dumps(raw).encode() + b"\n"
 
 
@@ -458,31 +464,11 @@ def _decode(raw: dict[str, Any]) -> Reply:
             return ScreenQueued(IdleSlot(slot), _slot_or_none(replaced))
         case {"unqueued": str() | None as slot}:
             return ScreenUnqueued(_slot_or_none(slot))
-        case {"live": {"audio": dict()}}:
-            return LiveState(_audio_state(as_object(as_object(raw["live"])["audio"])))
+        case {"live": dict()}:
+            return LiveUpdate(as_object(raw["live"]))
         case _:
             raise ValueError(f"malformed reply: {raw}")
 
 
 def _slot_or_none(name: str | None) -> IdleSlot | None:
     return None if name is None else IdleSlot(name)
-
-
-def _audio_state(raw: dict[str, Any]) -> AudioState:
-    match raw:
-        case {
-            "turntable": str(turntable),
-            "level_dbfs": float() | None as level_dbfs,
-            "floor_dbfs": float() | None as floor_dbfs,
-            "dropped_blocks": int(dropped_blocks),
-            "identify": str() | None as identify,
-        }:
-            return AudioState(
-                turntable,
-                level_dbfs,
-                floor_dbfs,
-                dropped_blocks,
-                None if identify is None else IdentifyProgress(identify),
-            )
-        case _:
-            raise ValueError(f"malformed audio state: {raw}")
