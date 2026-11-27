@@ -90,7 +90,7 @@ GENRES_SCREEN = GenresScreen(
     (GenreBand("Jazz", (60, 0, 0)),),
 )
 MOST_PLAYED_SCREEN = MostPlayedScreen(
-    "Most played in January", None, (MostPlayedRow("A", "B", 1),)
+    "Most played in the last 30 days", None, (MostPlayedRow("A", "B", 1),)
 )
 DECADES_SCREEN = DecadesScreen(
     "All the 1950s since January 1", None, (DecadeBar("1950s", 60, "1 h"),)
@@ -807,16 +807,14 @@ def _clock_screen(*listens: ListenLine) -> ClockScreen:
     return screen
 
 
-def test_the_records_played_most_this_month_are_ranked_ties_to_the_last_played() -> (
-    None
-):
+def test_the_records_played_most_lately_are_ranked_ties_to_the_last_played() -> None:
     october = datetime(2026, 10, 2, tzinfo=UTC)
     history = History(
-        began_at=datetime(2026, 9, 1, tzinfo=UTC),
+        began_at=datetime(2026, 8, 1, tzinfo=UTC),
         plays={
             1: ReleasePlays(at=(october, october + timedelta(days=1))),
             2: ReleasePlays(
-                at=(datetime(2026, 9, 30, tzinfo=UTC), october + timedelta(days=2))
+                at=(datetime(2026, 8, 30, tzinfo=UTC), october + timedelta(days=2))
             ),
             3: ReleasePlays(at=(october + timedelta(days=5),)),
             99: ReleasePlays(at=(october,)),
@@ -828,7 +826,7 @@ def test_the_records_played_most_this_month_are_ranked_ties_to_the_last_played()
     )
 
     assert screen == MostPlayedScreen(
-        heading="Most played in October",
+        heading="Most played in the last 30 days",
         subheading="3 records, 4 plays",
         rows=(
             MostPlayedRow("Record 1", "Artist", 2),
@@ -836,6 +834,16 @@ def test_the_records_played_most_this_month_are_ranked_ties_to_the_last_played()
             MostPlayedRow("Record 2", "Artist", 1),
         ),
     )
+
+
+def test_a_play_in_the_month_before_is_ranked_within_30_days() -> None:
+    first_day = NOW - timedelta(days=29)
+    history = History(began_at=first_day, plays={1: ReleasePlays(at=(first_day,))})
+
+    screen = most_played_screen(history, [_release(1)], NOW, UTC)
+
+    assert screen is not None
+    assert screen.subheading == "1 record, 1 play"
 
 
 def test_no_more_than_five_records_are_ranked() -> None:
@@ -853,11 +861,9 @@ def test_no_more_than_five_records_are_ranked() -> None:
     assert screen.subheading == "7 records, 7 plays"
 
 
-def test_a_month_with_nothing_played_has_no_most_played_screen() -> None:
-    history = History(
-        began_at=datetime(2026, 9, 1, tzinfo=UTC),
-        plays={1: ReleasePlays(at=(datetime(2026, 9, 30, tzinfo=UTC),))},
-    )
+def test_nothing_played_in_30_days_has_no_most_played_screen() -> None:
+    day_before = NOW - timedelta(days=30)
+    history = History(began_at=day_before, plays={1: ReleasePlays(at=(day_before,))})
 
     assert most_played_screen(history, [_release(1)], NOW, UTC) is None
 

@@ -117,7 +117,7 @@ now-spinning
 │           │   ├── connections.py # The credits records share, as arcs
 │           │   ├── collection.py # Every record in the collection, shaded by its plays
 │           │   ├── genres.py     # The genres listened to week by week, as a streamgraph
-│           │   ├── most_played.py # The records played most this month, ranked
+│           │   ├── most_played.py # The records played most in the last 30 days, ranked
 │           │   └── origins.py    # Where the record played last was made, on a map
 │           └── draw/         # What the screens are drawn with, below the screens
 │               ├── typeset.py    # Shaped type through Raqm; pins fribidi

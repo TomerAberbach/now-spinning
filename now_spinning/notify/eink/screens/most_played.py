@@ -1,5 +1,5 @@
-"""The most played screen: the records played most this month, a row each
-with its rank, title, artist and plays."""
+"""The most played screen: the records played most in the last 30 days, a
+row each with its rank, title, artist and plays."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def draw_most_played(
 RANK_SIZE = 0.07
 
 MIN_ROWS = 4
-"""Rows are spaced as for this many at least, so a month of one record is not
+"""Rows are spaced as for this many at least, so a single record is not
 spread down the panel. Fewer rows are centered in the room."""
 
 BAR_SHARE = 0.36

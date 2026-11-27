@@ -605,7 +605,7 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
         (
             "37__most_played",
             MostPlayedScreen(
-                "Most played in October",
+                "Most played in the last 30 days",
                 "13 records, 27 plays",
                 (
                     MostPlayedRow("Kind of Blue", "Miles Davis", 5),
@@ -623,7 +623,7 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
         (
             "37a__most_played__one",
             MostPlayedScreen(
-                "Most played in November",
+                "Most played in the last 30 days",
                 "1 record, 1 play",
                 (MostPlayedRow("Kind of Blue", "Miles Davis", 1),),
             ),
@@ -631,7 +631,7 @@ def _idle_screens() -> list[tuple[str, Drawable]]:
         (
             "37b__most_played__compilation",
             MostPlayedScreen(
-                "Most played in December",
+                "Most played in the last 30 days",
                 "2 records, 5 plays",
                 (
                     MostPlayedRow("Saturday Night Fever", None, 3),

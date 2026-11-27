@@ -176,11 +176,11 @@ from [GeoNames](https://www.geonames.org) under
   label goes unnamed. The heading counts the weeks the genre listened to most
   led. The screen needs three weeks of history.
 
-- **Most played**: the records played most in the current month, up to five,
-  each with its rank, title, artist and plays as a bar. A record played as often
-  as another ranks ahead of it where it was played more recently. The subheading
-  counts the records played in the month and their plays. The screen is skipped
-  while nothing has been played in the month.
+- **Most played**: the records played most in the last 30 days, up to five, each
+  with its rank, title, artist and plays as a bar. A record played as often as
+  another ranks ahead of it where it was played more recently. The subheading
+  counts the records played in those days and their plays. The screen is skipped
+  while nothing has been played in them.
 
 - **Origins**: where the record played last was made, as points on a map of the
   land around them, with home marked by a house where `[home]` is set. Each

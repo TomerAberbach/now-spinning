@@ -912,28 +912,24 @@ def _inside_out(ranked: list[str]) -> list[str]:
 def most_played_screen(
     history: History, releases: Iterable[Release], now: datetime, zone: tzinfo | None
 ) -> MostPlayedScreen | None:
-    """The records played most in the current month, ties to the one
-    played last. None before a record in the collection is played in it."""
-    today = now.astimezone(zone).date()
+    """The records played most in the last 30 days, today among them, ties to
+    the one played last. None where no record in the collection was played in
+    them."""
+    first_day = now.astimezone(zone).date() - timedelta(days=MOST_PLAYED_DAYS - 1)
     by_id = {release.discogs_id: release for release in releases}
     counted: list[tuple[int, datetime, Release]] = []
     for release_id, release_plays in history.plays.items():
         release = by_id.get(release_id)
-        this_month = [
-            at
-            for at in release_plays.at
-            if (day := at.astimezone(zone).date()).year == today.year
-            and day.month == today.month
-        ]
-        if release is not None and this_month:
-            counted.append((len(this_month), max(this_month), release))
+        plays = _plays_since(history, release_id, first_day, zone)
+        if release is not None and plays:
+            counted.append((plays, release_plays.last_at, release))
     if not counted:
         return None
     counted.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
-    plays = sum(count for count, _, _ in counted)
+    total = sum(count for count, _, _ in counted)
     return MostPlayedScreen(
-        heading=f"Most played in {today:%B}",
-        subheading=(f"{_counted(len(counted), 'record')}, {_counted(plays, 'play')}"),
+        heading=f"Most played in the last {MOST_PLAYED_DAYS} days",
+        subheading=(f"{_counted(len(counted), 'record')}, {_counted(total, 'play')}"),
         rows=tuple(
             MostPlayedRow(title=release.title, artist=release.artist, plays=count)
             for count, _, release in counted[:MOST_PLAYED_ROWS]
@@ -941,6 +937,7 @@ def most_played_screen(
     )
 
 
+MOST_PLAYED_DAYS = 30
 MOST_PLAYED_ROWS = 5
 
 
