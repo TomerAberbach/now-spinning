@@ -452,6 +452,15 @@ and how long until it moves. `eink.queued` records a screen queued by
 queued screen dropped, because it was `canceled`, had `nothing_to_show`, or
 `failed` to build or paint.
 
+### Renewals
+
+| Kind               | Level | Fields               |
+| ------------------ | ----- | -------------------- |
+| `renewal.started`  | info  | `renewable`          |
+| `renewal.finished` | info  | `renewable`, `error` |
+
+A renewal asked for by `now-spinning renew`. `error` is null where it succeeded.
+
 ### History
 
 | Kind                          | Level | Fields                                           |

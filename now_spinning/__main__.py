@@ -19,6 +19,7 @@ from .args import (
     NextScreen,
     QueueScreen,
     Record,
+    Renew,
     ReplayRun,
     Run,
     RunSource,
@@ -40,6 +41,7 @@ from .audio.source import AudioSource, AudioStalledError
 from .clock import utc_now
 from .collection import build_collection, durations_report, musicbrainz
 from .collection.collection import Collection
+from .collection.places import PlaceLocator
 from .config import Config, load_config
 from .control import (
     ControlServer,
@@ -56,6 +58,7 @@ from .control import (
     request_next_screen,
     request_queue_screen,
     request_recording,
+    request_renewal,
     request_set_screen,
     request_snapshot,
     request_unqueue_screen,
@@ -69,7 +72,16 @@ from .live_state import LiveObserver
 from .notify import build_dispatcher, build_eink_sink, build_locator
 from .notify.sinks import EventDispatcher
 from .process import Process, StopRequest, build_album_session, build_turntable
+from .renewal import (
+    Renewable,
+    Renewal,
+    RenewalRefused,
+    RenewalReply,
+    Renewals,
+    RenewalStarted,
+)
 from .service import ServiceNotifier, warn_if_clock_is_unset
+from .stats.origins import making_companies
 
 if TYPE_CHECKING:
     from .audio.recorder import Recorder
@@ -89,6 +101,10 @@ def main(argv: list[str] | None = None) -> int:
             return _snapshot(snapshot)
         case Watch(config_path=config_path):
             return _watch(config_path)
+        case Renew(renewable=renewable, config_path=config_path):
+            return _renewing(
+                _asked(config_path, lambda path: request_renewal(path, renewable))
+            )
         case NextScreen(config_path=config_path):
             return _screen_shown(_asked(config_path, request_next_screen))
         case SetScreen(slot=slot, config_path=config_path):
@@ -231,6 +247,18 @@ def _broken(error: Exception) -> int:
     return 1
 
 
+def _renewing(reply: RenewalReply | int) -> int:
+    if isinstance(reply, int):
+        return reply
+    match reply:
+        case RenewalStarted(renewable=renewable):
+            print(f"Renewing {renewable}")
+            return 0
+        case RenewalRefused(detail=detail):
+            print(f"Not renewed: {detail}", file=sys.stderr)
+            return 1
+
+
 def _screen_shown(reply: ScreenReply | int) -> int:
     if isinstance(reply, int):
         return reply
@@ -243,7 +271,9 @@ def _screen_shown(reply: ScreenReply | int) -> int:
             return 1
 
 
-_Reply = TypeVar("_Reply", JournalSnapshot | NoJournal, ScreenReply, QueueReply)
+_Reply = TypeVar(
+    "_Reply", JournalSnapshot | NoJournal, ScreenReply, QueueReply, RenewalReply
+)
 
 
 def _queue_answered(reply: QueueReply | int) -> int:
@@ -367,7 +397,26 @@ async def _fetch_and_run(
         config.control_socket,
         eink_sink,
         live_observer,
+        Renewals(_renewals(config, collection, locator), live_observer.show_renewals),
     )
+
+
+def _renewals(
+    config: Config, collection: Collection, locator: PlaceLocator | None
+) -> dict[Renewable, Renewal]:
+    renewals: dict[Renewable, Renewal] = {Renewable.COLLECTION: collection.fetch_again}
+    if config.musicbrainz.enabled:
+        renewals[Renewable.WORKS] = collection.learn_again
+    if locator is not None:
+        renewals[Renewable.PLACES] = lambda report: locator.look_up_again(
+            (
+                company
+                for release in collection.releases
+                for company in making_companies(release)
+            ),
+            report,
+        )
+    return renewals
 
 
 def _configure_logging(verbose: bool) -> None:
@@ -457,6 +506,7 @@ async def _run_process(
     control_socket: Path,
     screens: ScreenControl | None,
     live_observer: LiveObserver,
+    renewals: Renewals,
 ) -> None:
     async with AsyncExitStack() as exit_stack:
         await exit_stack.enter_async_context(collection)
@@ -464,10 +514,13 @@ async def _run_process(
         # so what the process reports while stopping still reaches them.
         await exit_stack.enter_async_context(event_dispatcher)
         await exit_stack.enter_async_context(live_observer)
+        await exit_stack.enter_async_context(renewals)
         # The recorder exits first, so a recording cut short is saved while its
         # client is still connected to hear so.
         await exit_stack.enter_async_context(
-            ControlServer(control_socket, recorder, live_observer, screens=screens)
+            ControlServer(
+                control_socket, recorder, live_observer, renewals, screens=screens
+            )
         )
         await exit_stack.enter_async_context(recorder)
         notifier.ready()

@@ -14,6 +14,7 @@ from now_spinning.collection.places import (
 from now_spinning.collection.release import Company
 from now_spinning.collection.source import ContactSource
 from now_spinning.journal.reader import of_kind
+from now_spinning.progress import unreported
 from now_spinning.units import Units
 from tests import fakes
 
@@ -154,3 +155,76 @@ class _FirstThenHangs(ContactSource):
         if contact is None:
             await asyncio.Event().wait()
         return contact
+
+
+async def test_looking_up_again_fills_in_a_missing_place(tmp_path: Path) -> None:
+    place_cache = PlaceCache(tmp_path / "places.json")
+    place_cache.remember({7: None})
+    locator = PlaceLocator(
+        place_cache,
+        contact_source=_SameContact("Haarlem"),
+        geocoder=fakes.ScriptedGeocoder({"Haarlem": HAARLEM}),
+    )
+    reported: list[tuple[int, int | None]] = []
+
+    error = await locator.look_up_again(
+        [Company(discogs_id=7, name="Haarlem Plant", role="Pressed By")],
+        lambda done, total: reported.append((done, total)),
+    )
+
+    assert error is None
+    assert place_cache.placed([7]) == {7: HAARLEM}
+    assert reported == [(1, 1)]
+
+
+async def test_looking_up_again_keeps_a_place_where_none_is_found(
+    tmp_path: Path,
+) -> None:
+    place_cache = PlaceCache(tmp_path / "places.json")
+    place_cache.remember({8: NASHVILLE})
+    locator = PlaceLocator(
+        place_cache,
+        contact_source=_SameContact("Nowhere"),
+        geocoder=fakes.ScriptedGeocoder({}),
+    )
+
+    await locator.look_up_again(
+        [Company(discogs_id=8, name="Nashville Plant", role="Pressed By")],
+        unreported,
+    )
+
+    assert place_cache.placed([8]) == {8: NASHVILLE}
+
+
+async def test_looking_up_again_ends_when_lookups_keep_failing(tmp_path: Path) -> None:
+    contact_source = _Unreachable()
+    locator = PlaceLocator(
+        PlaceCache(tmp_path / "places.json"),
+        contact_source=contact_source,
+        geocoder=fakes.ScriptedGeocoder({}),
+    )
+    companies = [
+        Company(discogs_id=n, name=f"Plant {n}", role="Pressed By") for n in range(9)
+    ]
+
+    error = await locator.look_up_again(companies, unreported)
+
+    assert error == "OSError"
+    assert contact_source.asked == 3
+
+
+class _Unreachable(ContactSource):
+    def __init__(self) -> None:
+        self.asked = 0
+
+    async def contact(self, company_id: int) -> str | None:
+        self.asked += 1
+        raise OSError("unreachable")
+
+
+class _SameContact(ContactSource):
+    def __init__(self, contact: str) -> None:
+        self._contact = contact
+
+    async def contact(self, company_id: int) -> str | None:
+        return self._contact

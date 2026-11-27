@@ -178,6 +178,12 @@ paint failed, the queued slot, the slot the rotation's own order goes to next,
 and when its next move is due. A slot with nothing to show is passed over when
 its turn comes.
 
+`renewals` holds each cache that can be renewed. `running` is how many releases,
+titles or companies of how many the renewal under way has gone through, and null
+where none is. `last` is when the last finished and why it failed.
+`available_at` is when the next is taken. A fetch of the collection reports no
+total.
+
 The line is repeated every 10 seconds where nothing changes.
 
 ## Replaying the audio

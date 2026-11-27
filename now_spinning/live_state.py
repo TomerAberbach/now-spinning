@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
@@ -26,6 +26,7 @@ from .playback import (
     TrackIdentified,
     TrackStarted,
 )
+from .renewal import Renewable, RenewalStatus
 
 
 class IdentifyProgress(StrEnum):
@@ -132,6 +133,7 @@ class LiveState:
     playing: Playing = NothingPlaying()
     panel: PanelStatus | None = None
     """None where there is no panel."""
+    renewals: Mapping[Renewable, RenewalStatus] = field(default_factory=lambda: {})
 
 
 def playing_after(playing: Playing, event: PlaybackEvent) -> Playing:
@@ -230,7 +232,7 @@ _IDENTIFY_PROGRESS: dict[type[Entry], IdentifyProgress] = {
 
 class LiveObserver:
     """Keeps the live state from the entries the process journals, the playback
-    events and the panel."""
+    events, the panel and the renewals."""
 
     def __init__(self, *, heartbeat_s: float = 10.0):
         self._heartbeat_s = heartbeat_s
@@ -265,6 +267,9 @@ class LiveObserver:
 
     def show_panel(self, panel: PanelStatus) -> None:
         self._become(replace(self._live_state, panel=panel))
+
+    def show_renewals(self, renewals: Mapping[Renewable, RenewalStatus]) -> None:
+        self._become(replace(self._live_state, renewals=renewals))
 
     def _apply(self, entry: Entry) -> None:
         self._become(after(self._live_state, entry))

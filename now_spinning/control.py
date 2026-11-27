@@ -27,6 +27,13 @@ from .files import as_array, as_object
 from .idle_slot import ROTATION, IdleSlot
 from .journal import JournalSnapshot, entries
 from .live_state import LiveObserver, encoded
+from .renewal import (
+    Renewable,
+    RenewalRefused,
+    RenewalReply,
+    Renewals,
+    RenewalStarted,
+)
 from .thread import to_thread
 
 
@@ -92,6 +99,7 @@ class ControlServer:
         path: Path,
         recorder: Recorder,
         live_observer: LiveObserver,
+        renewals: Renewals,
         *,
         screens: ScreenControl | None = None,
     ):
@@ -99,6 +107,7 @@ class ControlServer:
         self._path = path
         self._recorder = recorder
         self._live_observer = live_observer
+        self._renewals = renewals
         self._screens = screens
         self._watching: set[asyncio.Task[None]] = set()
         self._closing = False
@@ -176,12 +185,14 @@ class ControlServer:
                     "malformed",
                     'send one line of {"record_s": <seconds>}, {"snapshot": true}, '
                     '{"next_screen": true}, {"set_screen": <slot>}, '
-                    '{"queue_screen": <slot>}, {"unqueue_screen": true} or '
-                    '{"watch": true}',
+                    '{"queue_screen": <slot>}, {"unqueue_screen": true}, '
+                    '{"watch": true} or {"renew": <cache>}',
                 ).journaled()
             case _SnapshotRequest():
                 snapshot = await to_thread(journal.snapshot)
                 yield NoJournal() if snapshot is None else snapshot
+            case Renewable() as renewable:
+                yield self._renewals.request(renewable)
             case _ScreenRequest() | _QueueRequest() as panel_request:
                 yield await self._panel_reply(panel_request)
             case _WatchRequest():
@@ -285,15 +296,25 @@ class _QueueRequest:
 
 def _parsed(
     request: bytes,
-) -> float | _SnapshotRequest | _WatchRequest | _ScreenRequest | _QueueRequest | None:
-    """The seconds a recording is asked for, a snapshot, watch, screen or queue
-    request, or None for anything else."""
+) -> (
+    float
+    | _SnapshotRequest
+    | _WatchRequest
+    | _ScreenRequest
+    | _QueueRequest
+    | Renewable
+    | None
+):
+    """The seconds a recording is asked for, a snapshot, watch, screen, queue
+    or renewal request, or None for anything else."""
     try:
         raw = as_object(json.loads(request))
     except ValueError:
         return None
     if raw.get("snapshot") is True:
         return _SnapshotRequest()
+    if (name := raw.get("renew")) in tuple(Renewable):
+        return Renewable(name)
     if raw.get("watch") is True:
         return _WatchRequest()
     if raw.get("next_screen") is True:
@@ -331,6 +352,13 @@ def request_snapshot(path: Path) -> JournalSnapshot | NoJournal:
     reply = _single_reply(path, {"snapshot": True})
     if not isinstance(reply, JournalSnapshot | NoJournal):
         raise ValueError(f"not a snapshot: {reply}")
+    return reply
+
+
+def request_renewal(path: Path, renewable: Renewable) -> RenewalReply:
+    reply = _single_reply(path, {"renew": renewable})
+    if not isinstance(reply, RenewalStarted | RenewalRefused):
+        raise ValueError(f"not a renewal reply: {reply}")
     return reply
 
 
@@ -407,7 +435,13 @@ class NoJournal:
 
 RecordingReply = RecordingStarted | RecordingSaved | RecordingFailed | RecordingRefused
 Reply = (
-    RecordingReply | JournalSnapshot | NoJournal | ScreenReply | QueueReply | LiveUpdate
+    RecordingReply
+    | JournalSnapshot
+    | NoJournal
+    | ScreenReply
+    | QueueReply
+    | LiveUpdate
+    | RenewalReply
 )
 
 
@@ -433,6 +467,10 @@ def _encode(reply: Reply) -> bytes:
             raw = {"queued": slot, "replaced": replaced}
         case ScreenUnqueued(slot=slot):
             raw = {"unqueued": slot}
+        case RenewalStarted(renewable=renewable):
+            raw = {"renewing": renewable}
+        case RenewalRefused(detail=detail):
+            raw = {"renewal_refused": detail}
         case LiveUpdate(raw=live):
             raw = {"live": live}
     return json.dumps(raw).encode() + b"\n"
@@ -464,6 +502,10 @@ def _decode(raw: dict[str, Any]) -> Reply:
             return ScreenQueued(IdleSlot(slot), _slot_or_none(replaced))
         case {"unqueued": str() | None as slot}:
             return ScreenUnqueued(_slot_or_none(slot))
+        case {"renewing": str(renewable)}:
+            return RenewalStarted(Renewable(renewable))
+        case {"renewal_refused": str(detail)}:
+            return RenewalRefused(detail)
         case {"live": dict()}:
             return LiveUpdate(as_object(raw["live"]))
         case _:

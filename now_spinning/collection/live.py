@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Self
 from .. import journal
 from ..config import DiscogsConfig
 from ..journal import entries
+from ..progress import Report, unreported
 from ..thread import to_thread
 from .cache import Fetched, JsonReleaseCache
 from .collection import Collection, Query
@@ -57,6 +58,8 @@ class LiveCollection(Collection):
         self._learner: asyncio.Task[None] | None = None
         self._last_request: float | None = None
         self._full_requested = False
+        self._fetch_asked: _Asked | None = None
+        self._pass_asked: _Asked | None = None
         # Held so the task is not collected mid-write.
         self._write: asyncio.Task[None] | None = None
 
@@ -126,6 +129,20 @@ class LiveCollection(Collection):
         self._full_requested = True
         self._wake.set()
 
+    async def fetch_again(self, report: Report) -> str | None:
+        if self._worker is None or self._worker.done():
+            return "nothing is fetching"
+        self._fetch_asked = asked = _Asked(report)
+        self.request_full_fetch()
+        return await asked.answered_by(self._worker)
+
+    async def learn_again(self, report: Report) -> str | None:
+        if self._learner is None or self._learner.done():
+            return "nothing is learning"
+        self._pass_asked = asked = _Asked(report)
+        self._learn_wake.set()
+        return await asked.answered_by(self._learner)
+
     async def __aenter__(self) -> Self:
         self._worker = asyncio.create_task(self._run(), name="collection-fetch")
         if self._works is not None:
@@ -148,8 +165,15 @@ class LiveCollection(Collection):
             self._wake.clear()
             if time.monotonic() >= next_full or self._full_requested:
                 self._full_requested = False
-                succeeded = await self.fetch_full()
-                next_full = time.monotonic() + self.next_full_delay(succeeded=succeeded)
+                # Taken before the fetch, so one asked for during it is
+                # answered by the next.
+                asked, self._fetch_asked = self._fetch_asked, None
+                error = await self.fetch_full(asked.report if asked else unreported)
+                if asked is not None:
+                    asked.answer(error)
+                next_full = time.monotonic() + self.next_full_delay(
+                    succeeded=error is None
+                )
             elif woken:
                 await self.fetch_additions()
 
@@ -164,18 +188,18 @@ class LiveCollection(Collection):
             return interval_s
         return min(_RETRY_AFTER_FAILURE_S, interval_s)
 
-    async def fetch_full(self) -> bool:
-        """Never run beside another fetch: two would swap their collections in
-        whichever order they finished."""
+    async def fetch_full(self, report: Report = unreported) -> str | None:
+        """Answers why it failed, or None. Never run beside another fetch: two
+        would swap their collections in whichever order they finished."""
         try:
-            published = await self._source.fetch_all()
+            published = await self._source.fetch_all(lambda done: report(done, None))
         except Exception as error:
             journal.write(entries.CollectionFetchFailed.of(error))
-            return False
+            return type(error).__name__
         await to_thread(self._release_cache.save, published)
         self._swap(published)
         journal.write(entries.CollectionFetched(releases=len(published)))
-        return True
+        return None
 
     async def fetch_additions(self) -> bool:
         """Never run beside another fetch, like :meth:`fetch_full`."""
@@ -218,9 +242,16 @@ class LiveCollection(Collection):
             except TimeoutError:
                 pass
             self._learn_wake.clear()
-            learned = await works.learn(self._published)
+            asked, self._pass_asked = self._pass_asked, None
+            learned = await works.learn(
+                self._published,
+                again=asked is not None,
+                report=asked.report if asked else unreported,
+            )
             if learned.count:
                 self._generation += 1
+            if asked is not None:
+                asked.answer(learned.error)
             retry_s = _RETRY_AFTER_FAILURE_S if learned.stopped else None
 
     async def __aexit__(
@@ -239,6 +270,26 @@ class LiveCollection(Collection):
             await asyncio.gather(write, return_exceptions=True)
         if self._works is not None:
             await self._works.aclose()
+
+
+class _Asked:
+    """A fetch or a learn pass someone waits for."""
+
+    def __init__(self, report: Report):
+        self.report = report
+        self._answer: asyncio.Future[str | None] = (
+            asyncio.get_running_loop().create_future()
+        )
+
+    def answer(self, error: str | None) -> None:
+        # Whoever waited may have been cancelled.
+        if not self._answer.done():
+            self._answer.set_result(error)
+
+    async def answered_by(self, worker: asyncio.Task[None]) -> str | None:
+        """The answer, or why there is none where the worker ends first."""
+        await asyncio.wait({self._answer, worker}, return_when=asyncio.FIRST_COMPLETED)
+        return self._answer.result() if self._answer.done() else "the worker ended"
 
 
 _RETRY_AFTER_FAILURE_S = 900.0

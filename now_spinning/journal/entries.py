@@ -1494,6 +1494,27 @@ class EinkStanding(Entry):
 
 
 @dataclass(frozen=True)
+class RenewalStarted(Entry):
+    kind = "renewal.started"
+    renewable: str
+
+    def message(self) -> str:
+        return "Renewing a cache on request" + detail(renewable=self.renewable)
+
+
+@dataclass(frozen=True)
+class RenewalFinished(Entry):
+    kind = "renewal.finished"
+    renewable: str
+    error: str | None
+    """None where it succeeded."""
+
+    def message(self) -> str:
+        finished = "Renewed a cache" if self.error is None else "Cache renewal failed"
+        return finished + detail(renewable=self.renewable, error=self.error)
+
+
+@dataclass(frozen=True)
 class EinkQueued(Entry):
     kind = "eink.queued"
     slot: str

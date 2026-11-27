@@ -18,6 +18,7 @@ from typing import Any, Literal
 from .. import journal
 from ..files import CacheFile, as_object, moment
 from ..journal import entries
+from ..progress import Report, unreported
 from ..thread import to_thread
 from .release import Release, Track
 from .source import WorkSearch, WorkSource, WorkSourceUnavailable
@@ -213,11 +214,16 @@ def _key(credit: str, title: str) -> str:
 
 @dataclass(frozen=True)
 class Learned:
-    """What a pass did: how many titles it learned, and whether the source
-    stopped it before the rest."""
+    """What a pass did: how many titles it learned, and what stopped it before
+    the rest."""
 
     count: int = 0
-    stopped: bool = False
+    error: str | None = None
+    """Why the source stopped the pass, where it did."""
+
+    @property
+    def stopped(self) -> bool:
+        return self.error is not None
 
 
 class Lookups:
@@ -273,39 +279,63 @@ class WorkLearning:
         self._source = source
         self._ttl = ttl
         self._wall_clock = wall_clock
+        self._again_since: datetime | None = None
+        """When learning again was asked for, until a pass reaches the end."""
 
     @property
     def cache(self) -> WorkCache:
         return self._cache
 
-    async def learn(self, releases: Sequence[Release]) -> Learned:
-        """Never raises. A title or release that fails on its own is skipped
+    async def learn(
+        self,
+        releases: Sequence[Release],
+        *,
+        again: bool = False,
+        report: Report = unreported,
+    ) -> Learned:
+        """``again`` learns the titles learned within the TTL too, each keeping
+        what it has until its answer comes. A pass the source stopped goes on
+        from there at the next. ``report`` is told how many titles and
+        tracklists of how many are asked about.
+
+        Never raises. A title or release that fails on its own is skipped
         this pass and journaled, so one odd title never stops the rest. The
         source refusing past what can be waited out, or being unreachable,
         ends the pass, since every title after it would fail the same way."""
         now = self._wall_clock()
-        pending = self._cache.unlearned(releases, now=now, ttl=self._ttl)
-        pending_durations = self._cache.unlearned_durations(
-            releases, now=now, ttl=self._ttl
+        if again and self._again_since is None:
+            self._again_since = now
+        ttl = (
+            self._ttl
+            if self._again_since is None
+            else min(self._ttl, now - self._again_since)
         )
+        pending = self._cache.unlearned(releases, now=now, ttl=ttl)
+        pending_durations = self._cache.unlearned_durations(releases, now=now, ttl=ttl)
         if not pending and not pending_durations:
+            self._again_since = None
             return Learned()
         learned = 0
-        stopped = False
+        error: str | None = None
+        total = len(pending) + len(pending_durations)
         try:
             lookups = Lookups(self._source)
-            for credit, title in pending:
+            for done, (credit, title) in enumerate(pending, start=1):
                 if await self._learn_title(credit, title, lookups):
                     learned += 1
-            for release in pending_durations:
+                report(done, total)
+            for done, release in enumerate(pending_durations, start=len(pending) + 1):
                 if await self._learn_durations(release):
                     learned += 1
-        except Exception as error:
-            journal.write(entries.WorkPassFailed.of(error))
-            stopped = True
+                report(done, total)
+        except Exception as raised:
+            journal.write(entries.WorkPassFailed.of(raised))
+            error = type(raised).__name__
+        else:
+            self._again_since = None
         if learned:
             journal.write(entries.WorkPass(tracks=learned))
-        return Learned(count=learned, stopped=stopped)
+        return Learned(count=learned, error=error)
 
     async def _learn_title(self, credit: str, title: str, lookups: Lookups) -> bool:
         try:

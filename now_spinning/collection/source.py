@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .release import Release
@@ -22,7 +23,11 @@ class AsPublished(tuple[Release, ...]):
 
 class ReleaseSource(ABC):
     @abstractmethod
-    async def fetch_all(self) -> AsPublished: ...
+    async def fetch_all(
+        self, fetched: Callable[[int], None] = lambda _: None
+    ) -> AsPublished:
+        """``fetched`` is told the count of releases so far."""
+        ...
 
     @abstractmethod
     async def fetch_added(self, known_ids: set[int]) -> AsPublished: ...

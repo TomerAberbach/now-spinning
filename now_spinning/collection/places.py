@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from .. import journal, thread
 from ..files import CacheFile, as_object
 from ..journal import entries
+from ..progress import Report
 from ..units import Units
 
 if TYPE_CHECKING:
@@ -102,6 +103,11 @@ PLACES_DEADLINE_S = 20.0
 lookup costs a fact its distance and leaves the rest of it."""
 
 
+FAILURES_ENDING_A_PASS = 3
+"""How many lookups in a row fail before the rest are taken to fail the same way. One
+company can fail on its own."""
+
+
 class PlaceLocator:
     def __init__(
         self,
@@ -144,15 +150,38 @@ class PlaceLocator:
         cancellation or another caller asking meanwhile finds those that
         did."""
         for company in _each_once(companies):
-            if self._place_cache.asked(company.discogs_id):
-                continue
-            try:
-                place = await self._locate(company)
+            if not self._place_cache.asked(company.discogs_id):
+                await self._look_up_one(company)
+
+    async def look_up_again(
+        self, companies: Iterable[Company], report: Report
+    ) -> str | None:
+        """Looks every company up, asked about before or not. Answers why
+        lookups kept failing, which ends it, or None. ``report`` is told how
+        many companies of how many are looked up."""
+        each = _each_once(list(companies))
+        failures = 0
+        for done, company in enumerate(each, start=1):
+            error = await self._look_up_one(company)
+            failures = 0 if error is None else failures + 1
+            if error is not None and failures == FAILURES_ENDING_A_PASS:
+                return error
+            report(done, len(each))
+        return None
+
+    async def _look_up_one(self, company: Company) -> str | None:
+        """Answers why it failed, or None. A place already known is kept where
+        none is found."""
+        try:
+            place = await self._locate(company)
+            if place is not None or not self.known([company]):
                 await thread.to_thread(
                     self._place_cache.remember, {company.discogs_id: place}
                 )
-            except Exception as error:
-                journal.write(entries.PlaceLookupFailed.of(error, company=company.name))
+        except Exception as error:
+            journal.write(entries.PlaceLookupFailed.of(error, company=company.name))
+            return type(error).__name__
+        return None
 
     async def _locate(self, company: Company) -> Place | None:
         contact = await self._contact_source.contact(company.discogs_id)

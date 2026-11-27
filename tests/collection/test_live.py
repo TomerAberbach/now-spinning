@@ -59,9 +59,9 @@ async def test_failed_fetch_keeps_the_collection_it_already_had(
 ) -> None:
     collection = collection_fetching(config, ConnectionError("discogs is down"))
 
-    fetched = await collection.fetch_full()
+    error = await collection.fetch_full()
 
-    assert not fetched
+    assert error == "ConnectionError"
     assert [release.discogs_id for release in collection.releases] == [1]
 
 
@@ -322,3 +322,58 @@ async def test_what_was_learned_is_laid_over_the_tracklist_when_the_pass_ends(
 
     assert collection.generation == generation + 1
     assert collection.releases[0].tracks[0].work == facts
+
+
+async def test_fetching_again_swaps_the_collection_and_reports_its_releases(
+    config: DiscogsConfigAt,
+) -> None:
+    reported: list[tuple[int, int | None]] = []
+
+    async with collection_fetching(config, [OWNED, BOUGHT_LATER]) as collection:
+        error = await collection.fetch_again(
+            lambda done, total: reported.append((done, total))
+        )
+
+        assert error is None
+        assert len(collection.releases) == 2
+        assert reported == [(2, None)]
+
+
+async def test_fetching_again_answers_why_it_failed_and_keeps_the_collection(
+    config: DiscogsConfigAt,
+) -> None:
+    async with collection_fetching(config, OSError("unreachable")) as collection:
+        error = await collection.fetch_again(lambda _done, _total: None)
+
+        assert error == "OSError"
+        assert len(collection.releases) == 1
+
+
+async def test_learning_again_asks_about_a_title_learned_already(
+    config: DiscogsConfigAt,
+) -> None:
+    lookup = FakeWorkSource({}, {})
+    cache = WorkCache(config.cache_dir / "works.json")
+    cache.record("Artist", "One", None, at=NOW - timedelta(days=1))
+    collection = LiveCollection(
+        fetched(OWNED),
+        source=FakeReleaseSource(),
+        release_cache=JsonReleaseCache(
+            config.cache_dir / "discogs.json", config.usernames
+        ),
+        duration_cache=DurationCache(config.cache_dir / "durations.json"),
+        config=config,
+        works=WorkLearning(
+            cache, lookup, ttl=timedelta(days=30), wall_clock=lambda: NOW
+        ),
+    )
+    reported: list[tuple[int, int | None]] = []
+
+    async with collection:
+        error = await collection.learn_again(
+            lambda done, total: reported.append((done, total))
+        )
+
+    assert error is None
+    assert lookup.asked == ["One"]
+    assert reported == [(1, 1)]

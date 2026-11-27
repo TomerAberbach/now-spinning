@@ -25,7 +25,7 @@ from now_spinning.live_state import LiveObserver
 from now_spinning.process import Process
 from now_spinning.service import warn_if_clock_is_unset
 from now_spinning.thread import to_thread
-from tests.fakes import FakeCollection
+from tests.fakes import FakeCollection, no_renewals
 
 
 def test_a_clock_predating_the_config_is_reported(
@@ -186,6 +186,7 @@ async def test_snapshot_prints_the_open_journal_only_under_the_name_asked_for(
         control_socket,
         Recorder(AudioConfig(sample_rate=8000, channels=1)),
         LiveObserver(),
+        no_renewals(),
     ):
         other_status = await to_thread(
             lambda: main(["snapshot", "other.jsonl", "-c", str(config_path)])

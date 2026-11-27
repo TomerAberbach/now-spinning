@@ -46,8 +46,10 @@ class DiscogsSource(ReleaseSource, ContactSource):
         # costs one request per full fetch rather than one per additions fetch.
         self._unavailable_ids: set[int] = set()
 
-    async def fetch_all(self) -> AsPublished:
-        return await self._fetch(_every_page, set())
+    async def fetch_all(
+        self, fetched: Callable[[int], None] = lambda _: None
+    ) -> AsPublished:
+        return await self._fetch(_every_page, set(), fetched)
 
     async def fetch_added(self, known_ids: set[int]) -> AsPublished:
         return await self._fetch(_newest_page, known_ids | self._unavailable_ids)
@@ -56,6 +58,7 @@ class DiscogsSource(ReleaseSource, ContactSource):
         self,
         page_through: Callable[[DiscogsApi, str], AsyncIterator[dict[str, Any]]],
         seen_ids: set[int],
+        fetched: Callable[[int], None] = lambda _: None,
     ) -> AsPublished:
         async with aclosing(self._api()) as api:
             releases: list[Release] = []
@@ -66,6 +69,7 @@ class DiscogsSource(ReleaseSource, ContactSource):
                     )
                     if release is not None:
                         releases.append(release)
+                        fetched(len(releases))
             return AsPublished(releases)
 
     async def _usernames(self, api: DiscogsApi) -> list[str]:

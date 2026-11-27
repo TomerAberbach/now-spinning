@@ -60,6 +60,7 @@ from now_spinning.playback import (
     TrackIdentified,
     TrackInfo,
 )
+from now_spinning.renewal import Renewals
 
 
 def snapshot_with(snapshot: NowPlayingSnapshot, **overrides: Any) -> NowPlayingSnapshot:
@@ -484,3 +485,8 @@ class ScriptedGeocoder(Geocoder):
 
     async def geocode(self, contact: str) -> Place | None:
         return self.places_by_contact.get(contact)
+
+
+def no_renewals() -> Renewals:
+    """Renewals for a process with every one of them off."""
+    return Renewals({}, lambda _: None)

@@ -31,7 +31,7 @@ the "Avoid" column is banned for that concept everywhere.
 | **True silence**    | Silence with no surface noise: the needle lifted or the platter still                                      | Dead air                     |
 | **Clip**            | The PCM excerpt sent for identification                                                                    | Sample, snippet              |
 | **Recording**       | A WAV of the device's blocks for as long as asked, named after its journal, for a later replay             | Capture, dump                |
-| **Live state**      | What the process is doing now, kept from its entries, the playback events and the panel                    | Status (for this)            |
+| **Live state**      | What the process is doing now, kept from its entries, the playback events, the panel and the renewals      | Status (for this)            |
 
 ## Turntable
 
@@ -107,6 +107,8 @@ the "Avoid" column is banned for that concept everywhere.
 | **Work**                          | The composition a track is a performance of, as MusicBrainz files it                       | Song, piece (in code)                     |
 | **Learn**                         | Filling a cache from MusicBrainz, a title at a time: works and learned durations           | Fetch (for this), enrich                  |
 | **Learn pass**                    | One sweep of learn over the releases                                                       | Fetch, refresh                            |
+| **Renewal**                       | Filling a cache again from its source on request                                           | Refresh (for this), reload                |
+| **Cool-off**                      | How long after a renewal begins, or fails, the next is refused                             | Cooldown                                  |
 | **Collection generation**         | The counter bumped when a fetch changes membership or a learn pass learned something       | Version                                   |
 | **Credit**                        | The artist string a release or track is attributed to                                      | —                                         |
 | **Personnel**                     | One person a release lists, with their role                                                | Credit (for this)                         |

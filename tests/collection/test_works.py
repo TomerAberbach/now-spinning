@@ -501,3 +501,28 @@ def _release_lookup(
     *filed_releases: FiledRelease, **tracks: tuple[FiledTrack, ...]
 ) -> FakeWorkSource:
     return FakeWorkSource({}, {}, releases=filed_releases, tracks=tracks)
+
+
+async def test_learning_again_goes_on_from_where_the_source_stopped_it(
+    tmp_path: Path,
+) -> None:
+    wall_clock = iter(NOW + timedelta(minutes=n) for n in range(100))
+    cache = WorkCache(tmp_path / "works.json")
+    an_hour_before = NOW - timedelta(hours=1)
+    cache.record(GHIBLI_CREDIT, NAUSICAA, None, at=an_hour_before)
+    cache.record(GHIBLI_CREDIT, "Kiki’s Delivery Service", None, at=an_hour_before)
+    cache.record_durations(GHIBLI.discogs_id, None, at=an_hour_before)
+    lookup = FakeWorkSource(
+        {}, {}, fail_on="Kiki’s Delivery Service", failure=WorkSourceUnavailable("no")
+    )
+    learning = WorkLearning(
+        cache, lookup, ttl=timedelta(days=30), wall_clock=lambda: next(wall_clock)
+    )
+
+    stopped = await learning.learn([GHIBLI], again=True)
+    lookup.asked.clear()
+    await learning.learn([GHIBLI])
+
+    assert stopped.stopped
+    assert NAUSICAA not in lookup.asked
+    assert "Kiki’s Delivery Service" in lookup.asked

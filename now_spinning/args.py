@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from .config import DEFAULT_CONFIG_NAME
 from .idle_slot import IdleSlot
+from .renewal import Renewable
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,12 @@ class Watch:
 
 
 @dataclass(frozen=True)
+class Renew:
+    renewable: Renewable
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
+@dataclass(frozen=True)
 class NextScreen:
     config_path: str = DEFAULT_CONFIG_NAME
 
@@ -78,6 +85,7 @@ Args = (
     | Record
     | Snapshot
     | Watch
+    | Renew
     | NextScreen
     | SetScreen
     | QueueScreen
@@ -166,6 +174,17 @@ def _parser() -> argparse.ArgumentParser:
         subcommand=True,
     )
 
+    renew = subparsers.add_parser(
+        "renew",
+        help="Ask the running process to fill a cache again from its source",
+    )
+    renew.add_argument(
+        "name",
+        choices=[renewable.value for renewable in Renewable],
+        help="The cache",
+    )
+    _add_config_argument(renew, subcommand=True)
+
     set_screen = subparsers.add_parser(
         "set-screen",
         help="Ask the running process to show one idle screen now, then go on "
@@ -222,6 +241,8 @@ def _args_of(parser: argparse.ArgumentParser, namespace: argparse.Namespace) -> 
             return Record(namespace.seconds, config_path=config_path)
         case "watch":
             return Watch(config_path)
+        case "renew":
+            return Renew(Renewable(namespace.name), config_path=config_path)
         case "next-screen":
             return NextScreen(config_path)
         case "set-screen":

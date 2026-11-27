@@ -7,6 +7,7 @@ from now_spinning.args import (
     NextScreen,
     QueueScreen,
     Record,
+    Renew,
     ReplayRun,
     Run,
     ServiceUnit,
@@ -17,6 +18,7 @@ from now_spinning.args import (
     parse_args,
 )
 from now_spinning.idle_slot import IdleSlot
+from now_spinning.renewal import Renewable
 
 
 def test_defaults_are_a_live_run() -> None:
@@ -103,6 +105,12 @@ def test_the_durations_report_is_a_subcommand() -> None:
     assert args == DurationsReport(config_path="other/config.toml")
 
 
+def test_renew_takes_a_cache_and_a_config() -> None:
+    args = parse_args(["renew", "works", "-c", "other/config.toml"])
+
+    assert args == Renew(Renewable.WORKS, "other/config.toml")
+
+
 def test_watch_takes_a_config() -> None:
     args = parse_args(["watch", "-c", "other/config.toml"])
 
@@ -155,6 +163,7 @@ def test_verbose_is_taken_after_the_durations_report_too() -> None:
         "set-screen",
         "queue-screen",
         "unqueue-screen",
+        "renew",
         "watch",
     ],
 )
@@ -169,5 +178,6 @@ _POSITIONALS = {
     "record": ["60"],
     "set-screen": ["origins"],
     "queue-screen": ["origins"],
+    "renew": ["works"],
 }
 """What a subcommand takes before its flags."""

@@ -31,6 +31,7 @@ from now_spinning.control import (
     request_next_screen,
     request_queue_screen,
     request_recording,
+    request_renewal,
     request_set_screen,
     request_snapshot,
     request_unqueue_screen,
@@ -39,7 +40,15 @@ from now_spinning.control import (
 from now_spinning.idle_slot import IdleSlot
 from now_spinning.journal import JournalSnapshot, entries
 from now_spinning.live_state import AudioState, LiveObserver, LiveState, encoded
+from now_spinning.progress import Report
+from now_spinning.renewal import (
+    Renewable,
+    RenewalRefused,
+    Renewals,
+    RenewalStarted,
+)
 from now_spinning.thread import to_thread
+from tests.fakes import no_renewals
 
 
 @pytest.fixture
@@ -195,7 +204,9 @@ async def test_exit_leaves_a_socket_another_process_put_in_its_place(
 async def test_a_recording_with_no_device_to_record_is_refused(
     socket_path: Path,
 ) -> None:
-    async with ControlServer(socket_path, Recorder(None), LiveObserver()):
+    async with ControlServer(
+        socket_path, Recorder(None), LiveObserver(), no_renewals()
+    ):
         replies = await requested(socket_path, 0.05)
 
     assert [type(reply) for reply in replies] == [RecordingRefused]
@@ -204,7 +215,9 @@ async def test_a_recording_with_no_device_to_record_is_refused(
 async def test_a_snapshot_needs_no_device(
     journal_file: Path, socket_path: Path
 ) -> None:
-    async with ControlServer(socket_path, Recorder(None), LiveObserver()):
+    async with ControlServer(
+        socket_path, Recorder(None), LiveObserver(), no_renewals()
+    ):
         reply = await to_thread(lambda: request_snapshot(socket_path))
 
     assert isinstance(reply, JournalSnapshot)
@@ -217,7 +230,7 @@ async def test_a_next_screen_request_is_answered_with_the_screen_shown(
     screens = FakeScreens(ScreenShown("distance"))
 
     async with ControlServer(
-        socket_path, Recorder(None), LiveObserver(), screens=screens
+        socket_path, Recorder(None), LiveObserver(), no_renewals(), screens=screens
     ):
         reply = await to_thread(lambda: request_next_screen(socket_path))
 
@@ -228,7 +241,9 @@ async def test_a_next_screen_request_is_answered_with_the_screen_shown(
 async def test_a_next_screen_request_with_no_panel_is_refused(
     socket_path: Path,
 ) -> None:
-    async with ControlServer(socket_path, Recorder(None), LiveObserver()):
+    async with ControlServer(
+        socket_path, Recorder(None), LiveObserver(), no_renewals()
+    ):
         reply = await to_thread(lambda: request_next_screen(socket_path))
 
     assert isinstance(reply, ScreenRefused)
@@ -238,7 +253,7 @@ async def test_a_set_screen_request_passes_the_slot_on(socket_path: Path) -> Non
     screens = FakeScreens(ScreenShown("origins"))
 
     async with ControlServer(
-        socket_path, Recorder(None), LiveObserver(), screens=screens
+        socket_path, Recorder(None), LiveObserver(), no_renewals(), screens=screens
     ):
         reply = await to_thread(
             lambda: request_set_screen(socket_path, IdleSlot.ORIGINS)
@@ -251,7 +266,9 @@ async def test_a_set_screen_request_passes_the_slot_on(socket_path: Path) -> Non
 async def test_a_set_screen_request_with_no_panel_is_refused(
     socket_path: Path,
 ) -> None:
-    async with ControlServer(socket_path, Recorder(None), LiveObserver()):
+    async with ControlServer(
+        socket_path, Recorder(None), LiveObserver(), no_renewals()
+    ):
         reply = await to_thread(
             lambda: request_set_screen(socket_path, IdleSlot.ORIGINS)
         )
@@ -263,7 +280,7 @@ async def test_queue_requests_are_passed_on_and_answered(socket_path: Path) -> N
     screens = FakeScreens(ScreenShown("unused"))
 
     async with ControlServer(
-        socket_path, Recorder(None), LiveObserver(), screens=screens
+        socket_path, Recorder(None), LiveObserver(), no_renewals(), screens=screens
     ):
         replies = [
             await to_thread(lambda: request_queue_screen(socket_path, IdleSlot.CLOCK)),
@@ -281,7 +298,9 @@ async def test_queue_requests_are_passed_on_and_answered(socket_path: Path) -> N
 
 
 async def test_a_queue_request_with_no_panel_is_refused(socket_path: Path) -> None:
-    async with ControlServer(socket_path, Recorder(None), LiveObserver()):
+    async with ControlServer(
+        socket_path, Recorder(None), LiveObserver(), no_renewals()
+    ):
         reply = await to_thread(
             lambda: request_queue_screen(socket_path, IdleSlot.CLOCK)
         )
@@ -289,12 +308,29 @@ async def test_a_queue_request_with_no_panel_is_refused(socket_path: Path) -> No
     assert isinstance(reply, ScreenRefused)
 
 
+async def test_a_renewal_request_is_started_and_another_meanwhile_refused(
+    socket_path: Path,
+) -> None:
+    async def never(_: Report) -> str | None:
+        await asyncio.Event().wait()
+
+    async with (
+        Renewals({Renewable.PLACES: never}, lambda _: None) as renewals,
+        ControlServer(socket_path, Recorder(None), LiveObserver(), renewals),
+    ):
+        first = await to_thread(lambda: request_renewal(socket_path, Renewable.PLACES))
+        second = await to_thread(lambda: request_renewal(socket_path, Renewable.PLACES))
+
+    assert first == RenewalStarted(Renewable.PLACES)
+    assert isinstance(second, RenewalRefused)
+
+
 async def test_a_watch_is_answered_with_the_state_now_and_at_each_change(
     socket_path: Path,
 ) -> None:
     async with (
         LiveObserver() as live_observer,
-        ControlServer(socket_path, Recorder(None), live_observer),
+        ControlServer(socket_path, Recorder(None), live_observer, no_renewals()),
     ):
         states = request_watch(socket_path)
         first = await to_thread(lambda: next(states))
@@ -310,7 +346,7 @@ async def test_a_watch_is_answered_with_the_state_now_and_at_each_change(
 async def test_a_server_exits_while_a_client_watches(socket_path: Path) -> None:
     async with (
         LiveObserver() as live_observer,
-        ControlServer(socket_path, Recorder(None), live_observer),
+        ControlServer(socket_path, Recorder(None), live_observer, no_renewals()),
     ):
         states = request_watch(socket_path)
         await to_thread(lambda: next(states))
@@ -324,7 +360,7 @@ async def test_a_server_exits_while_a_watcher_has_stopped_reading(
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as watcher:
         async with (
             LiveObserver() as live_observer,
-            ControlServer(socket_path, Recorder(None), live_observer),
+            ControlServer(socket_path, Recorder(None), live_observer, no_renewals()),
         ):
             watcher.connect(str(socket_path))
             watcher.sendall(b'{"watch": true}\n')
@@ -340,7 +376,7 @@ async def test_a_server_exits_while_a_watcher_has_stopped_reading(
 async def test_a_watch_asked_for_as_the_server_exits_is_not_answered(
     socket_path: Path,
 ) -> None:
-    server = ControlServer(socket_path, Recorder(None), LiveObserver())
+    server = ControlServer(socket_path, Recorder(None), LiveObserver(), no_renewals())
     await server.__aenter__()
     reader, writer = await asyncio.open_unix_connection(socket_path)
     await asyncio.sleep(0.05)
@@ -419,7 +455,10 @@ def hung_up(socket_path: Path) -> bytes:
 
 def a_server(socket_path: Path) -> ControlServer:
     return ControlServer(
-        socket_path, Recorder(AudioConfig(sample_rate=8000, channels=1)), LiveObserver()
+        socket_path,
+        Recorder(AudioConfig(sample_rate=8000, channels=1)),
+        LiveObserver(),
+        no_renewals(),
     )
 
 

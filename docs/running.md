@@ -65,6 +65,7 @@ now-spinning [-c PATH] [-v] [--replay PATH [--loop]]
 now-spinning [-c PATH] record SECONDS
 now-spinning [-c PATH] snapshot [JOURNAL]
 now-spinning [-c PATH] watch
+now-spinning [-c PATH] renew NAME
 now-spinning [-c PATH] next-screen
 now-spinning [-c PATH] set-screen NAME
 now-spinning [-c PATH] queue-screen NAME
@@ -86,6 +87,7 @@ subcommands do one thing and exit.
 | `record SECONDS`      | Ask the running process to record its audio to a 16-bit WAV beside its journal, wait until it is saved, then print its path. See [debugging.md](debugging.md)                            |
 | `snapshot [JOURNAL]`  | Print the running process's open journal, with the entries it holds until what is playing is settled. With `JOURNAL`, print nothing and fail unless the open journal has that name       |
 | `watch`               | Print the running process's live state as it changes, a line of JSON each. See [debugging.md](debugging.md)                                                                              |
+| `renew NAME`          | Ask the running process to fill a cache again from its source: `collection`, `works` or `places`. See [Renewing a cache](#renewing-a-cache)                                              |
 | `next-screen`         | Ask the running process to show the panel's next idle screen now, even at night, and print which it showed. Refused while a record is playing. See [eink.md](eink.md)                    |
 | `set-screen NAME`     | Ask the running process to show the idle screen of the slot `NAME` now, even at night, and go on with the rotation from it. Refused while a record is playing. See [eink.md](eink.md)    |
 | `queue-screen NAME`   | Ask the running process to show the idle screen of the slot `NAME` at the rotation's next move, in place of any queued before it, even while a record is playing. See [eink.md](eink.md) |
@@ -164,15 +166,34 @@ Secrets are read from `.env`, so the unit holds none. Follow the service's
 output with `journalctl -u now-spinning -f`. Every line it shows is a
 [journal](journal.md) entry.
 
+## Renewing a cache
+
+`now-spinning renew NAME` fills one cache again from its source, in the
+background. What the cache holds stays in use until an answer replaces it.
+
+| `NAME`       | What it does                                                    | Next one taken after |
+| ------------ | --------------------------------------------------------------- | -------------------- |
+| `collection` | Fetches every release from Discogs                              | 15 minutes           |
+| `works`      | Learns every title and duration from MusicBrainz again          | 24 hours             |
+| `places`     | Looks up again where each company that made a record is located | 1 hour               |
+
+The wait counts from when the renewal began, and ends at most 15 minutes after a
+failure. A restart clears it. A renewal of the works that failed continues from
+where it stopped, unless the process restarts. `works` is refused where
+`[musicbrainz]` is off, and `places` where neither `[eink]` nor `[facts]` is on.
+Observed durations are measured from what is played, so nothing renews them.
+`now-spinning watch` shows a renewal's progress.
+
 ## Appendix: in the code
 
 - `now_spinning/__main__.py`: the entry point, the signal handlers, and the
   order things are built and torn down in
 - `now_spinning/args.py`: the command line
 - `now_spinning/live_state.py`: the live state `watch` prints
-- `now_spinning/control.py`: the socket `record`, `snapshot`, `next-screen`,
-  `set-screen`, `queue-screen` and `unqueue-screen` reach the running process
-  through
+- `now_spinning/renewal.py`: the renewals, their cool-offs and their statuses
+- `now_spinning/control.py`: the socket `renew`, `record`, `snapshot`,
+  `next-screen`, `set-screen`, `queue-screen` and `unqueue-screen` reach the
+  running process through
 - `now_spinning/config.py`: the sections, their defaults and validators, and the
   rooting of relative paths at the config directory
 - `now_spinning/install.py`: `init` and `service-unit`

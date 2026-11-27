@@ -15,6 +15,8 @@ now-spinning
 │   │                         # build_album_session
 │   ├── clock.py              # utc_now: the wall clock, read here alone
 │   ├── live_state.py         # LiveState: what the process is doing now
+│   ├── renewal.py            # Renewals: a cache filled again on request, and its cool-off
+│   ├── progress.py           # Report: what long work tells how far it has gone
 │   ├── idle_slot.py          # IdleSlot: the idle rotation's cycle of slots, apart from its screens
 │   ├── units.py              # How a distance is written: miles or kilometers
 │   ├── thread.py             # to_thread: blocking work on daemon threads; on_the_calling_thread
@@ -25,7 +27,8 @@ now-spinning
 │   ├── files.py              # write_json/read_json/CacheFile: the crash-safe JSON write
 │   ├── http.py               # open_client: the one HTTP client every service is reached through
 │   ├── control.py            # The Unix socket a running process takes `record`, `snapshot`,
-│   │                         # `watch`, `next-screen`, `set-screen` and the queue's commands on
+│   │                         # `watch`, `renew`, `next-screen`, `set-screen` and the
+│   │                         # queue's commands on
 │   ├── generation.py         # SessionGeneration: what the session believes is playing, as a number
 │   ├── offload.py            # Offloaded: one task stamped with the generation it left under
 │   ├── suggest.py            # What to put on next, ranked; pure, so scripts/suggest.py runs it
@@ -206,6 +209,7 @@ uv run now-spinning snapshot [<journal>]        # Its open journal, held entries
 uv run now-spinning next-screen                 # Show the panel's next idle screen now
 uv run now-spinning set-screen origins          # Show one idle screen now
 uv run now-spinning queue-screen origins        # Show it at the rotation's next move
+uv run now-spinning renew works                 # Fill a cache again from its source
 uv run now-spinning -c other/config.toml        # An install in another directory
 uv run now-spinning durations-report            # Observed vs Discogs durations
 
@@ -340,8 +344,9 @@ scripts/replay-on-pi recordings/<name>.wav      # Replay it on the Pi with real 
   instant rather than reading one. `HistorySink` reads the wall clock to stamp
   the shutdown, which no event carries, and `EinkSink` reads it for the idle
   rotation's night and screens and for when the panel painted. Outside the
-  layers, `LiveCollection`'s fetch schedule reads `time.monotonic()`, and
-  `Pacer`'s clock defaults to it. An example replay builds neither
+  layers, `LiveCollection`'s fetch schedule reads `time.monotonic()`, and the
+  clocks of `Pacer` and `Renewals` default to it. `Renewals` also reads the wall
+  clock, to state when the next is taken. An example replay builds none of them
 - Facts and suggestions read an instant's local time through a `zone`, by the
   offset in force at that instant, where `None` means the system's rules. Never
   capture one offset and apply it to every instant. Tests pass a `zone`, so none

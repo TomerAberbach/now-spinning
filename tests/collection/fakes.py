@@ -1,5 +1,6 @@
 import asyncio
 import heapq
+from collections.abc import Callable
 
 from now_spinning.collection.cache import Fetched
 from now_spinning.collection.pacing import Pacer, RateLimit
@@ -18,8 +19,12 @@ class FakeReleaseSource(ReleaseSource):
         self._additions = additions
         self.asked_about: list[set[int]] = []
 
-    async def fetch_all(self) -> AsPublished:
-        return answer(self._all_releases)
+    async def fetch_all(
+        self, fetched: Callable[[int], None] = lambda _: None
+    ) -> AsPublished:
+        releases = answer(self._all_releases)
+        fetched(len(releases))
+        return releases
 
     async def fetch_added(self, known_ids: set[int]) -> AsPublished:
         self.asked_about.append(known_ids)
