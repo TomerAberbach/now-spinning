@@ -36,6 +36,7 @@ from now_spinning.notify.eink.idle import (
     decades_screen,
     distance_screen,
     genres_screen,
+    is_sparse,
     listening_screen,
     most_played_screen,
     night_left,
@@ -45,6 +46,7 @@ from now_spinning.notify.eink.idle import (
 )
 from now_spinning.notify.eink.screen import (
     Arc,
+    BlankScreen,
     ClockScreen,
     CollectionScreen,
     ConnectionsScreen,
@@ -123,6 +125,104 @@ def test_every_idle_screen_has_a_slot_of_its_own() -> None:
 
 NOW = datetime(2026, 10, 14, 12, 0, tzinfo=UTC)
 """A Wednesday."""
+
+
+DAY = date(2026, 10, 1)
+A_LINE = TraceLine((0.5,), 0.0, 1.0)
+
+
+@pytest.mark.parametrize(
+    "fewest",
+    [
+        ListeningScreen("", None, DAY, (30, 0, 30, 30, 0, 30)),
+        TraceScreen("", None, (A_LINE, None, A_LINE, A_LINE, A_LINE)),
+        ClockScreen("", None, (0,) * 20 + (5, 5, 5, 5), 0),
+        DecadesScreen(
+            "",
+            None,
+            (
+                DecadeBar("1950s", 5, ""),
+                DecadeBar("1960s", 0, ""),
+                DecadeBar("1970s", 5, ""),
+                DecadeBar("1980s", 5, ""),
+                DecadeBar("1990s", 5, ""),
+            ),
+        ),
+        ConnectionsScreen("", None, 5, (Arc(0, 1, shared=1, marked=False),) * 4, ()),
+        CollectionScreen("", None, (2, 1, 1, 1, 0, 0)),
+        GenresScreen("", None, DAY, (GenreBand("Jazz", (5,)),) * 4),
+        MostPlayedScreen("", None, (MostPlayedRow("Title", None, 1),) * 4),
+    ],
+    ids=lambda screen: type(screen).__name__,
+)
+def test_a_screen_of_four_items_is_not_sparse(fewest: IdleDrawable) -> None:
+    assert not is_sparse(fewest)
+
+
+@pytest.mark.parametrize(
+    "sparse",
+    [
+        ListeningScreen("", None, DAY, (30, 0, 30, 30, 0, 0)),
+        TraceScreen("", None, (A_LINE, None, A_LINE, A_LINE, None)),
+        ClockScreen("", None, (0,) * 21 + (5, 5, 5), 0),
+        DecadesScreen(
+            "",
+            None,
+            (
+                DecadeBar("1950s", 5, ""),
+                DecadeBar("1960s", 0, ""),
+                DecadeBar("1970s", 5, ""),
+                DecadeBar("1980s", 5, ""),
+            ),
+        ),
+        ConnectionsScreen("", None, 5, (Arc(0, 1, shared=1, marked=False),) * 3, ()),
+        CollectionScreen("", None, (2, 1, 1, 0, 0, 0)),
+        GenresScreen(
+            "",
+            None,
+            DAY,
+            (GenreBand("Pop", (0,)), *(GenreBand("Jazz", (5,)),) * 3),
+        ),
+        MostPlayedScreen("", None, (MostPlayedRow("Title", None, 1),) * 3),
+    ],
+    ids=lambda screen: type(screen).__name__,
+)
+def test_a_screen_of_three_items_is_sparse(sparse: IdleDrawable) -> None:
+    assert is_sparse(sparse)
+
+
+@pytest.mark.parametrize(
+    "screen",
+    [
+        DistanceScreen("", None),
+        OriginsScreen(
+            "", None, (Origin("Studio", (Stage.CUT,), Place(0.0, 0.0)),), None
+        ),
+    ],
+    ids=lambda screen: type(screen).__name__,
+)
+def test_a_screen_not_made_of_items_is_never_sparse(screen: IdleDrawable) -> None:
+    assert not is_sparse(screen)
+
+
+async def test_the_rotation_passes_over_a_sparse_screen_shown_on_request(
+    tmp_path: Path,
+) -> None:
+    write_listen(
+        tmp_path,
+        fakes.history_listen(
+            fakes.ENDED_RELEASE, YESTERDAY, YESTERDAY + timedelta(minutes=20)
+        ),
+    )
+    idle_screens = IdleScreens(
+        history_reader=HistoryReader(tmp_path), wall_clock=lambda: NOW, zone=UTC
+    )
+
+    rotated = await idle_screens.next_screen(None, IdleSlot.LISTENING)
+    requested = await idle_screens.screen_of(IdleSlot.LISTENING)
+
+    assert isinstance(rotated, DistanceScreen)
+    assert isinstance(requested, ListeningScreen)
 
 
 def test_the_listening_grid_spans_a_year_of_weeks_through_today() -> None:
@@ -563,6 +663,29 @@ def test_the_journal_that_heard_most_of_its_record_is_traced(tmp_path: Path) -> 
 
 
 FULL = (0.0, 1.0)
+
+
+def test_a_short_record_heard_whole_does_not_hide_one_of_four_tracks(
+    tmp_path: Path,
+) -> None:
+    _write_journal(tmp_path / "20261013-200000-long.jsonl", [60] * 4, title="Long")
+    _write_journal(tmp_path / "20261014-200000-short.jsonl", [60] * 3, title="Short")
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    assert screen.heading == "Long"
+
+
+async def test_a_sparse_screen_showing_gives_way_to_a_blank(tmp_path: Path) -> None:
+    idle_screens = IdleScreens(
+        history_reader=HistoryReader(tmp_path), wall_clock=lambda: NOW, zone=UTC
+    )
+    sparse = MostPlayedScreen("", None, (MostPlayedRow("Title", None, 1),))
+
+    screen = await idle_screens.next_screen(sparse, IdleSlot.LISTENING)
+
+    assert screen == BlankScreen()
 
 
 def _spans(screen: TraceScreen) -> list[tuple[float, float] | None]:

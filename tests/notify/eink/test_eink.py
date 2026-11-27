@@ -20,7 +20,7 @@ from now_spinning import journal
 from now_spinning.config import EinkConfig
 from now_spinning.control import ScreenRefused, ScreenReply, ScreenShown
 from now_spinning.history import HistoryReader
-from now_spinning.history.lines import write_playback
+from now_spinning.history.lines import write_listen, write_playback
 from now_spinning.idle_slot import IdleSlot
 from now_spinning.journal.reader import read
 from now_spinning.notify.eink.draw.typeset import (
@@ -1840,16 +1840,15 @@ def idle_screens_over_a_history(
     directory: Path,
     wall_clock: Callable[[], datetime] | None = None,
 ) -> IdleScreens:
-    """Over a history holding one side, played the evening before, so the
-    listening screen has a day to draw."""
-    write_playback(
-        directory,
-        fakes.history_playback(
-            fakes.ENDED_RELEASE,
-            datetime(2026, 10, 11, 20, 40, tzinfo=UTC),
-            datetime(2026, 10, 11, 21, 0, tzinfo=UTC),
-        ),
-    )
+    """Over a history holding a side on each of the four evenings before, so
+    the listening screen has days enough to draw."""
+    for day in (8, 9, 10, 11):
+        began = datetime(2026, 10, day, 20, 40, tzinfo=UTC)
+        ended = datetime(2026, 10, day, 20, 59, tzinfo=UTC)
+        write_playback(
+            directory, fakes.history_playback(fakes.ENDED_RELEASE, began, ended)
+        )
+        write_listen(directory, fakes.history_listen(fakes.ENDED_RELEASE, began, ended))
     return IdleScreens(
         history_reader=HistoryReader(directory),
         wall_clock=wall_clock or at_noon,

@@ -79,8 +79,9 @@ Between records the panel moves to the next idle screen every 3 hours, taking
 turns. A record put on interrupts the rotation, and the rotation returns to
 where it left off once the record's screens give way. A screen that stood at
 least half its 3 hours counts as seen, so the rotation goes on with the screen
-after it. A screen cut shorter is shown again. The process keeps this in memory,
-so the rotation starts from its first screen after a restart.
+after it. A screen cut shorter is shown again where it has four items to show.
+The process keeps this in memory, so the rotation starts from its first screen
+after a restart.
 
 - **Listening**: a year of days as a grid of cells, a column a week, each shaded
   by the minutes listened that day: none, under 45, under 90, under 180, and
@@ -111,21 +112,22 @@ from [GeoNames](https://www.geonames.org) under
   D. Craft Jr.'s plot of the pulsar CP 1919 that became the cover of Joy
   Division's *Unknown Pleasures*. The record is whichever of the last ten
   journals heard the largest share of its tracklist, the newest where two heard
-  as much, so a record cued for a minute leaves the last one played through on
-  the screen. Every track of the sides heard has a line, in tracklist order, and
-  the playhead places each stretch of playing in the tracklist. A stretch is cut
-  where the playhead moved to the next track with no gap, and a track heard
-  either side of a quiet passage is one line. Each line is drawn from the
-  journal's level trace, a second at a time and smoothed over seven. The levels
-  are scaled to the record's own, so a quiet record rises as far as a loud one,
-  and the silence at either end of a track is left off. A track heard from
-  within 20 seconds of its start to within 20 seconds of its end, or of no known
-  duration, spans the width whatever its length, so the lines stack as a block.
-  Otherwise the line is placed on the scale of the track's duration: it rises
-  where the needle was dropped into the track and falls where it was lifted,
-  flat either side. A track not heard for 30 seconds is a flat line. It needs
-  `[journal] enabled` with its level trace, and is skipped where none of the
-  last ten journals holds a track heard.
+  as much, among those that heard four tracks if any did, so a record cued for a
+  minute leaves the last one played through on the screen. Every track of the
+  sides heard has a line, in tracklist order, and the playhead places each
+  stretch of playing in the tracklist. A stretch is cut where the playhead moved
+  to the next track with no gap, and a track heard either side of a quiet
+  passage is one line. Each line is drawn from the journal's level trace, a
+  second at a time and smoothed over seven. The levels are scaled to the
+  record's own, so a quiet record rises as far as a loud one, and the silence at
+  either end of a track is left off. A track heard from within 20 seconds of its
+  start to within 20 seconds of its end, or of no known duration, spans the
+  width whatever its length, so the lines stack as a block. Otherwise the line
+  is placed on the scale of the track's duration: it rises where the needle was
+  dropped into the track and falls where it was lifted, flat either side. A
+  track not heard for 30 seconds is a flat line. It needs `[journal] enabled`
+  with its level trace, and has nothing to show where none of the last ten
+  journals holds a track heard.
 
 - **Clock**: a clock face whose hours are shaded by the minutes listened in them
   over the listening screen's year, the morning hours on the inner ring and the
@@ -143,7 +145,7 @@ from [GeoNames](https://www.geonames.org) under
   master's first release that Discogs lists, so a reissue counts toward the
   decade the music came from. The heading names the decade heard most and the
   subheading the year. A record Discogs leaves undated is left out, and the
-  screen is skipped while no listen in the year is of a dated record.
+  screen has nothing to show while no listen in the year is of a dated record.
 
 - **Connections**: the records along a line, by the year each first came out,
   and an arc from each record a name is credited on to the next one along the
@@ -152,7 +154,7 @@ from [GeoNames](https://www.geonames.org) under
   person in a track's personnel or a company that did a stage of the record's
   making. An arc is thicker for more names shared, and the arcs of the name
   credited on the most records are black. Discogs gives personnel no ID, so two
-  people of one name are taken for one. The screen is skipped where no two
+  people of one name are taken for one. It has nothing to show where no two
   records share a name.
 
 - **Collection**: every record in the collection as a cell, shaded by how many
@@ -179,8 +181,8 @@ from [GeoNames](https://www.geonames.org) under
 - **Most played**: the records played most in the last 30 days, up to five, each
   with its rank, title, artist and plays as a bar. A record played as often as
   another ranks ahead of it where it was played more recently. The subheading
-  counts the records played in those days and their plays. The screen is skipped
-  while nothing has been played in them.
+  counts the records played in those days and their plays. It has nothing to
+  show while nothing has been played in them.
 
 - **Origins**: where the record played last was made, as points on a map of the
   land around them, with home marked by a house where `[home]` is set. Each
@@ -203,16 +205,21 @@ from [GeoNames](https://www.geonames.org) under
   next move. It needs `[history] enabled`. The land and the borders are
   [Natural Earth](https://www.naturalearthdata.com)'s, in the public domain.
 
-A screen with nothing to show is passed over, as listening is with no history.
-Where every screen is passed over, an end of record is painted again and
-anything else gives way to a blank.
+A screen with nothing to show is passed over, as listening is with no history,
+and so is one with fewer than four items to show: days with a record on, tracks
+heard, hours or decades listened to, arcs, records played, genre bands or ranked
+records. The distance and origins screens are shown however little they hold,
+because a distance is one number and few records credit four companies. Where
+every screen is passed over, an end of record is painted again and anything else
+gives way to a blank.
 
 A lift starts the rotation at once, and so does a process that starts with the
 history on. `now-spinning next-screen` moves it on at once, even at night, and
 `now-spinning set-screen NAME` shows the screen of that slot, such as `origins`
-or `most_played`, and the rotation goes on from it. They are refused while a
-record is playing or where the history is off. A screen with nothing to show is
-refused too, and the panel stays as it was.
+or `most_played`, and the rotation goes on from it. It shows a screen of fewer
+than four items too. Both commands are refused while a record is playing or
+where the history is off. A screen with nothing to show is refused too, and the
+panel stays as it was.
 
 ### The night
 

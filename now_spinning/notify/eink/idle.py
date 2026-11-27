@@ -52,6 +52,7 @@ from .screen import (
     Drawable,
     GenreBand,
     GenresScreen,
+    IdleDrawable,
     ListeningScreen,
     MostPlayedRow,
     MostPlayedScreen,
@@ -105,21 +106,28 @@ class IdleScreens:
         return self._history_reader is not None
 
     async def next_screen(self, showing: Drawable | None, first: IdleSlot) -> Drawable:
-        """The slots are tried in rotation order from ``first``. Where no slot
-        has anything to show, an end of record is painted again and anything
-        else gives way to a blank."""
-        screen = await self._first_of(slots_from(first))
+        """The slots are tried in rotation order from ``first``, passing over a
+        screen too sparse to read. Where no slot has a screen left, an end of
+        record is painted again and anything else gives way to a blank."""
+        screen = await self._first_of(
+            slots_from(first), lambda screen: not is_sparse(screen)
+        )
         if screen is not None:
             return screen
-        if showing is not None and (is_end_of_record(showing) or is_idle(showing)):
+        if showing is not None and (
+            is_end_of_record(showing) or (is_idle(showing) and not is_sparse(showing))
+        ):
             return showing
         return BlankScreen()
 
     async def screen_of(self, slot: IdleSlot) -> Drawable | None:
-        """``slot``'s screen, or None where it has nothing to show."""
-        return await self._first_of((slot,))
+        """``slot``'s screen, however sparse, or None where it has nothing to
+        show."""
+        return await self._first_of((slot,), lambda _: True)
 
-    async def _first_of(self, slots: Iterable[IdleSlot]) -> Drawable | None:
+    async def _first_of(
+        self, slots: Iterable[IdleSlot], accepts: Callable[[IdleDrawable], bool]
+    ) -> IdleDrawable | None:
         if self._history_reader is None:
             return None
         # Read on the loop, because the collection builds the view it answers
@@ -129,7 +137,7 @@ class IdleScreens:
         now = self._wall_clock()
         for slot in slots:
             screen = await self._screen(slot, history, releases, now)
-            if screen is not None:
+            if screen is not None and accepts(screen):
                 return screen
         return None
 
@@ -146,7 +154,7 @@ class IdleScreens:
         history: History,
         releases: Sequence[Release],
         now: datetime,
-    ) -> Drawable | None:
+    ) -> IdleDrawable | None:
         match slot:
             case IdleSlot.LISTENING:
                 return await to_thread(listening_screen, history, now, self._zone)
@@ -223,6 +231,42 @@ class IdleScreens:
         if (lookups := self._lookups) is not None:
             lookups.cancel()
             await asyncio.gather(lookups, return_exceptions=True)
+
+
+def is_sparse(screen: IdleDrawable) -> bool:
+    """Whether the screen draws fewer than ``MIN_ITEMS`` items of data. An item
+    that is drawn empty is not counted."""
+    items = _items(screen)
+    return items is not None and items < MIN_ITEMS
+
+
+MIN_ITEMS = 4
+
+
+def _items(screen: IdleDrawable) -> int | None:
+    """None for a screen shown however little it holds."""
+    match screen:
+        case ListeningScreen(minutes=minutes) | ClockScreen(minutes=minutes):
+            return _filled(minutes)
+        case TraceScreen(lines=lines):
+            return _filled(lines)
+        case DecadesScreen(bars=bars):
+            return _filled(bar.minutes for bar in bars)
+        case ConnectionsScreen(arcs=arcs):
+            return len(arcs)
+        case CollectionScreen(plays=plays):
+            return _filled(plays)
+        case GenresScreen(bands=bands):
+            return _filled(any(band.minutes) for band in bands)
+        case MostPlayedScreen(rows=rows):
+            return len(rows)
+        case DistanceScreen() | OriginsScreen():
+            # A distance is one number, and most records credit few companies.
+            return None
+
+
+def _filled(items: Iterable[object]) -> int:
+    return sum(1 for item in items if item)
 
 
 _WEEK_DAYS = 7
@@ -327,14 +371,18 @@ def decades_screen(
 
 def trace_screen(journal_dir: Path) -> TraceScreen | None:
     """The tracks of the sides heard in whichever of the last few journals
-    heard the most of its record, the newest where two heard as much. Each
+    heard the most of its record, the newest where two heard as much. One that
+    heard too few tracks to read counts behind any that heard enough. Each
     track is its level a second at a time. None where none of them holds a
     track heard."""
     journals = sorted(journal_dir.glob("*.jsonl"), reverse=True)
     traced = (_traced(path) for path in journals[:_JOURNALS_SEARCHED])
     fullest = max(
         (journal_traced for journal_traced in traced if journal_traced is not None),
-        key=lambda journal_traced: journal_traced.share_heard,
+        key=lambda journal_traced: (
+            not is_sparse(journal_traced.screen),
+            journal_traced.share_heard,
+        ),
         default=None,
     )
     return None if fullest is None else fullest.screen
