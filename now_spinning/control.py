@@ -10,7 +10,7 @@ import os
 import socket
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
@@ -26,6 +26,7 @@ from .audio.recorder import (
 from .files import as_array, as_object
 from .idle_slot import ROTATION, IdleSlot
 from .journal import JournalSnapshot, entries
+from .live_state import AudioState, IdentifyProgress, LiveObserver, LiveState
 from .thread import to_thread
 
 
@@ -81,12 +82,20 @@ QueueReply = ScreenQueued | ScreenUnqueued | ScreenRefused
 
 class ControlServer:
     def __init__(
-        self, path: Path, recorder: Recorder, *, screens: ScreenControl | None = None
+        self,
+        path: Path,
+        recorder: Recorder,
+        live_observer: LiveObserver,
+        *,
+        screens: ScreenControl | None = None,
     ):
         """``screens`` is the panel's, and None where there is no panel."""
         self._path = path
         self._recorder = recorder
+        self._live_observer = live_observer
         self._screens = screens
+        self._watching: set[asyncio.Task[None]] = set()
+        self._closing = False
         self._listening: _Listening | None = None
 
     async def __aenter__(self) -> Self:
@@ -133,6 +142,11 @@ class ControlServer:
             async for reply in self._replies(request):
                 writer.write(_encode(reply))
                 await writer.drain()
+        except asyncio.CancelledError:
+            # A close waits for what the client has yet to read, which a watch
+            # that stopped reading never does.
+            writer.transport.abort()
+            raise
         except (OSError, TimeoutError, ValueError):
             # The client went quiet or sent a line past the reader's limit, and
             # there is no one left to answer.
@@ -142,6 +156,13 @@ class ControlServer:
         finally:
             writer.close()
 
+    def _cancel_at_exit(self) -> None:
+        """A watch ends only with its client, so it would hold the server open."""
+        task = asyncio.current_task()
+        if task is not None:
+            self._watching.add(task)
+            task.add_done_callback(self._watching.discard)
+
     async def _replies(self, request: bytes) -> AsyncIterator[Reply]:
         match _parsed(request):
             case None:
@@ -149,13 +170,23 @@ class ControlServer:
                     "malformed",
                     'send one line of {"record_s": <seconds>}, {"snapshot": true}, '
                     '{"next_screen": true}, {"set_screen": <slot>}, '
-                    '{"queue_screen": <slot>} or {"unqueue_screen": true}',
+                    '{"queue_screen": <slot>}, {"unqueue_screen": true} or '
+                    '{"watch": true}',
                 ).journaled()
             case _SnapshotRequest():
                 snapshot = await to_thread(journal.snapshot)
                 yield NoJournal() if snapshot is None else snapshot
             case _ScreenRequest() | _QueueRequest() as panel_request:
                 yield await self._panel_reply(panel_request)
+            case _WatchRequest():
+                if self._closing:
+                    return
+                self._cancel_at_exit()
+                async with contextlib.aclosing(
+                    self._live_observer.watch()
+                ) as live_states:
+                    async for live_state in live_states:
+                        yield live_state
             case record_s:
                 async for reply in self._recording(record_s):
                     yield reply
@@ -193,7 +224,10 @@ class ControlServer:
         listening, self._listening = self._listening, None
         if listening is None:
             return
+        self._closing = True
         listening.server.close()
+        for task in self._watching:
+            task.cancel()
         await listening.server.wait_closed()
         self._remove_own_socket(listening.inode)
 
@@ -228,6 +262,10 @@ class _SnapshotRequest: ...
 
 
 @dataclass(frozen=True)
+class _WatchRequest: ...
+
+
+@dataclass(frozen=True)
 class _ScreenRequest:
     slot: IdleSlot | None
     """None for the idle rotation's next screen."""
@@ -241,8 +279,8 @@ class _QueueRequest:
 
 def _parsed(
     request: bytes,
-) -> float | _SnapshotRequest | _ScreenRequest | _QueueRequest | None:
-    """The seconds a recording is asked for, a snapshot, screen or queue
+) -> float | _SnapshotRequest | _WatchRequest | _ScreenRequest | _QueueRequest | None:
+    """The seconds a recording is asked for, a snapshot, watch, screen or queue
     request, or None for anything else."""
     try:
         raw = as_object(json.loads(request))
@@ -250,6 +288,8 @@ def _parsed(
         return None
     if raw.get("snapshot") is True:
         return _SnapshotRequest()
+    if raw.get("watch") is True:
+        return _WatchRequest()
     if raw.get("next_screen") is True:
         return _ScreenRequest(None)
     if (name := raw.get("set_screen")) in ROTATION:
@@ -285,6 +325,17 @@ def request_snapshot(path: Path) -> JournalSnapshot | NoJournal:
     reply = _single_reply(path, {"snapshot": True})
     if not isinstance(reply, JournalSnapshot | NoJournal):
         raise ValueError(f"not a snapshot: {reply}")
+    return reply
+
+
+def request_watch(path: Path) -> Iterator[LiveState]:
+    """The state now and at each change, until the process stops."""
+    return (_as_live_state(reply) for reply in _request(path, {"watch": True}))
+
+
+def _as_live_state(reply: Reply) -> LiveState:
+    if not isinstance(reply, LiveState):
+        raise ValueError(f"not a live state: {reply}")
     return reply
 
 
@@ -349,7 +400,9 @@ class NoJournal:
 
 
 RecordingReply = RecordingStarted | RecordingSaved | RecordingFailed | RecordingRefused
-Reply = RecordingReply | JournalSnapshot | NoJournal | ScreenReply | QueueReply
+Reply = (
+    RecordingReply | JournalSnapshot | NoJournal | ScreenReply | QueueReply | LiveState
+)
 
 
 def _encode(reply: Reply) -> bytes:
@@ -374,6 +427,8 @@ def _encode(reply: Reply) -> bytes:
             raw = {"queued": slot, "replaced": replaced}
         case ScreenUnqueued(slot=slot):
             raw = {"unqueued": slot}
+        case LiveState():
+            raw = {"live": asdict(reply)}
     return json.dumps(raw).encode() + b"\n"
 
 
@@ -403,9 +458,31 @@ def _decode(raw: dict[str, Any]) -> Reply:
             return ScreenQueued(IdleSlot(slot), _slot_or_none(replaced))
         case {"unqueued": str() | None as slot}:
             return ScreenUnqueued(_slot_or_none(slot))
+        case {"live": {"audio": dict()}}:
+            return LiveState(_audio_state(as_object(as_object(raw["live"])["audio"])))
         case _:
             raise ValueError(f"malformed reply: {raw}")
 
 
 def _slot_or_none(name: str | None) -> IdleSlot | None:
     return None if name is None else IdleSlot(name)
+
+
+def _audio_state(raw: dict[str, Any]) -> AudioState:
+    match raw:
+        case {
+            "turntable": str(turntable),
+            "level_dbfs": float() | None as level_dbfs,
+            "floor_dbfs": float() | None as floor_dbfs,
+            "dropped_blocks": int(dropped_blocks),
+            "identify": str() | None as identify,
+        }:
+            return AudioState(
+                turntable,
+                level_dbfs,
+                floor_dbfs,
+                dropped_blocks,
+                None if identify is None else IdentifyProgress(identify),
+            )
+        case _:
+            raise ValueError(f"malformed audio state: {raw}")

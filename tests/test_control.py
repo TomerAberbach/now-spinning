@@ -4,6 +4,7 @@ import json
 import logging
 import socket
 import stat
+import time
 from pathlib import Path
 
 import pytest
@@ -33,9 +34,11 @@ from now_spinning.control import (
     request_set_screen,
     request_snapshot,
     request_unqueue_screen,
+    request_watch,
 )
 from now_spinning.idle_slot import IdleSlot
 from now_spinning.journal import JournalSnapshot, entries
+from now_spinning.live_state import AudioState, LiveObserver, LiveState
 from now_spinning.thread import to_thread
 
 
@@ -192,7 +195,7 @@ async def test_exit_leaves_a_socket_another_process_put_in_its_place(
 async def test_a_recording_with_no_device_to_record_is_refused(
     socket_path: Path,
 ) -> None:
-    async with ControlServer(socket_path, Recorder(None)):
+    async with ControlServer(socket_path, Recorder(None), LiveObserver()):
         replies = await requested(socket_path, 0.05)
 
     assert [type(reply) for reply in replies] == [RecordingRefused]
@@ -201,7 +204,7 @@ async def test_a_recording_with_no_device_to_record_is_refused(
 async def test_a_snapshot_needs_no_device(
     journal_file: Path, socket_path: Path
 ) -> None:
-    async with ControlServer(socket_path, Recorder(None)):
+    async with ControlServer(socket_path, Recorder(None), LiveObserver()):
         reply = await to_thread(lambda: request_snapshot(socket_path))
 
     assert isinstance(reply, JournalSnapshot)
@@ -213,7 +216,9 @@ async def test_a_next_screen_request_is_answered_with_the_screen_shown(
 ) -> None:
     screens = FakeScreens(ScreenShown("distance"))
 
-    async with ControlServer(socket_path, Recorder(None), screens=screens):
+    async with ControlServer(
+        socket_path, Recorder(None), LiveObserver(), screens=screens
+    ):
         reply = await to_thread(lambda: request_next_screen(socket_path))
 
     assert reply == ScreenShown("distance")
@@ -223,7 +228,7 @@ async def test_a_next_screen_request_is_answered_with_the_screen_shown(
 async def test_a_next_screen_request_with_no_panel_is_refused(
     socket_path: Path,
 ) -> None:
-    async with ControlServer(socket_path, Recorder(None)):
+    async with ControlServer(socket_path, Recorder(None), LiveObserver()):
         reply = await to_thread(lambda: request_next_screen(socket_path))
 
     assert isinstance(reply, ScreenRefused)
@@ -232,7 +237,9 @@ async def test_a_next_screen_request_with_no_panel_is_refused(
 async def test_a_set_screen_request_passes_the_slot_on(socket_path: Path) -> None:
     screens = FakeScreens(ScreenShown("origins"))
 
-    async with ControlServer(socket_path, Recorder(None), screens=screens):
+    async with ControlServer(
+        socket_path, Recorder(None), LiveObserver(), screens=screens
+    ):
         reply = await to_thread(
             lambda: request_set_screen(socket_path, IdleSlot.ORIGINS)
         )
@@ -244,7 +251,7 @@ async def test_a_set_screen_request_passes_the_slot_on(socket_path: Path) -> Non
 async def test_a_set_screen_request_with_no_panel_is_refused(
     socket_path: Path,
 ) -> None:
-    async with ControlServer(socket_path, Recorder(None)):
+    async with ControlServer(socket_path, Recorder(None), LiveObserver()):
         reply = await to_thread(
             lambda: request_set_screen(socket_path, IdleSlot.ORIGINS)
         )
@@ -255,7 +262,9 @@ async def test_a_set_screen_request_with_no_panel_is_refused(
 async def test_queue_requests_are_passed_on_and_answered(socket_path: Path) -> None:
     screens = FakeScreens(ScreenShown("unused"))
 
-    async with ControlServer(socket_path, Recorder(None), screens=screens):
+    async with ControlServer(
+        socket_path, Recorder(None), LiveObserver(), screens=screens
+    ):
         replies = [
             await to_thread(lambda: request_queue_screen(socket_path, IdleSlot.CLOCK)),
             await to_thread(lambda: request_queue_screen(socket_path, IdleSlot.TRACE)),
@@ -272,12 +281,77 @@ async def test_queue_requests_are_passed_on_and_answered(socket_path: Path) -> N
 
 
 async def test_a_queue_request_with_no_panel_is_refused(socket_path: Path) -> None:
-    async with ControlServer(socket_path, Recorder(None)):
+    async with ControlServer(socket_path, Recorder(None), LiveObserver()):
         reply = await to_thread(
             lambda: request_queue_screen(socket_path, IdleSlot.CLOCK)
         )
 
     assert isinstance(reply, ScreenRefused)
+
+
+async def test_a_watch_is_answered_with_the_state_now_and_at_each_change(
+    socket_path: Path,
+) -> None:
+    async with (
+        LiveObserver() as live_observer,
+        ControlServer(socket_path, Recorder(None), live_observer),
+    ):
+        states = request_watch(socket_path)
+        first = await to_thread(lambda: next(states))
+        journal.write(entries.AudioDroppedBlocks(total=2, since_last=2))
+        second = await to_thread(lambda: next(states))
+
+    assert [first, second] == [
+        LiveState(),
+        LiveState(AudioState(dropped_blocks=2)),
+    ]
+
+
+async def test_a_server_exits_while_a_client_watches(socket_path: Path) -> None:
+    async with (
+        LiveObserver() as live_observer,
+        ControlServer(socket_path, Recorder(None), live_observer),
+    ):
+        states = request_watch(socket_path)
+        await to_thread(lambda: next(states))
+
+    assert await to_thread(lambda: next(states, None)) is None
+
+
+async def test_a_server_exits_while_a_watcher_has_stopped_reading(
+    socket_path: Path,
+) -> None:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as watcher:
+        async with (
+            LiveObserver() as live_observer,
+            ControlServer(socket_path, Recorder(None), live_observer),
+        ):
+            watcher.connect(str(socket_path))
+            watcher.sendall(b'{"watch": true}\n')
+            await to_thread(lambda: watcher.recv(1))
+            for total in range(1, 4000):
+                journal.write(entries.AudioDroppedBlocks(total=total, since_last=1))
+                await asyncio.sleep(0)
+            started = time.monotonic()
+
+    assert time.monotonic() - started < 2
+
+
+async def test_a_watch_asked_for_as_the_server_exits_is_not_answered(
+    socket_path: Path,
+) -> None:
+    server = ControlServer(socket_path, Recorder(None), LiveObserver())
+    await server.__aenter__()
+    reader, writer = await asyncio.open_unix_connection(socket_path)
+    await asyncio.sleep(0.05)
+    exiting = asyncio.create_task(server.__aexit__(None, None, None))
+    await asyncio.sleep(0.05)
+
+    writer.write(b'{"watch": true}\n')
+
+    assert await asyncio.wait_for(reader.read(), timeout=2) == b""
+    await asyncio.wait_for(exiting, timeout=2)
+    writer.close()
 
 
 class FakeScreens(ScreenControl):
@@ -345,7 +419,7 @@ def hung_up(socket_path: Path) -> bytes:
 
 def a_server(socket_path: Path) -> ControlServer:
     return ControlServer(
-        socket_path, Recorder(AudioConfig(sample_rate=8000, channels=1))
+        socket_path, Recorder(AudioConfig(sample_rate=8000, channels=1)), LiveObserver()
     )
 
 

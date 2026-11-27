@@ -127,6 +127,33 @@ token is `DISCOGS_TOKEN`, read from the first of these that has it:
 2. The `.env` in the current directory
 3. The `.env` on the Pi
 
+## Watching the live state
+
+`now-spinning watch` prints what the running process is doing now, a line of
+JSON at each change, until it is interrupted:
+
+```json
+{"audio": {"turntable": "playing", "level_dbfs": -24.1, "floor_dbfs": -71.0, "dropped_blocks": 0, "identify": "accepted"}}
+```
+
+The level and the floor are the last ones journaled, about a second old while a
+record plays and up to a minute old while the turntable is idle. With
+`[journal] levels` off they change only when the turntable's state does. The
+`identify` is null before a playback's first one, then one of:
+
+| Value               | Meaning                                               |
+| ------------------- | ----------------------------------------------------- |
+| `asking`            | A clip is with the identifier                         |
+| `accepted`          | The answer stands                                     |
+| `rejected`          | An answer came back and did not stand                 |
+| `not_in_collection` | The identification is of no release in the collection |
+| `unrecognized`      | The identifier recognized nothing                     |
+| `refused`           | The identifier refused the request                    |
+| `no_answer`         | The call was cancelled, failed or went unanswered     |
+| `gave_up`           | No attempts are left                                  |
+
+The line is repeated every 10 seconds where nothing changes.
+
 ## Replaying the audio
 
 A question about how levels were measured, or about what the identifier was

@@ -64,6 +64,7 @@ webhook enabled without a URL it refuses to start rather than misbehaving.
 now-spinning [-c PATH] [-v] [--replay PATH [--loop]]
 now-spinning [-c PATH] record SECONDS
 now-spinning [-c PATH] snapshot [JOURNAL]
+now-spinning [-c PATH] watch
 now-spinning [-c PATH] next-screen
 now-spinning [-c PATH] set-screen NAME
 now-spinning [-c PATH] queue-screen NAME
@@ -84,6 +85,7 @@ subcommands do one thing and exit.
 | `--loop`              | Repeat the replayed WAV. Only with `--replay`                                                                                                                                            |
 | `record SECONDS`      | Ask the running process to record its audio to a 16-bit WAV beside its journal, wait until it is saved, then print its path. See [debugging.md](debugging.md)                            |
 | `snapshot [JOURNAL]`  | Print the running process's open journal, with the entries it holds until what is playing is settled. With `JOURNAL`, print nothing and fail unless the open journal has that name       |
+| `watch`               | Print the running process's live state as it changes, a line of JSON each. See [debugging.md](debugging.md)                                                                              |
 | `next-screen`         | Ask the running process to show the panel's next idle screen now, even at night, and print which it showed. Refused while a record is playing. See [eink.md](eink.md)                    |
 | `set-screen NAME`     | Ask the running process to show the idle screen of the slot `NAME` now, even at night, and go on with the rotation from it. Refused while a record is playing. See [eink.md](eink.md)    |
 | `queue-screen NAME`   | Ask the running process to show the idle screen of the slot `NAME` at the rotation's next move, in place of any queued before it, even while a record is playing. See [eink.md](eink.md) |
@@ -167,6 +169,7 @@ output with `journalctl -u now-spinning -f`. Every line it shows is a
 - `now_spinning/__main__.py`: the entry point, the signal handlers, and the
   order things are built and torn down in
 - `now_spinning/args.py`: the command line
+- `now_spinning/live_state.py`: the live state `watch` prints
 - `now_spinning/control.py`: the socket `record`, `snapshot`, `next-screen`,
   `set-screen`, `queue-screen` and `unqueue-screen` reach the running process
   through

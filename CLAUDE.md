@@ -14,6 +14,7 @@ now-spinning
 │   ├── process.py            # The loop and composition root: build_signal, build_turntable,
 │   │                         # build_album_session
 │   ├── clock.py              # utc_now: the wall clock, read here alone
+│   ├── live_state.py         # LiveState: what the process is doing now, from what it journals
 │   ├── idle_slot.py          # IdleSlot: the idle rotation's cycle of slots, apart from its screens
 │   ├── units.py              # How a distance is written: miles or kilometers
 │   ├── thread.py             # to_thread: blocking work on daemon threads; on_the_calling_thread
@@ -24,7 +25,7 @@ now-spinning
 │   ├── files.py              # write_json/read_json/CacheFile: the crash-safe JSON write
 │   ├── http.py               # open_client: the one HTTP client every service is reached through
 │   ├── control.py            # The Unix socket a running process takes `record`, `snapshot`,
-│   │                         # `next-screen`, `set-screen` and the queue's commands on
+│   │                         # `watch`, `next-screen`, `set-screen` and the queue's commands on
 │   ├── generation.py         # SessionGeneration: what the session believes is playing, as a number
 │   ├── offload.py            # Offloaded: one task stamped with the generation it left under
 │   ├── suggest.py            # What to put on next, ranked; pure, so scripts/suggest.py runs it

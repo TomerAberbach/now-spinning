@@ -21,6 +21,7 @@ __all__ = [
     "configure",
     "elapsed",
     "identified",
+    "observe",
     "open_recording",
     "path",
     "playback_began",
@@ -92,11 +93,35 @@ def path() -> Path | None:
 
 def write(entry: Entry) -> None:
     _journal.write(entry)
+    _tell_observers(entry)
 
 
 def write_once(once_key: Hashable, entry: Entry) -> None:
     """Write ``entry`` unless ``once_key`` was already written to the open file."""
     _journal.write_once(once_key, entry)
+    _tell_observers(entry)
+
+
+def _tell_observers(entry: Entry) -> None:
+    for observer in _observers:
+        observer(entry)
+
+
+def observe(observer: Callable[[Entry], None]) -> Callable[[], None]:
+    """Calls ``observer`` with each entry written through this module, files or
+    no files, until the returned function is called. ``observer`` runs on the
+    writer's thread, so it must neither block nor raise."""
+    global _observers
+    _observers = (*_observers, observer)
+
+    def stop_observing() -> None:
+        global _observers
+        _observers = tuple(one for one in _observers if one is not observer)
+
+    return stop_observing
+
+
+_observers: tuple[Callable[[Entry], None], ...] = ()
 
 
 def elapsed(monotonic: float) -> Elapsed:

@@ -13,6 +13,7 @@ from now_spinning.args import (
     SetScreen,
     Snapshot,
     UnqueueScreen,
+    Watch,
     parse_args,
 )
 from now_spinning.idle_slot import IdleSlot
@@ -102,6 +103,12 @@ def test_the_durations_report_is_a_subcommand() -> None:
     assert args == DurationsReport(config_path="other/config.toml")
 
 
+def test_watch_takes_a_config() -> None:
+    args = parse_args(["watch", "-c", "other/config.toml"])
+
+    assert args == Watch(config_path="other/config.toml")
+
+
 def test_next_screen_takes_a_config() -> None:
     args = parse_args(["next-screen", "-c", "other/config.toml"])
 
@@ -148,6 +155,7 @@ def test_verbose_is_taken_after_the_durations_report_too() -> None:
         "set-screen",
         "queue-screen",
         "unqueue-screen",
+        "watch",
     ],
 )
 @pytest.mark.parametrize("position", ["before", "after"])

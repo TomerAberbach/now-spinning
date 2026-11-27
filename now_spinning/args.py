@@ -44,6 +44,11 @@ class Snapshot:
 
 
 @dataclass(frozen=True)
+class Watch:
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
+@dataclass(frozen=True)
 class NextScreen:
     config_path: str = DEFAULT_CONFIG_NAME
 
@@ -72,6 +77,7 @@ Args = (
     | DurationsReport
     | Record
     | Snapshot
+    | Watch
     | NextScreen
     | SetScreen
     | QueueScreen
@@ -151,6 +157,15 @@ def _parser() -> argparse.ArgumentParser:
         subcommand=True,
     )
 
+    _add_config_argument(
+        subparsers.add_parser(
+            "watch",
+            help="Print the running process's live state as it changes, a line of "
+            "JSON each",
+        ),
+        subcommand=True,
+    )
+
     set_screen = subparsers.add_parser(
         "set-screen",
         help="Ask the running process to show one idle screen now, then go on "
@@ -205,6 +220,8 @@ def _args_of(parser: argparse.ArgumentParser, namespace: argparse.Namespace) -> 
             return ServiceUnit(config_path)
         case "record":
             return Record(namespace.seconds, config_path=config_path)
+        case "watch":
+            return Watch(config_path)
         case "next-screen":
             return NextScreen(config_path)
         case "set-screen":

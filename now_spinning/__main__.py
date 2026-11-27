@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
 import signal
 import sys
 from collections.abc import Callable
 from contextlib import AsyncExitStack, aclosing
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
@@ -24,6 +27,7 @@ from .args import (
     SetScreen,
     Snapshot,
     UnqueueScreen,
+    Watch,
     parse_args,
 )
 from .audio import live_source, replay_source
@@ -56,11 +60,13 @@ from .control import (
     request_set_screen,
     request_snapshot,
     request_unqueue_screen,
+    request_watch,
 )
 from .identify import build_identifier
 from .identify.identification import Identifier
 from .install import NoInstall, how_to_run, service_unit, write_starting_files
 from .journal import JournalSnapshot, entries
+from .live_state import LiveObserver
 from .notify import build_dispatcher, build_eink_sink, build_locator
 from .notify.sinks import EventDispatcher
 from .process import Process, StopRequest, build_album_session, build_turntable
@@ -82,6 +88,8 @@ def main(argv: list[str] | None = None) -> int:
             return _record(record)
         case Snapshot() as snapshot:
             return _snapshot(snapshot)
+        case Watch(config_path=config_path):
+            return _watch(config_path)
         case NextScreen(config_path=config_path):
             return _screen_shown(_asked(config_path, request_next_screen))
         case SetScreen(slot=slot, config_path=config_path):
@@ -200,6 +208,30 @@ def _snapshot(args: Snapshot) -> int:
     return 0
 
 
+def _watch(config_path: str) -> int:
+    control_socket = load_config(config_path).control_socket
+    try:
+        for live_state in request_watch(control_socket):
+            try:
+                print(json.dumps(asdict(live_state)), flush=True)
+            except BrokenPipeError:
+                # Python flushes stdout again at exit, which would raise again.
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+                break
+    except KeyboardInterrupt:
+        pass
+    except NotListening as error:
+        return _unanswered(control_socket, error)
+    except (OSError, ValueError) as error:
+        return _broken(error)
+    return 0
+
+
+def _broken(error: Exception) -> int:
+    print(f"The connection to the process broke ({error})", file=sys.stderr)
+    return 1
+
+
 def _screen_shown(reply: ScreenReply | int) -> int:
     if isinstance(reply, int):
         return reply
@@ -242,8 +274,7 @@ def _asked(config_path: str, request: Callable[[Path], _Reply]) -> _Reply | int:
     except NotListening as error:
         return _unanswered(control_socket, error)
     except (OSError, ValueError) as error:
-        print(f"The connection to the process broke ({error})", file=sys.stderr)
-        return 1
+        return _broken(error)
 
 
 async def _main(run: Run) -> int:
@@ -430,10 +461,11 @@ async def _run_process(
         # Entered after the collection the sinks read and before the process,
         # so what the process reports while stopping still reaches them.
         await exit_stack.enter_async_context(event_dispatcher)
+        live_observer = await exit_stack.enter_async_context(LiveObserver())
         # The recorder exits first, so a recording cut short is saved while its
         # client is still connected to hear so.
         await exit_stack.enter_async_context(
-            ControlServer(control_socket, recorder, screens=screens)
+            ControlServer(control_socket, recorder, live_observer, screens=screens)
         )
         await exit_stack.enter_async_context(recorder)
         notifier.ready()
