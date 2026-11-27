@@ -93,6 +93,9 @@ class IdleScreens:
         """Whether there is a history to build the rotation from."""
         return self._history_reader is not None
 
+    def now(self) -> datetime:
+        return self._wall_clock()
+
     async def next_screen(self, showing: Drawable | None, first: IdleSlot) -> Drawable:
         """The slots are tried in rotation order from ``first``, passing over a
         screen too sparse to read. Where no slot has a screen left, an end of

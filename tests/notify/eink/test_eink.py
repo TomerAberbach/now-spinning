@@ -29,6 +29,7 @@ from now_spinning.history import HistoryReader
 from now_spinning.history.lines import write_listen, write_playback
 from now_spinning.idle_slot import IdleSlot
 from now_spinning.journal.reader import read
+from now_spinning.live_state import PanelStatus
 from now_spinning.notify.eink.draw.typeset import (
     MONO,
     MONO_BOLD,
@@ -2272,6 +2273,75 @@ def test_queueing_a_screen_is_refused_with_the_history_off() -> None:
     assert sink.queue_screen(IdleSlot.CLOCK) == ScreenRefused("the history is off")
 
 
+async def test_the_panels_status_follows_a_paint_and_the_queue(tmp_path: Path) -> None:
+    statuses: list[PanelStatus] = []
+    sink = sink_with(
+        FakePanel(),
+        idle_screens=idle_screens_over_a_history(tmp_path),
+        show_status=statuses.append,
+    )
+
+    await show(sink, identified_event(), lifted())
+    sink.queue_screen(IdleSlot.CLOCK)
+
+    assert "listening" in [status.painting for status in statuses]
+    assert statuses[-1] == PanelStatus(
+        showing="listening",
+        painted_at=at_noon(),
+        painting=None,
+        failed=False,
+        queued=IdleSlot.CLOCK,
+        next_slot=IdleSlot.DISTANCE,
+        moves_at=at_noon()
+        + timedelta(seconds=RefreshPolicy(min_progress_refresh_s=30.0).idle_interval_s),
+    )
+
+
+async def test_a_queued_screen_dropped_without_a_paint_leaves_the_status(
+    tmp_path: Path,
+) -> None:
+    statuses: list[PanelStatus] = []
+    sink = sink_with(
+        FakePanel(),
+        idle_screens=IdleScreens(
+            history_reader=HistoryReader(tmp_path), wall_clock=at_noon, zone=UTC
+        ),
+        show_status=statuses.append,
+    )
+
+    await sink.start()
+    sink.queue_screen(IdleSlot.CLOCK)
+    async with asyncio.timeout(5):
+        while statuses[-1].queued is not None:
+            await asyncio.sleep(0.01)
+    await sink.stop()
+
+    assert IdleSlot.CLOCK in [status.queued for status in statuses]
+
+
+async def test_the_panels_status_is_told_when_the_sink_starts() -> None:
+    statuses: list[PanelStatus] = []
+    sink = sink_with(FakePanel(), show_status=statuses.append)
+
+    await sink.start()
+    (started, *_) = statuses
+    await sink.stop()
+
+    assert started.showing is None
+
+
+async def test_the_panels_status_says_a_paint_failed() -> None:
+    statuses: list[PanelStatus] = []
+    panel = FakePanel()
+    panel.paint_full = _raising(OSError(5, "Input/output error"))
+    sink = sink_with(panel, show_status=statuses.append)
+
+    await show(sink, identified_event())
+
+    assert statuses[-1].failed
+    assert statuses[-1].painting is None
+
+
 async def requested_screen(sink: EinkSink, slot: IdleSlot | None = None) -> ScreenReply:
     """The request for ``slot``'s screen, or with None the next, answered by the
     turn the worker would take."""
@@ -2490,6 +2560,7 @@ def sink_with(
     clock: fakes.Clock | None = None,
     wall_clock: Callable[[], datetime] | None = None,
     idle_screens: IdleScreens | None = None,
+    show_status: Callable[[PanelStatus], None] = lambda _: None,
 ) -> EinkSink:
     """At noon on a Monday in UTC unless ``wall_clock`` says otherwise, so no
     test runs into the night."""
@@ -2500,6 +2571,7 @@ def sink_with(
         policy=policy,
         clock=clock or fakes.Clock(),
         idle_screens=idle_screens or IdleScreens(wall_clock=wall_clock, zone=UTC),
+        show_status=show_status,
     )
 
 

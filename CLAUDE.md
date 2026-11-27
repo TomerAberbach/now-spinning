@@ -339,9 +339,9 @@ scripts/replay-on-pi recordings/<name>.wav      # Replay it on the Pi with real 
   where sink vocabulary begins, and `FactFinder` and `Suggester` take the
   instant rather than reading one. `HistorySink` reads the wall clock to stamp
   the shutdown, which no event carries, and `EinkSink` reads it for the idle
-  rotation's night and screens. Outside the layers, `LiveCollection`'s fetch
-  schedule reads `time.monotonic()`, and `Pacer`'s clock defaults to it. An
-  example replay builds neither
+  rotation's night and screens and for when the panel painted. Outside the
+  layers, `LiveCollection`'s fetch schedule reads `time.monotonic()`, and
+  `Pacer`'s clock defaults to it. An example replay builds neither
 - Facts and suggestions read an instant's local time through a `zone`, by the
   offset in force at that instant, where `None` means the system's rules. Never
   capture one offset and apply it to every instant. Tests pass a `zone`, so none

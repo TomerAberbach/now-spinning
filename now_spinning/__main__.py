@@ -339,8 +339,8 @@ async def _fetch_and_run(
     fetch_request.attach(collection)
 
     locator = build_locator(config, contact_source)
-    eink_sink = build_eink_sink(config, collection, locator)
     live_observer = LiveObserver()
+    eink_sink = build_eink_sink(config, collection, locator, live_observer)
     event_dispatcher = build_dispatcher(
         config, collection, locator, live_observer, eink_sink=eink_sink
     )

@@ -5,6 +5,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from enum import Enum
 from itertools import takewhile
 
@@ -21,6 +22,7 @@ from ...control import (
 )
 from ...idle_slot import IdleSlot
 from ...journal import entries
+from ...live_state import PanelStatus
 from ...playback import PlaybackEnded, PlaybackEvent
 from ...thread import to_thread
 from ..sinks import STOP_DEADLINE_S, EventSink
@@ -66,9 +68,11 @@ class EinkSink(EventSink, ScreenControl):
         policy: RefreshPolicy | None = None,
         clock: Callable[[], float] = time.monotonic,
         idle_screens: IdleScreens | None = None,
+        show_status: Callable[[PanelStatus], None] = lambda _: None,
     ):
         """``idle_screens``'s wall clock places the night as well as the
-        screens' days."""
+        screens' days. ``show_status`` is told what the panel is doing as it
+        may have changed."""
         self._config = config
         self._policy = policy or RefreshPolicy(
             min_progress_refresh_s=config.min_progress_refresh_s
@@ -92,6 +96,14 @@ class EinkSink(EventSink, ScreenControl):
         self._queued_slot: IdleSlot | None = None
         """What the rotation shows next, ahead of its own order. Kept apart from the
         panel's state, which a paint under way replaces when it ends."""
+        self._show_status = show_status
+        self._painting: str | None = None
+        """What a full refresh under way paints."""
+        self._painted_at: datetime | None = None
+        """On the wall clock, of the last full refresh."""
+        self._move: _Move | None = None
+        """The rotation's next move. Kept, because working its wall clock out again at
+        each status would make every status differ."""
         self._wake = asyncio.Event()
         self._stopping = asyncio.Event()
         self._worker: asyncio.Task[None] | None = None
@@ -118,6 +130,7 @@ class EinkSink(EventSink, ScreenControl):
             # So a restart between records leaves the panel showing something.
             self._state = self._state.rotating_at(self._clock())
         self._worker = asyncio.create_task(self._run(), name="eink-panel")
+        self._publish()
 
     async def _run(self) -> None:
         """Waits only after a turn with nothing to do. The wake is cleared
@@ -141,6 +154,12 @@ class EinkSink(EventSink, ScreenControl):
     async def step(self) -> bool:
         """One job: an event, the screen requests one move answers, a move for
         a queued screen, or a due timer. False where there was none."""
+        try:
+            return await self._turn()
+        finally:
+            self._publish()
+
+    async def _turn(self) -> bool:
         now = self._clock()
         if (screen := self._next_queued()) is not None:
             self._state = self._state.arrived(screen, now)
@@ -175,6 +194,41 @@ class EinkSink(EventSink, ScreenControl):
         ):
             self._state = self._state.rotating_at(now)
 
+    def _publish(self) -> None:
+        state = self._state
+        self._show_status(
+            PanelStatus(
+                showing=None if state.showing is None else _screen_name(state.showing),
+                painted_at=self._painted_at,
+                painting=self._painting,
+                failed=state.failing,
+                queued=self._queued_slot,
+                next_slot=(
+                    state.first_slot(self._policy)
+                    if self._idle_screens.rotates
+                    else None
+                ),
+                moves_at=self._moves_at(),
+            )
+        )
+
+    def _moves_at(self) -> datetime | None:
+        now = self._clock()
+        due = next(
+            (
+                timer.at
+                for timer in self._state.timers(now, policy=self._policy)
+                if isinstance(timer.job, IdleJob)
+            ),
+            None,
+        )
+        if due is None:
+            self._move = None
+        elif self._move is None or self._move.due != due:
+            at = self._idle_screens.now() + timedelta(seconds=round(due - now))
+            self._move = _Move(due, at)
+        return None if self._move is None else self._move.at
+
     async def next_screen(self) -> ScreenReply:
         return await self._requested(None)
 
@@ -191,12 +245,14 @@ class EinkSink(EventSink, ScreenControl):
         journal.write(entries.EinkQueued(slot=slot, replaced=replaced))
         self._move_wanted = True
         self._wake.set()
+        self._publish()
         return ScreenQueued(slot, replaced)
 
     def unqueue_screen(self) -> QueueReply:
         slot, self._queued_slot = self._queued_slot, None
         if slot is not None:
             _unqueued(slot, reason="canceled")
+            self._publish()
         return ScreenUnqueued(slot)
 
     async def _requested(self, slot: IdleSlot | None) -> ScreenReply:
@@ -367,13 +423,20 @@ class EinkSink(EventSink, ScreenControl):
                 self._state = state.after_skip()
                 return True
             woke = state.asleep
+            if isinstance(refresh, FullRefresh) or frame.strip is None:
+                self._painting = _screen_name(screen)
+                self._publish()
             in_part = await self._drive(frame, refresh)
             at = self._clock()
             self._state = state = state.after_paint(screen, at, in_part=in_part)
+            if not in_part:
+                self._painted_at = self._idle_screens.now()
             self._record(screen, state, at, in_part=in_part, woke=woke, cause=cause)
         except Exception as error:
             self._failed(error)
             return False
+        finally:
+            self._painting = None
         return True
 
     def _failed(self, error: Exception) -> None:
@@ -477,6 +540,14 @@ def _unqueued(slot: IdleSlot, *, reason: str) -> None:
 
 _NOT_RUNNING = ScreenRefused("the panel is not running")
 _HISTORY_OFF = ScreenRefused("the history is off")
+
+
+@dataclass(frozen=True)
+class _Move:
+    due: float
+    """On the panel's clock."""
+    at: datetime
+    """On the wall clock."""
 
 
 @dataclass(frozen=True)

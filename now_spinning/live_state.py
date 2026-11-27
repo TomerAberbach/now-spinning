@@ -12,6 +12,7 @@ from typing import Any, Literal, Self
 
 from . import journal
 from .files import stamp
+from .idle_slot import IdleSlot
 from .journal import entries
 from .journal.entries import Entry
 from .playback import (
@@ -105,11 +106,32 @@ Playing = (
 
 
 @dataclass(frozen=True)
+class PanelStatus:
+    showing: str | None
+    """card, blank, status:<kind>, or an idle screen's slot. None before the first
+    paint."""
+    painted_at: datetime | None
+    """When ``showing`` was last painted in full."""
+    painting: str | None
+    """What a full refresh under way paints."""
+    failed: bool
+    """Whether the last paint failed."""
+    queued: IdleSlot | None
+    next_slot: IdleSlot | None
+    """Where the rotation's own order goes next. A slot with nothing to show is
+    passed over. None with the history off."""
+    moves_at: datetime | None
+    """When the rotation's next move is due, where one is."""
+
+
+@dataclass(frozen=True)
 class LiveState:
     """What the process is doing now."""
 
     audio: AudioState = AudioState()
     playing: Playing = NothingPlaying()
+    panel: PanelStatus | None = None
+    """None where there is no panel."""
 
 
 def playing_after(playing: Playing, event: PlaybackEvent) -> Playing:
@@ -207,8 +229,8 @@ _IDENTIFY_PROGRESS: dict[type[Entry], IdentifyProgress] = {
 
 
 class LiveObserver:
-    """Keeps the live state from the entries the process journals and the
-    playback events."""
+    """Keeps the live state from the entries the process journals, the playback
+    events and the panel."""
 
     def __init__(self, *, heartbeat_s: float = 10.0):
         self._heartbeat_s = heartbeat_s
@@ -240,6 +262,9 @@ class LiveObserver:
     def play(self, event: PlaybackEvent) -> None:
         playing = playing_after(self._live_state.playing, event)
         self._become(replace(self._live_state, playing=playing))
+
+    def show_panel(self, panel: PanelStatus) -> None:
+        self._become(replace(self._live_state, panel=panel))
 
     def _apply(self, entry: Entry) -> None:
         self._become(after(self._live_state, entry))

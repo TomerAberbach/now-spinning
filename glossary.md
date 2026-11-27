@@ -31,7 +31,7 @@ the "Avoid" column is banned for that concept everywhere.
 | **True silence**    | Silence with no surface noise: the needle lifted or the platter still                                      | Dead air                     |
 | **Clip**            | The PCM excerpt sent for identification                                                                    | Sample, snippet              |
 | **Recording**       | A WAV of the device's blocks for as long as asked, named after its journal, for a later replay             | Capture, dump                |
-| **Live state**      | What the process is doing now, kept from its entries and the playback events                               | Status (for this)            |
+| **Live state**      | What the process is doing now, kept from its entries, the playback events and the panel                    | Status (for this)            |
 
 ## Turntable
 

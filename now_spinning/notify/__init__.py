@@ -66,7 +66,10 @@ def _sinks(config: Config, eink_sink: EinkSink | None) -> list[EventSink]:
 
 
 def build_eink_sink(
-    config: Config, collection: Collection, locator: PlaceLocator | None
+    config: Config,
+    collection: Collection,
+    locator: PlaceLocator | None,
+    live_observer: LiveObserver,
 ) -> EinkSink | None:
     """The e-ink panel's sink, where ``[eink]`` is on."""
     if not config.eink.enabled:
@@ -88,7 +91,9 @@ def build_eink_sink(
             else None
         ),
     )
-    return EinkSink(config.eink, idle_screens=idle_screens)
+    return EinkSink(
+        config.eink, idle_screens=idle_screens, show_status=live_observer.show_panel
+    )
 
 
 def _enricher(

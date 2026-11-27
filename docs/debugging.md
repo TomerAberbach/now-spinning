@@ -172,6 +172,12 @@ A gap reads as `track` until the next track is known, and `playing` waits up to
 30 seconds behind an ending while its fact is looked up. `audio`'s `turntable`
 is current throughout.
 
+`panel` is null without a panel. Otherwise it holds what the panel shows and
+when that was painted, what a full refresh under way paints, whether the last
+paint failed, the queued slot, the slot the rotation's own order goes to next,
+and when its next move is due. A slot with nothing to show is passed over when
+its turn comes.
+
 The line is repeated every 10 seconds where nothing changes.
 
 ## Replaying the audio
