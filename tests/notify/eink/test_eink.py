@@ -18,7 +18,13 @@ from PIL.ImageDraw import ImageDraw
 
 from now_spinning import journal
 from now_spinning.config import EinkConfig
-from now_spinning.control import ScreenRefused, ScreenReply, ScreenShown
+from now_spinning.control import (
+    ScreenQueued,
+    ScreenRefused,
+    ScreenReply,
+    ScreenShown,
+    ScreenUnqueued,
+)
 from now_spinning.history import HistoryReader
 from now_spinning.history.lines import write_listen, write_playback
 from now_spinning.idle_slot import IdleSlot
@@ -47,6 +53,7 @@ from now_spinning.notify.eink.screen import (
     DistanceScreen,
     Drawable,
     HeldScreen,
+    IdleDrawable,
     IdleScreen,
     LastTrackLine,
     ListeningScreen,
@@ -2108,6 +2115,161 @@ async def test_screens_set_in_turn_leave_the_last_one_showing(tmp_path: Path) ->
         ScreenShown("distance"),
     ]
     assert isinstance(painted_screen(sink), DistanceScreen)
+
+
+async def test_the_rotation_moves_to_a_queued_screen_then_on_from_it(
+    tmp_path: Path,
+) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+    sink.queue_screen(IdleSlot.LISTENING)
+
+    replies = [await requested_screen(sink), await requested_screen(sink)]
+
+    assert replies == [ScreenShown("listening"), ScreenShown("distance")]
+
+
+async def test_a_screen_queued_while_a_record_plays_follows_it(tmp_path: Path) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event())
+
+    queued = sink.queue_screen(IdleSlot.DISTANCE)
+    await show(sink, lifted())
+
+    assert queued == ScreenQueued(IdleSlot.DISTANCE, None)
+    assert isinstance(painted_screen(sink), DistanceScreen)
+
+
+async def test_a_queued_screen_waits_behind_one_shown_by_request(
+    tmp_path: Path,
+) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+    sink.queue_screen(IdleSlot.LISTENING)
+    await requested_screen(sink, IdleSlot.DISTANCE)
+
+    reply = await requested_screen(sink)
+
+    assert reply == ScreenShown("listening")
+
+
+async def test_a_queued_screen_with_nothing_to_show_is_dropped(tmp_path: Path) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+    sink.queue_screen(IdleSlot.TRACE)
+
+    reply = await requested_screen(sink)
+
+    assert reply == ScreenShown("distance")
+    assert sink.unqueue_screen() == ScreenUnqueued(None)
+
+
+async def test_a_queued_screen_that_fails_to_paint_is_dropped(tmp_path: Path) -> None:
+    panel = FakePanel()
+    sink = sink_with(panel, idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+    sink.queue_screen(IdleSlot.LISTENING)
+    panel.paint_full = _raising(OSError(5, "Input/output error"))
+
+    await requested_screen(sink)
+
+    assert sink.unqueue_screen() == ScreenUnqueued(None)
+
+
+async def test_a_queued_screen_that_cannot_be_built_gives_way_to_the_rotation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    idle_screens = idle_screens_over_a_history(tmp_path)
+    sink = sink_with(FakePanel(), idle_screens=idle_screens)
+    await show(sink, identified_event(), lifted())
+    monkeypatch.setattr(idle_screens, "screen_of", _raising(ValueError("no screen")))
+    sink.queue_screen(IdleSlot.LISTENING)
+
+    reply = await requested_screen(sink)
+
+    assert reply == ScreenShown("distance")
+
+
+async def test_a_dropped_screen_leaves_the_rotation_its_own_order(
+    tmp_path: Path,
+) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+    sink.queue_screen(IdleSlot.LISTENING)
+
+    dropped = sink.unqueue_screen()
+    reply = await requested_screen(sink)
+
+    assert dropped == ScreenUnqueued(IdleSlot.LISTENING)
+    assert reply == ScreenShown("distance")
+
+
+async def test_a_screen_dropped_while_it_is_built_is_not_painted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    idle_screens = idle_screens_over_a_history(tmp_path)
+    sink = sink_with(FakePanel(), idle_screens=idle_screens)
+    await show(sink, identified_event(), lifted())
+    screen_of = idle_screens.screen_of
+
+    async def dropped_meanwhile(slot: IdleSlot) -> IdleDrawable | None:
+        sink.unqueue_screen()
+        return await screen_of(slot)
+
+    monkeypatch.setattr(idle_screens, "screen_of", dropped_meanwhile)
+    sink.queue_screen(IdleSlot.LISTENING)
+
+    reply = await requested_screen(sink)
+
+    assert reply == ScreenShown("distance")
+
+
+async def test_a_screen_queued_on_a_blank_panel_is_shown(tmp_path: Path) -> None:
+    write_listen(
+        tmp_path,
+        fakes.history_listen(
+            fakes.ENDED_RELEASE,
+            datetime(2026, 10, 11, 20, 40, tzinfo=UTC),
+            datetime(2026, 10, 11, 20, 59, tzinfo=UTC),
+        ),
+    )
+    idle_screens = IdleScreens(
+        history_reader=HistoryReader(tmp_path), wall_clock=at_noon, zone=UTC
+    )
+    sink = sink_with(FakePanel(), idle_screens=idle_screens)
+    sink.queue_screen(IdleSlot.LISTENING)
+
+    await sink.step()
+    await sink.step()
+
+    assert isinstance(painted_screen(sink), ListeningScreen)
+
+
+async def test_showing_the_queued_screen_by_request_leaves_it_queued(
+    tmp_path: Path,
+) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+    sink.queue_screen(IdleSlot.LISTENING)
+
+    await requested_screen(sink, IdleSlot.LISTENING)
+
+    assert sink.unqueue_screen() == ScreenUnqueued(IdleSlot.LISTENING)
+
+
+async def test_queueing_a_screen_replaces_the_one_queued(tmp_path: Path) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    sink.queue_screen(IdleSlot.CLOCK)
+
+    reply = sink.queue_screen(IdleSlot.TRACE)
+
+    assert reply == ScreenQueued(IdleSlot.TRACE, IdleSlot.CLOCK)
+
+
+def test_queueing_a_screen_is_refused_with_the_history_off() -> None:
+    sink = sink_with(FakePanel())
+
+    assert sink.queue_screen(IdleSlot.CLOCK) == ScreenRefused("the history is off")
 
 
 async def requested_screen(sink: EinkSink, slot: IdleSlot | None = None) -> ScreenReply:

@@ -1494,6 +1494,29 @@ class EinkStanding(Entry):
 
 
 @dataclass(frozen=True)
+class EinkQueued(Entry):
+    kind = "eink.queued"
+    slot: str
+    replaced: str | None = None
+
+    def message(self) -> str:
+        return "Queued an idle screen" + detail(slot=self.slot, replaced=self.replaced)
+
+
+@dataclass(frozen=True)
+class EinkUnqueued(Entry):
+    kind = "eink.unqueued"
+    slot: str
+    reason: str
+    """canceled | nothing_to_show | failed"""
+
+    def message(self) -> str:
+        return "Dropped the queued idle screen" + detail(
+            slot=self.slot, reason=self.reason
+        )
+
+
+@dataclass(frozen=True)
 class EinkNight(Entry):
     kind = "eink.night"
     log_level = logging.DEBUG

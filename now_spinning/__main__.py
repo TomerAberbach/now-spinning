@@ -15,6 +15,7 @@ from .args import (
     DurationsReport,
     Init,
     NextScreen,
+    QueueScreen,
     Record,
     ReplayRun,
     Run,
@@ -22,6 +23,7 @@ from .args import (
     ServiceUnit,
     SetScreen,
     Snapshot,
+    UnqueueScreen,
     parse_args,
 )
 from .audio import live_source, replay_source
@@ -40,15 +42,20 @@ from .control import (
     ControlServer,
     NoJournal,
     NotListening,
+    QueueReply,
     RecordingReply,
     ScreenControl,
+    ScreenQueued,
     ScreenRefused,
     ScreenReply,
     ScreenShown,
+    ScreenUnqueued,
     request_next_screen,
+    request_queue_screen,
     request_recording,
     request_set_screen,
     request_snapshot,
+    request_unqueue_screen,
 )
 from .identify import build_identifier
 from .identify.identification import Identifier
@@ -81,6 +88,12 @@ def main(argv: list[str] | None = None) -> int:
             return _screen_shown(
                 _asked(config_path, lambda path: request_set_screen(path, slot))
             )
+        case QueueScreen(slot=slot, config_path=config_path):
+            return _queue_answered(
+                _asked(config_path, lambda path: request_queue_screen(path, slot))
+            )
+        case UnqueueScreen(config_path=config_path):
+            return _queue_answered(_asked(config_path, request_unqueue_screen))
         case Run() as run:
             return asyncio.run(_main(run))
 
@@ -199,7 +212,25 @@ def _screen_shown(reply: ScreenReply | int) -> int:
             return 1
 
 
-_Reply = TypeVar("_Reply", JournalSnapshot | NoJournal, ScreenReply)
+_Reply = TypeVar("_Reply", JournalSnapshot | NoJournal, ScreenReply, QueueReply)
+
+
+def _queue_answered(reply: QueueReply | int) -> int:
+    if isinstance(reply, int):
+        return reply
+    match reply:
+        case ScreenQueued(slot=slot, replaced=None):
+            print(f"Queued the {slot} screen")
+        case ScreenQueued(slot=slot, replaced=replaced):
+            print(f"Queued the {slot} screen in place of {replaced}")
+        case ScreenUnqueued(slot=None):
+            print("No screen was queued")
+        case ScreenUnqueued(slot=slot):
+            print(f"Dropped the queued {slot} screen")
+        case ScreenRefused(detail=detail):
+            print(f"The queue is unchanged: {detail}", file=sys.stderr)
+            return 1
+    return 0
 
 
 def _asked(config_path: str, request: Callable[[Path], _Reply]) -> _Reply | int:

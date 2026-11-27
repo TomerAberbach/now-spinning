@@ -108,7 +108,7 @@ class IdleScreens:
             return showing
         return BlankScreen()
 
-    async def screen_of(self, slot: IdleSlot) -> Drawable | None:
+    async def screen_of(self, slot: IdleSlot) -> IdleDrawable | None:
         """``slot``'s screen, however sparse, or None where it has nothing to
         show."""
         return await self._first_of((slot,), lambda _: True)

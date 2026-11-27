@@ -19,15 +19,20 @@ from now_spinning.config import AudioConfig
 from now_spinning.control import (
     ControlServer,
     NoJournal,
+    QueueReply,
     Reply,
     ScreenControl,
+    ScreenQueued,
     ScreenRefused,
     ScreenReply,
     ScreenShown,
+    ScreenUnqueued,
     request_next_screen,
+    request_queue_screen,
     request_recording,
     request_set_screen,
     request_snapshot,
+    request_unqueue_screen,
 )
 from now_spinning.idle_slot import IdleSlot
 from now_spinning.journal import JournalSnapshot, entries
@@ -62,7 +67,13 @@ async def test_a_refused_recording_is_answered_with_why(socket_path: Path) -> No
 
 
 @pytest.mark.parametrize(
-    "request_line", [b"record please", b'{"set_screen": "card"}', b'{"set_screen": []}']
+    "request_line",
+    [
+        b"record please",
+        b'{"set_screen": "card"}',
+        b'{"set_screen": []}',
+        b'{"queue_screen": "card"}',
+    ],
 )
 @pytest.mark.usefixtures("journal_file")
 async def test_a_malformed_request_is_refused(
@@ -241,11 +252,40 @@ async def test_a_set_screen_request_with_no_panel_is_refused(
     assert isinstance(reply, ScreenRefused)
 
 
+async def test_queue_requests_are_passed_on_and_answered(socket_path: Path) -> None:
+    screens = FakeScreens(ScreenShown("unused"))
+
+    async with ControlServer(socket_path, Recorder(None), screens=screens):
+        replies = [
+            await to_thread(lambda: request_queue_screen(socket_path, IdleSlot.CLOCK)),
+            await to_thread(lambda: request_queue_screen(socket_path, IdleSlot.TRACE)),
+            await to_thread(lambda: request_unqueue_screen(socket_path)),
+            await to_thread(lambda: request_unqueue_screen(socket_path)),
+        ]
+
+    assert replies == [
+        ScreenQueued(IdleSlot.CLOCK, None),
+        ScreenQueued(IdleSlot.TRACE, IdleSlot.CLOCK),
+        ScreenUnqueued(IdleSlot.TRACE),
+        ScreenUnqueued(None),
+    ]
+
+
+async def test_a_queue_request_with_no_panel_is_refused(socket_path: Path) -> None:
+    async with ControlServer(socket_path, Recorder(None)):
+        reply = await to_thread(
+            lambda: request_queue_screen(socket_path, IdleSlot.CLOCK)
+        )
+
+    assert isinstance(reply, ScreenRefused)
+
+
 class FakeScreens(ScreenControl):
     def __init__(self, reply: ScreenReply):
         self._reply = reply
         self.asked = 0
         self.slots: list[IdleSlot] = []
+        self.queued: IdleSlot | None = None
 
     async def next_screen(self) -> ScreenReply:
         self.asked += 1
@@ -254,6 +294,14 @@ class FakeScreens(ScreenControl):
     async def set_screen(self, slot: IdleSlot) -> ScreenReply:
         self.slots.append(slot)
         return self._reply
+
+    def queue_screen(self, slot: IdleSlot) -> QueueReply:
+        replaced, self.queued = self.queued, slot
+        return ScreenQueued(slot, replaced)
+
+    def unqueue_screen(self) -> QueueReply:
+        slot, self.queued = self.queued, None
+        return ScreenUnqueued(slot)
 
 
 async def test_a_reply_missing_a_field_is_malformed(socket_path: Path) -> None:

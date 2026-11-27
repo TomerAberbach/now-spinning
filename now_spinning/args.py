@@ -54,6 +54,17 @@ class SetScreen:
     config_path: str = DEFAULT_CONFIG_NAME
 
 
+@dataclass(frozen=True)
+class QueueScreen:
+    slot: IdleSlot
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
+@dataclass(frozen=True)
+class UnqueueScreen:
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
 Args = (
     Run
     | Init
@@ -63,6 +74,8 @@ Args = (
     | Snapshot
     | NextScreen
     | SetScreen
+    | QueueScreen
+    | UnqueueScreen
 )
 
 
@@ -143,11 +156,31 @@ def _parser() -> argparse.ArgumentParser:
         help="Ask the running process to show one idle screen now, then go on "
         "with the rotation from it",
     )
-    set_screen.add_argument(
+    _add_slot_argument(set_screen)
+    _add_config_argument(set_screen, subcommand=True)
+
+    queue_screen = subparsers.add_parser(
+        "queue-screen",
+        help="Ask the running process to show one idle screen at the rotation's "
+        "next move, in place of any queued before it",
+    )
+    _add_slot_argument(queue_screen)
+    _add_config_argument(queue_screen, subcommand=True)
+
+    _add_config_argument(
+        subparsers.add_parser(
+            "unqueue-screen",
+            help="Ask the running process to drop the queued idle screen",
+        ),
+        subcommand=True,
+    )
+    return parser
+
+
+def _add_slot_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
         "name", choices=[slot.value for slot in IdleSlot], help="The screen"
     )
-    _add_config_argument(set_screen, subcommand=True)
-    return parser
 
 
 def _args_of(parser: argparse.ArgumentParser, namespace: argparse.Namespace) -> Args:
@@ -176,6 +209,10 @@ def _args_of(parser: argparse.ArgumentParser, namespace: argparse.Namespace) -> 
             return NextScreen(config_path)
         case "set-screen":
             return SetScreen(IdleSlot(namespace.name), config_path=config_path)
+        case "queue-screen":
+            return QueueScreen(IdleSlot(namespace.name), config_path=config_path)
+        case "unqueue-screen":
+            return UnqueueScreen(config_path)
         case _:
             return Snapshot(namespace.journal, config_path=config_path)
 

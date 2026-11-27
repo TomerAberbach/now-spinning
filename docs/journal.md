@@ -428,6 +428,8 @@ boundary of its own.
 | `eink.painted`       | debug   | `screen`, `refresh`, `woke`, `cause` |
 | `eink.standing`      | debug   | `screen`, `standing_s`               |
 | `eink.night`         | debug   | `resumes_in_s`                       |
+| `eink.queued`        | info    | `slot`, `replaced`                   |
+| `eink.unqueued`      | info    | `slot`, `reason`                     |
 | `eink.slept`         | debug   |                                      |
 | `eink.render_failed` | error   | `error`, `traceback`                 |
 | `eink.panel_failed`  | error   | `action`, `error`, `traceback`       |
@@ -445,7 +447,10 @@ for `now-spinning next-screen` or `set-screen`, or one of the sink's own timers
 panel's schedule. `eink.standing` follows a screen meant to be read, such as the
 end of a side, and records how long the screen stands before the idle rotation
 takes over. `eink.night` records the idle rotation standing still for the night,
-and how long until it moves.
+and how long until it moves. `eink.queued` records a screen queued by
+`now-spinning queue-screen` and the one it replaced. `eink.unqueued` records a
+queued screen dropped, because it was `canceled`, had `nothing_to_show`, or
+`failed` to build or paint.
 
 ### History
 

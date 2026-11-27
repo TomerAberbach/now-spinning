@@ -222,6 +222,13 @@ than four items too. Both commands are refused while a record is playing or
 where the history is off. A screen with nothing to show is refused too, and the
 panel stays as it was.
 
+`now-spinning queue-screen NAME` queues a screen for the rotation's next move,
+ahead of the rotation's own order and even while a record is playing. One screen
+is queued at a time, so queueing another replaces it, and
+`now-spinning unqueue-screen` drops it. A queued screen that has nothing to show
+or fails to paint when its turn comes is dropped, and a restart drops it too.
+Queueing is refused where the history is off.
+
 ### The night
 
 A rotation due from `night_start_hour` to `night_end_hour` (local time, 00:00 to
@@ -364,8 +371,9 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
 - Config: `EinkConfig` in `now_spinning/config.py`, `[eink]` in
   `now_spinning/templates/config.toml`.
 - Journal entry kinds: `eink.painted`, `eink.standing`, `eink.night`,
-  `eink.slept`, `eink.unavailable`, `eink.unshaped_text`, `eink.render_failed`,
-  `eink.panel_failed`, `eink.close_skipped`, `eink.cs_unparkable`.
+  `eink.queued`, `eink.unqueued`, `eink.slept`, `eink.unavailable`,
+  `eink.unshaped_text`, `eink.render_failed`, `eink.panel_failed`,
+  `eink.close_skipped`, `eink.cs_unparkable`.
 - Tests: `tests/notify/eink/test_eink.py`, `test_schedule.py`, `test_idle.py`,
   `test_eink_screens.py` and `test_eink_snapshots.py`, the last two against the
   goldens under `examples/*/eink/` and `examples/screens/`.

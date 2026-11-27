@@ -5,12 +5,14 @@ from now_spinning.args import (
     Init,
     LiveRun,
     NextScreen,
+    QueueScreen,
     Record,
     ReplayRun,
     Run,
     ServiceUnit,
     SetScreen,
     Snapshot,
+    UnqueueScreen,
     parse_args,
 )
 from now_spinning.idle_slot import IdleSlot
@@ -112,6 +114,18 @@ def test_set_screen_takes_an_idle_screen_and_a_config() -> None:
     assert args == SetScreen(IdleSlot.ORIGINS, config_path="other/config.toml")
 
 
+def test_queue_screen_takes_an_idle_screen_and_a_config() -> None:
+    args = parse_args(["queue-screen", "origins", "-c", "other/config.toml"])
+
+    assert args == QueueScreen(IdleSlot.ORIGINS, config_path="other/config.toml")
+
+
+def test_unqueue_screen_takes_a_config() -> None:
+    args = parse_args(["unqueue-screen", "-c", "other/config.toml"])
+
+    assert args == UnqueueScreen(config_path="other/config.toml")
+
+
 def test_set_screen_refuses_a_name_no_idle_screen_has() -> None:
     with pytest.raises(SystemExit):
         parse_args(["set-screen", "card"])
@@ -125,7 +139,16 @@ def test_verbose_is_taken_after_the_durations_report_too() -> None:
 
 @pytest.mark.parametrize(
     "subcommand",
-    ["init", "service-unit", "record", "snapshot", "next-screen", "set-screen"],
+    [
+        "init",
+        "service-unit",
+        "record",
+        "snapshot",
+        "next-screen",
+        "set-screen",
+        "queue-screen",
+        "unqueue-screen",
+    ],
 )
 @pytest.mark.parametrize("position", ["before", "after"])
 def test_verbose_is_refused_where_nothing_logs(subcommand: str, position: str) -> None:
@@ -134,5 +157,9 @@ def test_verbose_is_refused_where_nothing_logs(subcommand: str, position: str) -
         parse_args(["-v", *arguments] if position == "before" else [*arguments, "-v"])
 
 
-_POSITIONALS = {"record": ["60"], "set-screen": ["origins"]}
+_POSITIONALS = {
+    "record": ["60"],
+    "set-screen": ["origins"],
+    "queue-screen": ["origins"],
+}
 """What a subcommand takes before its flags."""

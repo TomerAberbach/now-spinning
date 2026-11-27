@@ -41,6 +41,15 @@ class ScreenControl(ABC):
         it."""
         ...
 
+    @abstractmethod
+    def queue_screen(self, slot: IdleSlot) -> QueueReply:
+        """Show ``slot``'s screen at the rotation's next move, in place of any
+        queued before it."""
+        ...
+
+    @abstractmethod
+    def unqueue_screen(self) -> QueueReply: ...
+
 
 @dataclass(frozen=True)
 class ScreenShown:
@@ -53,6 +62,21 @@ class ScreenRefused:
 
 
 ScreenReply = ScreenShown | ScreenRefused
+
+
+@dataclass(frozen=True)
+class ScreenQueued:
+    slot: IdleSlot
+    replaced: IdleSlot | None
+
+
+@dataclass(frozen=True)
+class ScreenUnqueued:
+    slot: IdleSlot | None
+    """None where nothing was queued."""
+
+
+QueueReply = ScreenQueued | ScreenUnqueued | ScreenRefused
 
 
 class ControlServer:
@@ -124,23 +148,33 @@ class ControlServer:
                 yield RecordingRefused(
                     "malformed",
                     'send one line of {"record_s": <seconds>}, {"snapshot": true}, '
-                    '{"next_screen": true} or {"set_screen": <slot>}',
+                    '{"next_screen": true}, {"set_screen": <slot>}, '
+                    '{"queue_screen": <slot>} or {"unqueue_screen": true}',
                 ).journaled()
             case _SnapshotRequest():
                 snapshot = await to_thread(journal.snapshot)
                 yield NoJournal() if snapshot is None else snapshot
-            case _ScreenRequest(slot=slot):
-                yield await self._screen_reply(slot)
+            case _ScreenRequest() | _QueueRequest() as panel_request:
+                yield await self._panel_reply(panel_request)
             case record_s:
                 async for reply in self._recording(record_s):
                     yield reply
 
-    async def _screen_reply(self, slot: IdleSlot | None) -> ScreenReply:
-        if self._screens is None:
+    async def _panel_reply(
+        self, request: _ScreenRequest | _QueueRequest
+    ) -> ScreenReply | QueueReply:
+        screens = self._screens
+        if screens is None:
             return ScreenRefused("the e-ink panel is off")
-        if slot is None:
-            return await self._screens.next_screen()
-        return await self._screens.set_screen(slot)
+        match request:
+            case _ScreenRequest(slot=IdleSlot() as slot):
+                return await screens.set_screen(slot)
+            case _ScreenRequest():
+                return await screens.next_screen()
+            case _QueueRequest(slot=IdleSlot() as slot):
+                return screens.queue_screen(slot)
+            case _QueueRequest():
+                return screens.unqueue_screen()
 
     async def _recording(self, record_s: float) -> AsyncIterator[Reply]:
         started = self._recorder.record(record_s)
@@ -199,9 +233,17 @@ class _ScreenRequest:
     """None for the idle rotation's next screen."""
 
 
-def _parsed(request: bytes) -> float | _SnapshotRequest | _ScreenRequest | None:
-    """The seconds a recording is asked for, a snapshot or screen request, or
-    None for anything else."""
+@dataclass(frozen=True)
+class _QueueRequest:
+    slot: IdleSlot | None
+    """None to empty the queue."""
+
+
+def _parsed(
+    request: bytes,
+) -> float | _SnapshotRequest | _ScreenRequest | _QueueRequest | None:
+    """The seconds a recording is asked for, a snapshot, screen or queue
+    request, or None for anything else."""
     try:
         raw = as_object(json.loads(request))
     except ValueError:
@@ -212,6 +254,10 @@ def _parsed(request: bytes) -> float | _SnapshotRequest | _ScreenRequest | None:
         return _ScreenRequest(None)
     if (name := raw.get("set_screen")) in ROTATION:
         return _ScreenRequest(IdleSlot(name))
+    if (name := raw.get("queue_screen")) in ROTATION:
+        return _QueueRequest(IdleSlot(name))
+    if raw.get("unqueue_screen") is True:
+        return _QueueRequest(None)
     record_s = raw.get("record_s")
     if isinstance(record_s, bool) or not isinstance(record_s, int | float):
         return None
@@ -248,6 +294,20 @@ def request_next_screen(path: Path) -> ScreenReply:
 
 def request_set_screen(path: Path, slot: IdleSlot) -> ScreenReply:
     return _as_screen_reply(_single_reply(path, {"set_screen": slot}))
+
+
+def request_queue_screen(path: Path, slot: IdleSlot) -> QueueReply:
+    return _as_queue_reply(_single_reply(path, {"queue_screen": slot}))
+
+
+def request_unqueue_screen(path: Path) -> QueueReply:
+    return _as_queue_reply(_single_reply(path, {"unqueue_screen": True}))
+
+
+def _as_queue_reply(reply: Reply) -> QueueReply:
+    if not isinstance(reply, ScreenQueued | ScreenUnqueued | ScreenRefused):
+        raise ValueError(f"not a queue reply: {reply}")
+    return reply
 
 
 def _as_screen_reply(reply: Reply) -> ScreenReply:
@@ -289,7 +349,7 @@ class NoJournal:
 
 
 RecordingReply = RecordingStarted | RecordingSaved | RecordingFailed | RecordingRefused
-Reply = RecordingReply | JournalSnapshot | NoJournal | ScreenReply
+Reply = RecordingReply | JournalSnapshot | NoJournal | ScreenReply | QueueReply
 
 
 def _encode(reply: Reply) -> bytes:
@@ -310,6 +370,10 @@ def _encode(reply: Reply) -> bytes:
             raw = {"shown": screen}
         case ScreenRefused(detail=detail):
             raw = {"screen_refused": detail}
+        case ScreenQueued(slot=slot, replaced=replaced):
+            raw = {"queued": slot, "replaced": replaced}
+        case ScreenUnqueued(slot=slot):
+            raw = {"unqueued": slot}
     return json.dumps(raw).encode() + b"\n"
 
 
@@ -335,5 +399,13 @@ def _decode(raw: dict[str, Any]) -> Reply:
             return ScreenShown(screen)
         case {"screen_refused": str(detail)}:
             return ScreenRefused(detail)
+        case {"queued": str(slot), "replaced": str() | None as replaced}:
+            return ScreenQueued(IdleSlot(slot), _slot_or_none(replaced))
+        case {"unqueued": str() | None as slot}:
+            return ScreenUnqueued(_slot_or_none(slot))
         case _:
             raise ValueError(f"malformed reply: {raw}")
+
+
+def _slot_or_none(name: str | None) -> IdleSlot | None:
+    return None if name is None else IdleSlot(name)
