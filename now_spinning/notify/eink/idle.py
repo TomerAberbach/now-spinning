@@ -334,7 +334,7 @@ def decades_screen(
 ) -> DecadesScreen | None:
     """Minutes listened by the decade each record first came out, over the
     listening screen's year. A listen counts toward the day it began on.
-    None where no listen in that year is of a record with a year."""
+    None where no decade comes to a minute."""
     window = _year_window(history, now, zone)
     if window is None:
         return None
@@ -348,11 +348,11 @@ def decades_screen(
         year = years.get(listen.release_id) if listen.release_id else None
         if year is not None:
             seconds[year] += listen.seconds
-    if not seconds:
-        return None
     by_decade: defaultdict[int, float] = defaultdict(float)
     for year, year_seconds in seconds.items():
         by_decade[year // 10 * 10] += year_seconds
+    if not any(round(decade_s / 60) for decade_s in by_decade.values()):
+        return None
     top_decade = max(by_decade, key=by_decade.__getitem__)
     top_year = max(seconds, key=seconds.__getitem__)
     share = by_decade[top_decade] / sum(by_decade.values())

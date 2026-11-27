@@ -440,6 +440,15 @@ def test_a_listen_before_the_year_or_of_a_record_with_no_year_is_left_out() -> N
     assert screen.heading == "All the 1970s in the past year"
 
 
+def test_decades_that_come_to_no_minute_have_no_decades_screen() -> None:
+    history = History(
+        began_at=YESTERDAY,
+        listens=(fakes.listen_line(YESTERDAY, minutes=0.2, release_id=1975),),
+    )
+
+    assert decades_screen(history, DATED_RELEASES, NOW, UTC) is None
+
+
 def test_nothing_from_a_dated_record_has_no_decades_screen() -> None:
     history = History(
         began_at=YESTERDAY,

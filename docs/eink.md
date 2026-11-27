@@ -145,7 +145,8 @@ from [GeoNames](https://www.geonames.org) under
   master's first release that Discogs lists, so a reissue counts toward the
   decade the music came from. The heading names the decade heard most and the
   subheading the year. A record Discogs leaves undated is left out, and the
-  screen has nothing to show while no listen in the year is of a dated record.
+  screen has nothing to show while the listens of dated records in the year come
+  to less than a minute in every decade.
 
 - **Connections**: the records along a line, by the year each first came out,
   and an arc from each record a name is credited on to the next one along the
