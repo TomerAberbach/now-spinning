@@ -30,4 +30,6 @@ if [[ $OSTYPE == darwin* ]]; then
   done
 fi
 
-exec uv run pytest "$@"
+# As a module, because a console script in an environment with a long path
+# starts through /bin/sh, which is protected.
+exec uv run python -m pytest "$@"
