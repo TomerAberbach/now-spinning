@@ -34,7 +34,7 @@ from ...journal.entries import (
     PlayheadSeeded,
     TurntableTransitioned,
 )
-from ...journal.reader import LevelRun, trace
+from ...journal.reader import LevelRun, lay
 from ...journal.reader import lines as journal_lines
 from ...thread import to_thread
 from ...units import Units
@@ -435,7 +435,12 @@ _TRACE_LEGEND = "A line a track, rising with its level."
 class _Played(NamedTuple):
     release: Release
     """The release the playhead was last on."""
+    began: float
+    """Where the journal's first block begins."""
+    block_ms: int
+    """The shortest block in the journal."""
     runs: list[LevelRun]
+    """The runs heard while playing, and the one on either side."""
     stretches: list[tuple[float, float]]
     """Each long enough to be music."""
     timeline: _Timeline
@@ -444,7 +449,13 @@ class _Played(NamedTuple):
 def _read_played(path: Path) -> _Played | None:
     """None where the journal cannot be read or the playhead was on no release
     it lists."""
+    began = math.inf
+    block_ms: int | None = None
+    # A process can sit idle for weeks in one journal, so the levels heard
+    # outside playing are dropped as they are read.
     runs: list[LevelRun] = []
+    last_run: LevelRun | None = None
+    keeping_until: float | None = None
     stretches: list[tuple[float, float]] = []
     timeline = _Timeline()
     releases: dict[int, Release] = {}
@@ -453,14 +464,24 @@ def _read_played(path: Path) -> _Played | None:
     try:
         for line in journal_lines(path):
             match line.entry:
-                case Levels(block_ms=block_ms, dbfs=dbfs):
-                    runs.append(LevelRun.ending_at(line.t, block_ms, dbfs))
+                case Levels() as entry:
+                    run = LevelRun.ending_at(line.t, entry.block_ms, entry.dbfs)
+                    began = min(began, run.start_t)
+                    block_ms = min(block_ms or entry.block_ms, entry.block_ms)
+                    if playing_since is not None or keeping_until is not None:
+                        runs.append(run)
+                    if keeping_until is not None and run.start_t >= keeping_until:
+                        keeping_until = None
+                    last_run = run
                 case TurntableTransitioned(to_state="playing"):
                     playing_since = playing_from = line.t
+                    if last_run is not None and (not runs or runs[-1] != last_run):
+                        runs.append(last_run)
                 case TurntableTransitioned() if playing_since is not None:
                     if line.t - playing_since >= MIN_TRACK_S:
                         stretches.append((playing_since, line.t))
                     playing_since = None
+                    keeping_until = line.t
                 case CollectionRelease() as entry:
                     release = release_of(entry)
                     releases[release.discogs_id] = release
@@ -483,7 +504,7 @@ def _read_played(path: Path) -> _Played | None:
     release_id = timeline.last_release_id
     if release_id is None or (release := releases.get(release_id)) is None:
         return None
-    return _Played(release, runs, stretches, timeline)
+    return _Played(release, began, block_ms or 100, runs, stretches, timeline)
 
 
 class _TrackHeard(NamedTuple):
@@ -495,13 +516,19 @@ class _TrackHeard(NamedTuple):
 def _heard(played: _Played) -> dict[str, _TrackHeard]:
     """Each track of the release heard for long enough, by position, its
     pieces joined in the order played."""
-    # The time base counts from the process's start, so the trace is laid
-    # from the journal's first block rather than from there.
-    began = min((run.start_t for run in played.runs), default=0.0)
-    block_ms, levels = trace(
-        LevelRun(run.start_t - began, run.block_ms, run.dbfs) for run in played.runs
-    )
-    slots_a_second = 1000 / block_ms
+    if not played.runs:
+        return {}
+    # The time base counts from the process's start, so the blocks are counted
+    # from the journal's first rather than from there.
+    runs = [
+        LevelRun(run.start_t - played.began, run.block_ms, run.dbfs)
+        for run in played.runs
+    ]
+    blocks_a_second = 1000 / played.block_ms
+
+    def block_at(t: float) -> int:
+        return round((t - played.began) * blocks_a_second)
+
     # How far into each track its first piece began, and its block levels.
     block_levels: dict[str, tuple[float, list[float]]] = {}
     for piece in played.timeline.pieces(played.stretches):
@@ -509,12 +536,10 @@ def _heard(played: _Played) -> dict[str, _TrackHeard]:
         if release_id != played.release.discogs_id:
             continue
         _, track_levels = block_levels.setdefault(position, (piece.offset_s, []))
-        track_levels += levels[
-            round((piece.start - began) * slots_a_second) : round(
-                (piece.end - began) * slots_a_second
-            )
-        ]
-    per_second = max(1, round(slots_a_second))
+        track_levels += lay(
+            runs, played.block_ms, range(block_at(piece.start), block_at(piece.end))
+        )
+    per_second = max(1, round(blocks_a_second))
     return {
         position: _TrackHeard(seconds, offset_s)
         for position, (offset_s, track_levels) in block_levels.items()

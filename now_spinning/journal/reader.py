@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -69,40 +70,43 @@ def trace(runs: Iterable[LevelRun]) -> tuple[int, list[float]]:
     if not laid:
         return 100, []
     block_ms = min(run.block_ms for run in laid)
-    return block_ms, _holes_filled(_placed(laid, block_ms))
+    return block_ms, lay(laid, block_ms, range(sys.maxsize))
 
 
-def _placed(laid: list[LevelRun], block_ms: int) -> list[float | None]:
-    """One slot per block of ``block_ms``, holding the level a run put there, or
-    None for a hole."""
+def lay(runs: Iterable[LevelRun], block_ms: int, blocks: range) -> list[float]:
+    """The levels of ``blocks``, counted in blocks of ``block_ms`` from 0, as
+    :func:`trace` lays them. Shorter than ``blocks`` where the runs end first.
+
+    A run outside ``blocks`` matters only beside them: the nearest one before
+    fills a leading hole, and one after keeps a trailing hole from being cut."""
     block_s = block_ms / 1000.0
-
-    def stride(run: LevelRun) -> int:
-        return max(1, round(run.block_ms / block_ms))
-
-    def first(run: LevelRun) -> int:
-        return round(run.start_t / block_s)
-
-    length = max(first(run) + len(run.dbfs) * stride(run) for run in laid)
-    placed: list[float | None] = [None] * max(0, length)
-    for run in laid:
-        step = stride(run)
-        start = first(run)
+    placed: dict[int, float] = {}
+    held: float | None = None
+    held_at = -1
+    end = 0
+    for run in runs:
+        step = max(1, round(run.block_ms / block_ms))
+        first = round(run.start_t / block_s)
+        run_end = first + len(run.dbfs) * step
+        end = max(end, run_end)
+        if run.dbfs and run_end <= blocks.start:
+            if run_end - 1 >= held_at:
+                held, held_at = run.dbfs[-1], run_end - 1
+            continue
+        if first >= blocks.stop:
+            continue
         for index, level in enumerate(run.dbfs):
-            for offset in range(start + index * step, start + (index + 1) * step):
-                if 0 <= offset < len(placed):
-                    placed[offset] = level
-    return placed
-
-
-def _holes_filled(placed: list[float | None]) -> list[float]:
-    """Each hole filled with the level before it, and a leading hole with the
-    first level. Empty when every slot is a hole."""
-    levels: list[float] = []
-    held = next((level for level in placed if level is not None), None)
+            for block in range(first + index * step, first + (index + 1) * step):
+                if block in blocks:
+                    placed[block] = level
+                elif held_at <= block < blocks.start:
+                    held, held_at = level, block
+    if held is None:
+        held = next((placed[block] for block in sorted(placed)), None)
     if held is None:
         return []
-    for level in placed:
-        held = level if level is not None else held
+    levels: list[float] = []
+    for block in range(blocks.start, min(blocks.stop, end)):
+        held = placed.get(block, held)
         levels.append(held)
     return levels

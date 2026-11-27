@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from now_spinning.journal import entries
-from now_spinning.journal.reader import LevelRun, Line, lines, trace
+from now_spinning.journal.reader import LevelRun, Line, lay, lines, trace
 
 
 def test_lines_are_parsed_with_their_coordinates(tmp_path: Path) -> None:
@@ -81,3 +83,19 @@ def test_an_optional_field_the_writer_left_off_parses_as_none(tmp_path: Path) ->
 def a_file(path: Path, *raws: dict[str, Any]) -> Path:
     path.write_text("\n".join(json.dumps(raw) for raw in raws) + "\n")
     return path
+
+
+@pytest.mark.parametrize(
+    "blocks, levels",
+    [
+        (range(2, 4), [-49.0, -49.0]),
+        (range(3, 6), [-49.0, -49.0, -80.0]),
+        (range(5, 9), [-80.0]),
+    ],
+    ids=["all a hole", "a leading hole", "past the end"],
+)
+def test_a_window_is_laid_as_the_whole_is(blocks: range, levels: list[float]) -> None:
+    runs = [LevelRun(0.0, 100, (-50.0, -49.0)), LevelRun(0.5, 100, (-80.0,))]
+
+    assert lay(runs, 100, blocks) == levels
+    assert trace(runs)[1][blocks.start : blocks.stop] == levels

@@ -686,6 +686,15 @@ def test_a_short_record_heard_whole_does_not_hide_one_of_four_tracks(
     assert screen.heading == "Long"
 
 
+def test_a_journal_without_levels_has_no_trace(tmp_path: Path) -> None:
+    path = tmp_path / "20261013-200000.jsonl"
+    _write_journal(path, [60] * 4)
+    kept = [line for line in path.read_text().splitlines() if '"levels"' not in line]
+    path.write_text("\n".join(kept) + "\n")
+
+    assert trace_screen(tmp_path) is None
+
+
 async def test_a_sparse_screen_showing_gives_way_to_a_blank(tmp_path: Path) -> None:
     idle_screens = IdleScreens(
         history_reader=HistoryReader(tmp_path), wall_clock=lambda: NOW, zone=UTC
