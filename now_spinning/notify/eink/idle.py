@@ -25,6 +25,7 @@ from ...collection.release import (
 )
 from ...history import History, HistoryReader
 from ...history.lines import ListenLine, PlaybackLine
+from ...idle_slot import IdleSlot, slots_from
 from ...journal.entries import (
     CollectionRelease,
     Levels,
@@ -51,7 +52,6 @@ from .screen import (
     Drawable,
     GenreBand,
     GenresScreen,
-    IdleSlot,
     ListeningScreen,
     MostPlayedRow,
     MostPlayedScreen,
@@ -62,7 +62,6 @@ from .screen import (
     TraceScreen,
     is_end_of_record,
     is_idle,
-    slots_from,
 )
 
 

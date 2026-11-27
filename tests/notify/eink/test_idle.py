@@ -26,6 +26,7 @@ from now_spinning.history.lines import (
     write_listen,
     write_playback,
 )
+from now_spinning.idle_slot import ROTATION, IdleSlot
 from now_spinning.notify.eink.idle import (
     QUIET,
     IdleScreens,
@@ -43,7 +44,6 @@ from now_spinning.notify.eink.idle import (
     trace_screen,
 )
 from now_spinning.notify.eink.screen import (
-    ROTATION,
     Arc,
     ClockScreen,
     CollectionScreen,
@@ -54,7 +54,6 @@ from now_spinning.notify.eink.screen import (
     GenreBand,
     GenresScreen,
     IdleDrawable,
-    IdleSlot,
     ListeningScreen,
     MostPlayedRow,
     MostPlayedScreen,

@@ -4,19 +4,17 @@ from dataclasses import dataclass, replace
 from math import inf
 from typing import Generic, TypeVar
 
+from ...idle_slot import ROTATION, IdleSlot, slot_after
 from .screen import (
-    ROTATION,
     BlankScreen,
     CardScreen,
     Drawable,
-    IdleSlot,
     Screen,
     StatusScreen,
     bar,
     is_end_of_record,
     is_end_of_side,
     is_idle,
-    slot_after,
     slot_of,
 )
 

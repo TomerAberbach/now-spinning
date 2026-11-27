@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import TypeGuard
 
 from ...collection.places import Place
+from ...idle_slot import IdleSlot
 from ...playback import (
     Fact,
     Lifted,
@@ -346,33 +347,6 @@ def is_end_of_record(screen: Screen | None) -> bool:
 
 def is_idle(screen: Screen | None) -> TypeGuard[IdleDrawable]:
     return isinstance(screen, IdleDrawable)
-
-
-class IdleSlot(StrEnum):
-    LISTENING = "listening"
-    DISTANCE = "distance"
-    TRACE = "trace"
-    CLOCK = "clock"
-    DECADES = "decades"
-    CONNECTIONS = "connections"
-    COLLECTION = "collection"
-    GENRES = "genres"
-    MOST_PLAYED = "most_played"
-    ORIGINS = "origins"
-
-
-ROTATION = tuple(IdleSlot)
-"""In the order the slots are declared."""
-
-
-def slot_after(slot: IdleSlot) -> IdleSlot:
-    return slots_from(slot)[1]
-
-
-def slots_from(first: IdleSlot) -> tuple[IdleSlot, ...]:
-    """Every slot in rotation order, beginning with ``first``."""
-    at = ROTATION.index(first)
-    return ROTATION[at:] + ROTATION[:at]
 
 
 def slot_of(screen: IdleDrawable) -> IdleSlot:

@@ -14,6 +14,7 @@ now-spinning
 │   ├── process.py            # The loop and composition root: build_signal, build_turntable,
 │   │                         # build_album_session
 │   ├── clock.py              # utc_now: the wall clock, read here alone
+│   ├── idle_slot.py          # IdleSlot: the idle rotation's cycle of slots, apart from its screens
 │   ├── units.py              # How a distance is written: miles or kilometers
 │   ├── thread.py             # to_thread: blocking work on daemon threads; on_the_calling_thread
 │   │                         # is the one override, for an example replay
@@ -94,8 +95,7 @@ now-spinning
 │       ├── suggester.py      # Picks the suggestion for a record ending
 │       └── eink/             # The Waveshare panel sink
 │           ├── sink.py       # EinkSink: the event sink, its task and its schedule
-│           ├── screen.py     # What should be shown: card, status, blank, held, idle;
-│           │                 # the rotation's cycle of slots
+│           ├── screen.py     # What should be shown: card, status, blank, held, idle
 │           ├── idle.py       # The idle rotation: its screens' data, the night
 │           ├── render.py     # Screen to frame, through screens/
 │           ├── groove.py     # How far the needle has traced, from each playback

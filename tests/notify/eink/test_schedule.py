@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 
+from now_spinning.idle_slot import IdleSlot
 from now_spinning.notify.eink.schedule import (
     Asleep,
     Awake,
@@ -26,7 +27,6 @@ from now_spinning.notify.eink.screen import (
     CardScreen,
     DistanceScreen,
     Drawable,
-    IdleSlot,
     ListeningScreen,
     ReleaseLine,
     Screen,
