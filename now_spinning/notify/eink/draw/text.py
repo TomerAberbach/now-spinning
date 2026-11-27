@@ -23,7 +23,8 @@ def draw_label(
 
     The paper's top left is at ``(x, y)``, and its size is :func:`label_size`'s."""
     w, h = label_size(draw, text, font)
-    draw.rectangle((x, y, x + w, y + h), fill=255)
+    # PIL's rectangle includes its far corner.
+    draw.rectangle((x, y, x + w - 1, y + h - 1), fill=255)
     left, top, _, _ = draw.textbbox((0, 0), text, font=font)
     draw.text((x + _LABEL_PAD - left, y + _LABEL_PAD - top), text, font=font, fill=0)
 
