@@ -72,7 +72,9 @@ jobs:
       # reads the fonts and the images.
       - name: Install the wheel and write a config directory
         run: |
-          uv venv /tmp/install
+          # lgpio publishes no wheel past 3.12, and compiles only where the
+          # liblgpio C library is installed.
+          uv venv --python 3.12 /tmp/install
           # The same override scripts/pi-setup passes, for the RPi.GPIO
           # waveshare-epaper declares and never imports (see the eink extra).
           echo "RPi.GPIO; sys_platform == 'never'" >/tmp/overrides.txt
