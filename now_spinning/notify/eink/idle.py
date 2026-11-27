@@ -13,25 +13,24 @@ from ...clock import utc_now
 from ...collection.collection import Collection
 from ...collection.places import Place, PlaceLocator
 from ...collection.release import (
-    PRESSED_BY,
-    RECORDED_AT,
     Company,
     Release,
-    VinylFormat,
 )
 from ...history import History, HistoryReader
-from ...history.lines import PlaybackLine
 from ...idle_slot import IdleSlot, slots_from
 from ...stats.clock import HOURS, likeliest_minute, seconds_by_hour, seconds_by_minute
+from ...stats.credits import in_order_of_release, shared_credits
 from ...stats.day_range import WEEK_DAYS, DayRange
 from ...stats.decades import seconds_by_decade, seconds_by_year
 from ...stats.genres import weekly_seconds
+from ...stats.groove import groove_traced
 from ...stats.listening import seconds_by_day
+from ...stats.origins import making_companies, origins_of
+from ...stats.plays import plays_of, recently_played
 from ...stats.trace import Traced, traced
 from ...thread import to_thread
 from ...units import Units
 from .cities import city_as_far
-from .groove import groove_traced
 from .screen import (
     Arc,
     BlankScreen,
@@ -48,9 +47,7 @@ from .screen import (
     ListeningScreen,
     MostPlayedRow,
     MostPlayedScreen,
-    Origin,
     OriginsScreen,
-    Stage,
     TraceScreen,
     is_end_of_record,
     is_idle,
@@ -442,40 +439,25 @@ def connections_screen(releases: Sequence[Release]) -> ConnectionsScreen | None:
     is credited on, as The Shape of Song joins each repeat to the next. A name
     is a person in a track's personnel or a company that did a stage of the
     record's making. None where no two records share one."""
-    ordered = sorted(
-        releases,
-        key=lambda release: (
-            release.original_year is None,
-            release.original_year or 0,
-            release.title,
-        ),
-    )
-    credited: dict[tuple[str, str], list[int]] = {}
-    names: dict[tuple[str, str], str] = {}
-    for at, release in enumerate(ordered):
-        for key, name in _credited_names(release).items():
-            credited.setdefault(key, []).append(at)
-            names[key] = name
-    shared = {key: places for key, places in credited.items() if len(places) > 1}
+    ordered = in_order_of_release(releases)
+    shared = shared_credits(ordered)
     if not shared:
         return None
-    top_key = max(shared, key=lambda key: (len(shared[key]), names[key]))
+    top = max(shared, key=lambda credit: (len(credit.indexes), credit.name))
     weights: dict[tuple[int, int], int] = {}
     marked: set[tuple[int, int]] = set()
-    for key, places in shared.items():
-        for pair in zip(places, places[1:], strict=False):
+    for credit in shared:
+        for pair in zip(credit.indexes, credit.indexes[1:], strict=False):
             weights[pair] = weights.get(pair, 0) + 1
-            if key == top_key:
+            if credit is top:
                 marked.add(pair)
-    linked = {place for places in shared.values() for place in places}
+    linked = {place for credit in shared for place in credit.indexes}
     return ConnectionsScreen(
         heading=(
             f"{len(linked)} of {_counted(len(ordered), 'record')} share a credit "
             "with another"
         ),
-        subheading=(
-            f"{names[top_key]} is credited on {len(shared[top_key])}, drawn in black."
-        ),
+        subheading=(f"{top.name} is credited on {len(top.indexes)}, drawn in black."),
         releases=len(ordered),
         arcs=tuple(
             Arc(start, end, shared=weight, marked=(start, end) in marked)
@@ -483,21 +465,6 @@ def connections_screen(releases: Sequence[Release]) -> ConnectionsScreen | None:
         ),
         decades=_decade_marks(ordered),
     )
-
-
-def _credited_names(release: Release) -> dict[tuple[str, str], str]:
-    """Each name the record credits, keyed a person by the name, since
-    Discogs gives personnel no ID, and a company by its Discogs ID."""
-    people = {
-        ("person", person.name): person.name
-        for track in release.tracks
-        for person in track.personnel
-    }
-    companies = {
-        ("company", f"{company.discogs_id}"): company.name
-        for company in making_companies(release)
-    }
-    return people | companies
 
 
 def _decade_marks(ordered: list[Release]) -> tuple[tuple[int, str], ...]:
@@ -522,11 +489,8 @@ def collection_screen(
     if year is None or not releases:
         return None
     counted = [
-        (
-            release,
-            _plays_since(history, release.discogs_id, year.days.first_day, zone),
-        )
-        for release in releases
+        (played.release, len(played.plays))
+        for played in plays_of(history, releases, year.days, zone)
     ]
     plays = tuple(sorted((count for _, count in counted), reverse=True))
     played = sum(1 for count in plays if count)
@@ -614,39 +578,32 @@ def most_played_screen(
     """The records played most in the last 30 days, today among them, ties to
     the one played last. None where no record in the collection was played in
     them."""
-    first_day = now.astimezone(zone).date() - timedelta(days=MOST_PLAYED_DAYS - 1)
-    by_id = {release.discogs_id: release for release in releases}
-    counted: list[tuple[int, datetime, Release]] = []
-    for release_id, release_plays in history.plays.items():
-        release = by_id.get(release_id)
-        plays = _plays_since(history, release_id, first_day, zone)
-        if release is not None and plays:
-            counted.append((plays, release_plays.last_at, release))
-    if not counted:
+    today = now.astimezone(zone).date()
+    days = DayRange(today - timedelta(days=MOST_PLAYED_DAYS - 1), today)
+    ranked = sorted(
+        (one for one in plays_of(history, releases, days, zone) if one.plays),
+        key=lambda one: (len(one.plays), one.plays[-1]),
+        reverse=True,
+    )
+    if not ranked:
         return None
-    counted.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
-    total = sum(count for count, _, _ in counted)
+    total = sum(len(one.plays) for one in ranked)
     return MostPlayedScreen(
         heading=f"Most played in the last {MOST_PLAYED_DAYS} days",
-        subheading=(f"{_counted(len(counted), 'record')}, {_counted(total, 'play')}"),
+        subheading=(f"{_counted(len(ranked), 'record')}, {_counted(total, 'play')}"),
         rows=tuple(
-            MostPlayedRow(title=release.title, artist=release.artist, plays=count)
-            for count, _, release in counted[:MOST_PLAYED_ROWS]
+            MostPlayedRow(
+                title=one.release.title,
+                artist=one.release.artist,
+                plays=len(one.plays),
+            )
+            for one in ranked[:MOST_PLAYED_ROWS]
         ),
     )
 
 
 MOST_PLAYED_DAYS = 30
 MOST_PLAYED_ROWS = 5
-
-
-def _plays_since(
-    history: History, release_id: int, first_day: date, zone: tzinfo | None
-) -> int:
-    release_plays = history.plays.get(release_id)
-    if release_plays is None:
-        return 0
-    return sum(1 for at in release_plays.at if at.astimezone(zone).date() >= first_day)
 
 
 def _most_played_text(counted: list[tuple[Release, int]]) -> str | None:
@@ -683,70 +640,16 @@ _RECENT_RECORDS = 10
 """How far back to look for a record with a place known, the most recent first."""
 
 
-def recently_played(
-    history: History, releases: Iterable[Release], *, count: int
-) -> list[Release]:
-    """The records played most recently, the latest first, as the collection
-    has them."""
-    latest = {
-        release_id: release_plays.last_at
-        for release_id, release_plays in history.plays.items()
-    }
-    by_id = {release.discogs_id: release for release in releases}
-    newest_first = sorted(
-        latest, key=lambda release_id: latest[release_id], reverse=True
-    )
-    return [by_id[release_id] for release_id in newest_first if release_id in by_id][
-        :count
-    ]
-
-
-def making_companies(release: Release) -> list[Company]:
-    return [company for company in release.companies if company.role in STAGE_ROLES]
-
-
-STAGE_ROLES = {
-    RECORDED_AT: Stage.RECORDED,
-    "Overdubbed At": Stage.RECORDED,
-    "Mixed At": Stage.MIXED,
-    "Edited At": Stage.MIXED,
-    "Mastered At": Stage.MASTERED,
-    "Remastered At": Stage.MASTERED,
-    "Lacquer Cut At": Stage.CUT,
-    "Plated At": Stage.PLATED,
-    PRESSED_BY: Stage.PRESSED,
-    "Printed By": Stage.PRINTED,
-}
-"""The roles Discogs credits a company with that name where a stage happened. The
-rest, a copyright or a distributor, name an office."""
-
-
 def origins_screen(
     release: Release, places: Mapping[int, Place], home: Place | None
 ) -> OriginsScreen | None:
     """One origin a company, with every stage the record credits it with.
     None where no company the record credits with a stage is placed."""
-    made: dict[int, tuple[str, set[Stage]]] = {}
-    for company in making_companies(release):
-        if company.discogs_id in places:
-            _, stages = made.setdefault(company.discogs_id, (company.name, set()))
-            stages.add(STAGE_ROLES[company.role])
-    if not made:
+    origins = origins_of(release, places)
+    if not origins:
         return None
-    rank = {stage: at for at, stage in enumerate(Stage)}
-    origins = sorted(
-        (
-            Origin(
-                company=name,
-                stages=tuple(sorted(stages, key=rank.__getitem__)),
-                place=places[company_id],
-            )
-            for company_id, (name, stages) in made.items()
-        ),
-        key=lambda origin: rank[origin.stages[0]],
-    )
     return OriginsScreen(
-        title=release.title, artist=release.artist, origins=tuple(origins), home=home
+        title=release.title, artist=release.artist, origins=origins, home=home
     )
 
 
@@ -763,10 +666,7 @@ def distance_screen(
     ``home`` where one is. None for a history with nothing in it."""
     if history.began_at is None:
         return None
-    by_id = {release.discogs_id: release for release in releases}
-    groove = groove_traced(
-        history.playbacks, lambda playback: _format_of(playback, by_id)
-    )
+    groove = groove_traced(history.playbacks, releases)
     began = history.began_at.astimezone(zone).date()
     window = f"since {_day(began, today=now.astimezone(zone).date())}"
     if not groove.turns:
@@ -781,13 +681,6 @@ def distance_screen(
             else f"{turns}, far enough to reach {city.name}!"
         ),
     )
-
-
-def _format_of(playback: PlaybackLine, by_id: dict[int, Release]) -> VinylFormat | None:
-    release = by_id.get(playback.release_id) if playback.release_id else None
-    if release is None or playback.side is None:
-        return None
-    return release.format_of(playback.side)
 
 
 def _hours_text(minutes: int) -> str:

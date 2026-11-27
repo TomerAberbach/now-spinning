@@ -84,7 +84,7 @@ now-spinning
 │   ├── example/              # The example format, the replay over one, and the truth export
 │   ├── facts/                # What a side can end with, ranked; pure, like suggest.py
 │   ├── stats/                # What the idle screens count, with none of their wording. Reads only
-│   │                         # the history, releases and journal it is handed
+│   │                         # the history, releases, places and journal it is handed
 │   ├── history/              # The listening history: a line per listen, a file per month;
 │   │                         # lines.py writes and reads every line kind
 │   │
@@ -100,7 +100,6 @@ now-spinning
 │           ├── screen.py     # What should be shown: card, status, blank, held, idle
 │           ├── idle.py       # The idle rotation: its screens' data, the night
 │           ├── render.py     # Screen to frame, through screens/
-│           ├── groove.py     # How far the needle has traced, from each playback
 │           ├── cities.py     # A city as far from home, from cities.json (GeoNames)
 │           ├── land.py       # The world's land and borders, from land.json (Natural Earth)
 │           ├── schedule.py   # When to refresh, and how

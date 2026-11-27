@@ -40,7 +40,6 @@ from now_spinning.notify.eink.idle import (
     most_played_screen,
     night_left,
     origins_screen,
-    recently_played,
     trace_screen,
 )
 from now_spinning.notify.eink.screen import (
@@ -58,13 +57,13 @@ from now_spinning.notify.eink.screen import (
     ListeningScreen,
     MostPlayedRow,
     MostPlayedScreen,
-    Origin,
     OriginsScreen,
     ReleaseLine,
-    Stage,
     TraceScreen,
     slot_of,
 )
+from now_spinning.stats.origins import Origin, Stage
+from now_spinning.stats.plays import recently_played
 from now_spinning.stats.trace import QUIET, TraceLine
 from now_spinning.units import Units
 from tests import fakes

@@ -345,14 +345,16 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
 - `now_spinning/notify/eink/idle.py`: the listening tally, the distance, trace,
   clock, decades, connections, collection, genres and most played screens' text
   and the night.
-- `now_spinning/notify/eink/groove.py`: the groove traced, worked back from each
+- `now_spinning/stats/`: what the idle screens count, each in a module of its
+  own, over any range of days. The headings are worded in `idle.py`
+- `now_spinning/stats/groove.py`: the groove traced, worked back from each
   playback. `cities.py` names a city as far, from `cities.json`, which
   `scripts/cities.py` copies from GeoNames.
 - `now_spinning/notify/eink/screens/origins.py`: the origins screen's map, its
   projection and its labels. `land.py` reads `land.json`, which
   `scripts/land.py` copies from Natural Earth. The stages and the roles they
-  come from are in `idle.py`, and the companies are placed by
-  `collection/places.py`'s `PlaceLocator`, which the facts share.
+  come from are in `now_spinning/stats/origins.py`, and the companies are placed
+  by `collection/places.py`'s `PlaceLocator`, which the facts share.
 - `now_spinning/notify/eink/schedule.py`: the refresh decision, the timers
   (grace, idle rotation, bar tick, sleep, anti-burn-in, retry), their timings
   (`RefreshPolicy`), and the idle screen a record interrupted (`Interrupted`).

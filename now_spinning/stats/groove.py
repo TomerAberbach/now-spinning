@@ -4,11 +4,11 @@ turns, worked back from how long each side played."""
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 
-from ...collection.release import VinylFormat
-from ...history.lines import PlaybackLine
+from ..collection.release import Release, VinylFormat
+from ..history.lines import PlaybackLine
 
 
 @dataclass(frozen=True)
@@ -18,20 +18,27 @@ class Groove:
 
 
 def groove_traced(
-    playbacks: Iterable[PlaybackLine],
-    format_of: Callable[[PlaybackLine], VinylFormat | None],
+    playbacks: Iterable[PlaybackLine], releases: Iterable[Release]
 ) -> Groove:
     """A playback runs from the needle drop to idle, so the gaps and the
     run-out it plays through count. A record whose format is unknown is taken
     for a 12-inch record."""
+    by_id = {release.discogs_id: release for release in releases}
     meters = total_turns = 0.0
     for playback in playbacks:
         seconds = playback.seconds
-        speed = _speed(format_of(playback))
+        speed = _speed(_format_of(playback, by_id))
         turns = seconds * speed.rpm / 60
         total_turns += turns
         meters += turns * 2 * math.pi * speed.mean_radius_m
     return Groove(km=meters / 1000, turns=round(total_turns))
+
+
+def _format_of(playback: PlaybackLine, by_id: dict[int, Release]) -> VinylFormat | None:
+    release = by_id.get(playback.release_id) if playback.release_id else None
+    if release is None or playback.side is None:
+        return None
+    return release.format_of(playback.side)
 
 
 @dataclass(frozen=True)

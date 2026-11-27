@@ -23,6 +23,7 @@ from ...playback import (
     TrackStarted,
     clock_text,
 )
+from ...stats.origins import Origin, Stage
 from ...stats.trace import TraceLine
 
 
@@ -183,28 +184,6 @@ class MostPlayedScreen:
     subheading: str | None
     rows: tuple[MostPlayedRow, ...]
     """The most played first."""
-
-
-class Stage(StrEnum):
-    """A step in making a record that happens somewhere, in the order a record
-    goes through them."""
-
-    RECORDED = "recorded"
-    MIXED = "mixed"
-    MASTERED = "mastered"
-    CUT = "cut"
-    PLATED = "plated"
-    PRESSED = "pressed"
-    PRINTED = "printed"
-
-
-@dataclass(frozen=True)
-class Origin:
-    """A company a record credits with stages of its making, and where it is."""
-
-    company: str
-    stages: tuple[Stage, ...]
-    place: Place
 
 
 def origin_texts(origins: Iterable[Origin]) -> list[str]:
