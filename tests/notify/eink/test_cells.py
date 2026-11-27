@@ -31,3 +31,13 @@ def test_a_bilevel_fill_is_black_and_white_in_a_gray_frame(shade: int) -> None:
     draw_cell(frame, (0, 0), 10, shade, bilevel=True, grayscale=True)
 
     assert set(frame.tobytes()) <= {0, 255}
+
+
+@pytest.mark.parametrize(("grayscale", "outline"), [(True, 170), (False, 0)])
+def test_an_empty_cells_outline_is_unbroken(grayscale: bool, outline: int) -> None:
+    frame = Image.new("L", (10, 10), 255)
+
+    draw_cell(frame, (0, 0), 10, 0, bilevel=True, grayscale=grayscale)
+
+    edges = [(0, 0, 10, 1), (0, 9, 10, 10), (0, 0, 1, 10), (9, 0, 10, 10)]
+    assert {frame.crop(edge).getextrema() for edge in edges} == {(outline, outline)}

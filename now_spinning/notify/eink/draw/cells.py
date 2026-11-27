@@ -49,14 +49,14 @@ def draw_cell(
 
     ``bilevel`` dithers a fill in black and white alone, which the panel holds
     evenly over a large cell, where its own grays settle into grain. An outline
-    keeps the panel's grays where the frame has them, because a one-pixel line
-    dithered breaks into dots."""
+    is a shade the frame holds, because a one-pixel line dithered breaks into
+    dots."""
     # A sheet a cell, so the dither's pattern starts at the cell's corner and
     # cells of one shade are drawn alike.
     sheet = FillSheet.blank(size, size)
     box = (0, 0, size - 1, size - 1)
     if shade == 0:
-        sheet.rectangle(box, outline=SHADES[2], width=1)
+        sheet.rectangle(box, outline=SHADES[2] if grayscale else SHADES[-1], width=1)
         sheet.paste(onto, xy, grayscale=grayscale)
     else:
         sheet.rectangle(box, fill=SHADES[shade])
