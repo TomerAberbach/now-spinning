@@ -7,7 +7,6 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, NamedTuple
 
 from ..draw.cells import Legend, cell_of, draw_cell, shade_of
-from ..draw.sheets import FillSheet
 from ..draw.text import draw_beside, draw_centered
 from ..draw.typeset import MONO, SERIF_DISPLAY, SERIF_TEXT, Typesetter
 from ..idle import WEEKS
@@ -119,8 +118,8 @@ def _draw_grid(
     cells_y = y + grid.month_h
     _draw_month_labels(draw, grid, first_day, last_monday, label_font, y)
     _draw_day_labels(typesetter, draw, grid, label_font, cells_y)
-    _cells(grid, listening_screen, last_monday).paste(
-        image, (grid.x, cells_y), grayscale=grayscale
+    _draw_cells(
+        image, grid, listening_screen, last_monday, cells_y, grayscale=grayscale
     )
     Legend(grid.pitch, grid.cell).draw_ending_at(
         typesetter,
@@ -164,16 +163,20 @@ def _draw_day_labels(
         )
 
 
-def _cells(
-    grid: _Grid, listening_screen: ListeningScreen, last_monday: date
-) -> FillSheet:
-    sheet = FillSheet.blank(grid.w, grid.cells_h)
+def _draw_cells(
+    image: Image,
+    grid: _Grid,
+    listening_screen: ListeningScreen,
+    last_monday: date,
+    y: int,
+    *,
+    grayscale: bool,
+) -> None:
     for offset, minutes in enumerate(listening_screen.minutes):
         day = listening_screen.first_day + timedelta(days=offset)
         column = _COLUMNS - 1 - (last_monday - _monday(day)).days // 7
-        x, row_y = column * grid.pitch, day.weekday() * grid.pitch
-        draw_cell(sheet, x, row_y, grid.cell, shade(minutes))
-    return sheet
+        xy = (grid.x + column * grid.pitch, y + day.weekday() * grid.pitch)
+        draw_cell(image, xy, grid.cell, shade(minutes), grayscale=grayscale)
 
 
 _COLUMNS = WEEKS + 1

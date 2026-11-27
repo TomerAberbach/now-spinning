@@ -7,7 +7,6 @@ import math
 from typing import TYPE_CHECKING, NamedTuple
 
 from ..draw.cells import Legend, cell_of, draw_cell, shade_of
-from ..draw.sheets import FillSheet
 from ..draw.typeset import MONO, Typesetter
 from ..screen import CollectionScreen
 from .heading import draw_headings
@@ -36,7 +35,7 @@ def draw_collection(
     bottom = typesetter.height - typesetter.sp(4) - legend.cell - typesetter.sp(3)
     grid = _grid(typesetter, len(collection_screen.plays), bottom - top)
     y = top + (bottom - top - grid.h) // 2
-    _cells(grid, collection_screen).paste(image, (grid.x, y), grayscale=grayscale)
+    _draw_cells(image, grid, collection_screen, y, grayscale=grayscale)
     legend.draw_ending_at(
         typesetter,
         image,
@@ -94,15 +93,20 @@ def _grid(typesetter: Typesetter, count: int, room_h: int) -> _Grid:
     )
 
 
-def _cells(grid: _Grid, collection_screen: CollectionScreen) -> FillSheet:
-    sheet = FillSheet.blank(grid.w, grid.h)
+def _draw_cells(
+    image: Image,
+    grid: _Grid,
+    collection_screen: CollectionScreen,
+    y: int,
+    *,
+    grayscale: bool,
+) -> None:
     for at, plays in enumerate(collection_screen.plays):
         row, column = divmod(at, grid.columns)
         draw_cell(
-            sheet,
-            column * grid.pitch,
-            row * grid.pitch,
+            image,
+            (grid.x + column * grid.pitch, y + row * grid.pitch),
             grid.cell,
             shade_of(plays, PLAY_BOUNDS),
+            grayscale=grayscale,
         )
-    return sheet

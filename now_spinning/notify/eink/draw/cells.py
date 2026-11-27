@@ -36,13 +36,19 @@ def cell_of(pitch: int) -> int:
     return pitch - max(2, pitch // 5)
 
 
-def draw_cell(sheet: FillSheet, x: int, y: int, size: int, shade: int) -> None:
+def draw_cell(
+    onto: Image, xy: tuple[int, int], size: int, shade: int, *, grayscale: bool
+) -> None:
     """Shade 0 as an outline, so an empty cell still shows."""
-    box = (x, y, x + size - 1, y + size - 1)
+    # A sheet a cell, so the dither's pattern starts at the cell's corner and
+    # cells of one shade are drawn alike.
+    sheet = FillSheet.blank(size, size)
+    box = (0, 0, size - 1, size - 1)
     if shade == 0:
         sheet.rectangle(box, outline=SHADES[2], width=1)
-        return
-    sheet.rectangle(box, fill=SHADES[shade])
+    else:
+        sheet.rectangle(box, fill=SHADES[shade])
+    sheet.paste(onto, xy, grayscale=grayscale)
 
 
 class Legend(NamedTuple):
@@ -79,10 +85,9 @@ class Legend(NamedTuple):
         less_x = cells_x - typesetter.sp(1) - draw.textlength(LESS, font=font)
         draw_beside(typesetter, draw, less_x, middle, LESS, font)
         draw_beside(typesetter, draw, more_x, middle, MORE, font)
-        sheet = FillSheet.blank(self.w, self.cell)
         for shade in range(len(SHADES)):
-            draw_cell(sheet, shade * self.pitch, 0, self.cell, shade)
-        sheet.paste(image, (cells_x, y), grayscale=grayscale)
+            xy = (cells_x + shade * self.pitch, y)
+            draw_cell(image, xy, self.cell, shade, grayscale=grayscale)
 
 
 LEGEND_PITCH = 0.026
