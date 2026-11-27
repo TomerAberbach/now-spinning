@@ -128,6 +128,7 @@ the "Avoid" column is banned for that concept everywhere.
 | **Release plays**     | One release's plays in the history                                                            | Played, records              |
 | **Wait**              | The time between two plays of one release                                                     | Gap (for this)               |
 | **Window**            | The stretch the history covers, from its first line to now, which every count in a fact names | Watched, seen                |
+| **Day range**         | The days from a first through a last, both included, that something is counted over           | Window (for this), period    |
 | **Told facts**        | When each fact shape and group was last told                                                  | Said                         |
 
 ## Notify

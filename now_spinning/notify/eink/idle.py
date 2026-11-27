@@ -4,8 +4,7 @@ listening history."""
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from typing import NamedTuple
@@ -21,8 +20,13 @@ from ...collection.release import (
     VinylFormat,
 )
 from ...history import History, HistoryReader
-from ...history.lines import ListenLine, PlaybackLine
+from ...history.lines import PlaybackLine
 from ...idle_slot import IdleSlot, slots_from
+from ...stats.clock import HOURS, likeliest_minute, seconds_by_hour, seconds_by_minute
+from ...stats.day_range import WEEK_DAYS, DayRange
+from ...stats.decades import seconds_by_decade, seconds_by_year
+from ...stats.genres import weekly_seconds
+from ...stats.listening import seconds_by_day
 from ...stats.trace import Traced, traced
 from ...thread import to_thread
 from ...units import Units
@@ -256,25 +260,24 @@ def _filled(items: Iterable[object]) -> int:
     return sum(1 for item in items if item)
 
 
-_WEEK_DAYS = 7
-
-
 def listening_screen(
     history: History, now: datetime, zone: tzinfo | None
 ) -> ListeningScreen | None:
     """A year of weeks ending in the current one, or the weeks since the
     history began. A listen counts toward the day it began on. None for a
     history with nothing in it."""
-    window = _year_window(history, now, zone)
-    if window is None:
+    year = _year_window(history, now, zone)
+    if year is None:
         return None
-    first_day = window.first_day
-    minutes = _daily_minutes(history.listens, first_day, window.today, zone)
+    first_day = year.days.first_day
+    minutes = tuple(
+        round(day_s / 60) for day_s in seconds_by_day(history, year.days, zone)
+    )
     return ListeningScreen(
         heading=(
-            f"{_hours_text(sum(minutes))} of spinning {window.text}"
+            f"{_hours_text(sum(minutes))} of spinning {year.text}"
             if any(minutes)
-            else f"Nothing spun {window.text}"
+            else f"Nothing spun {year.text}"
         ),
         subheading=_busiest_text(first_day, minutes),
         first_day=first_day,
@@ -286,34 +289,25 @@ WEEKS = 52
 """Before the current week, as a year of contributions is drawn."""
 
 
-class _Window(NamedTuple):
-    first_day: date
-    today: date
+class _NamedRange(NamedTuple):
+    days: DayRange
     text: str
     """As a heading ends: "in the past year"."""
-
-    def listens(self, history: History, zone: tzinfo | None) -> Iterator[ListenLine]:
-        """The listens that began in the window."""
-        return (
-            listen
-            for listen in history.listens
-            if _local_day(listen, zone) >= self.first_day
-        )
 
 
 def _year_window(
     history: History, now: datetime, zone: tzinfo | None
-) -> _Window | None:
+) -> _NamedRange | None:
     """A year of weeks ending in the current one, or the days since the
     history began. None for a history with nothing in it."""
     if history.began_at is None:
         return None
     today = now.astimezone(zone).date()
-    year_ago = today - timedelta(days=WEEKS * _WEEK_DAYS + today.weekday())
+    year_ago = today - timedelta(days=WEEKS * WEEK_DAYS + today.weekday())
     began = history.began_at.astimezone(zone).date()
     if began <= year_ago:
-        return _Window(year_ago, today, "in the past year")
-    return _Window(began, today, f"since {_day(began)}")
+        return _NamedRange(DayRange(year_ago, today), "in the past year")
+    return _NamedRange(DayRange(began, today), f"since {_day(began)}")
 
 
 def decades_screen(
@@ -322,29 +316,18 @@ def decades_screen(
     """Minutes listened by the decade each record first came out, over the
     listening screen's year. A listen counts toward the day it began on.
     None where no decade comes to a minute."""
-    window = _year_window(history, now, zone)
-    if window is None:
+    year = _year_window(history, now, zone)
+    if year is None:
         return None
-    years = {
-        release.discogs_id: release.original_year
-        for release in releases
-        if release.original_year is not None
-    }
-    seconds: defaultdict[int, float] = defaultdict(float)
-    for listen in window.listens(history, zone):
-        year = years.get(listen.release_id) if listen.release_id else None
-        if year is not None:
-            seconds[year] += listen.seconds
-    by_decade: defaultdict[int, float] = defaultdict(float)
-    for year, year_seconds in seconds.items():
-        by_decade[year // 10 * 10] += year_seconds
+    seconds = seconds_by_year(history, releases, year.days, zone)
+    by_decade = seconds_by_decade(seconds)
     if not any(round(decade_s / 60) for decade_s in by_decade.values()):
         return None
     top_decade = max(by_decade, key=by_decade.__getitem__)
     top_year = max(seconds, key=seconds.__getitem__)
     share = by_decade[top_decade] / sum(by_decade.values())
     return DecadesScreen(
-        heading=f"{_share_text(share, top_decade)} {window.text}",
+        heading=f"{_share_text(share, top_decade)} {year.text}",
         subheading=(
             f"Music from {top_year} was heard most, for "
             f"{_length_text(round(seconds[top_year] / 60))}."
@@ -394,14 +377,11 @@ def clock_screen(
     """Minutes listened in each hour of the day over the listening screen's
     year, a listen split across the minutes it ran through. None where no
     hour in that year comes to a minute."""
-    window = _year_window(history, now, zone)
-    if window is None:
+    year = _year_window(history, now, zone)
+    if year is None:
         return None
-    by_minute = [0.0] * _MINUTES_A_DAY
-    for listen in window.listens(history, zone):
-        for minute, minute_seconds in _minutes_of(listen, zone):
-            by_minute[minute] += minute_seconds
-    seconds = [sum(by_minute[hour * 60 : (hour + 1) * 60]) for hour in range(_HOURS)]
+    by_minute = seconds_by_minute(history, year.days, zone)
+    seconds = seconds_by_hour(by_minute)
     minutes = tuple(round(hour_seconds / 60) for hour_seconds in seconds)
     if not any(minutes):
         return None
@@ -410,54 +390,19 @@ def clock_screen(
         parts[_part_of_day(hour)] += hour_seconds
     top_part = max(range(len(parts)), key=parts.__getitem__)
     share = parts[top_part] / sum(parts)
-    busiest = max(range(_HOURS), key=seconds.__getitem__)
+    busiest = max(range(HOURS), key=seconds.__getitem__)
     return ClockScreen(
         heading=(
             f"Records go on {'mostly' if share > 1 / 2 else 'most often'} "
             f"{_PARTS_OF_DAY[top_part]}"
         ),
         subheading=(
-            f"The busiest hour {window.text} was {_hour_span(busiest)}, with "
+            f"The busiest hour {year.text} was {_hour_span(busiest)}, with "
             f"{_length_text(minutes[busiest])}."
         ),
         minutes=minutes,
-        hands_at=_likeliest_minute(by_minute, busiest),
+        hands_at=likeliest_minute(by_minute, busiest),
     )
-
-
-_HOURS = 24
-_MINUTES_A_DAY = 24 * 60
-
-
-def _minutes_of(listen: ListenLine, zone: tzinfo | None) -> Iterator[tuple[int, float]]:
-    """The local minutes of the day a listen ran through, with the seconds of
-    it in each."""
-    at, ends_at = listen.started_at, listen.ends_at
-    while at < ends_at:
-        local = at.astimezone(zone)
-        # Stepped on the absolute clock, since local arithmetic across a fall
-        # back lands in the first of the repeated hours, behind ``at``.
-        into_minute = timedelta(seconds=local.second, microseconds=local.microsecond)
-        until = min(ends_at, at - into_minute + timedelta(minutes=1))
-        yield local.hour * 60 + local.minute, (until - at).total_seconds()
-        at = until
-
-
-def _likeliest_minute(by_minute: list[float], hour: int) -> int:
-    """The minute of ``hour``, from midnight, a record was playing at most
-    often, each minute taken with the minutes around it, so one long sitting
-    does not set it alone."""
-    reach = _SMOOTHING_MINUTES // 2
-    return max(
-        range(hour * 60, (hour + 1) * 60),
-        key=lambda minute: sum(
-            by_minute[(minute + offset) % _MINUTES_A_DAY]
-            for offset in range(-reach, reach + 1)
-        ),
-    )
-
-
-_SMOOTHING_MINUTES = 11
 
 
 _PARTS_OF_DAY = ("in the morning", "in the afternoon", "in the evening", "at night")
@@ -477,7 +422,7 @@ def _part_of_day(hour: int) -> int:
 
 def _hour_span(hour: int) -> str:
     """As "8 to 9 pm", "11 am to noon" or "midnight to 1 am"."""
-    start, end = _clock_hour(hour), _clock_hour((hour + 1) % _HOURS)
+    start, end = _clock_hour(hour), _clock_hour((hour + 1) % HOURS)
     if start.endswith(end[-2:]) and start[0].isdigit() and end[0].isdigit():
         return f"{start[:-3]} to {end}"
     return f"{start} to {end}"
@@ -573,19 +518,21 @@ def collection_screen(
     listening screen's year, the most played first, so the grid reads as how
     much of the collection is played. None for an empty collection or
     history."""
-    window = _year_window(history, now, zone)
-    if window is None or not releases:
+    year = _year_window(history, now, zone)
+    if year is None or not releases:
         return None
     counted = [
-        (release, _plays_since(history, release.discogs_id, window.first_day, zone))
+        (
+            release,
+            _plays_since(history, release.discogs_id, year.days.first_day, zone),
+        )
         for release in releases
     ]
     plays = tuple(sorted((count for _, count in counted), reverse=True))
     played = sum(1 for count in plays if count)
     return CollectionScreen(
         heading=(
-            f"{played or 'None'} of {_counted(len(plays), 'record')} played "
-            f"{window.text}"
+            f"{played or 'None'} of {_counted(len(plays), 'record')} played {year.text}"
         ),
         subheading=_most_played_text(counted),
         plays=plays,
@@ -599,24 +546,12 @@ def genres_screen(
     year, the most listened to apart and the rest as one. A record of
     several genres is shared among them. None for fewer than three weeks, or
     where nothing in them is of a record Discogs gives a genre."""
-    window = _year_window(history, now, zone)
-    if window is None:
+    year = _year_window(history, now, zone)
+    if year is None:
         return None
-    weeks = (window.today - window.first_day).days // _WEEK_DAYS + 1
-    if weeks < MIN_GENRE_WEEKS:
+    if year.days.weeks < MIN_GENRE_WEEKS:
         return None
-    genres_of = {
-        release.discogs_id: release.genres for release in releases if release.genres
-    }
-    seconds: dict[str, list[float]] = {}
-    for listen in window.listens(history, zone):
-        genres = genres_of.get(listen.release_id) if listen.release_id else None
-        if not genres:
-            continue
-        week = (_local_day(listen, zone) - window.first_day).days // _WEEK_DAYS
-        share = listen.seconds / len(genres)
-        for genre in genres:
-            seconds.setdefault(genre, [0.0] * weeks)[week] += share
+    seconds = weekly_seconds(history, releases, year.days, zone)
     if not seconds:
         return None
     ranked = sorted(seconds, key=lambda genre: sum(seconds[genre]), reverse=True)
@@ -631,14 +566,14 @@ def genres_screen(
         kept[OTHER_GENRES] = rest
     total = sum(sum(week) for week in kept.values())
     return GenresScreen(
-        heading=_led_text(kept, ranked[0], window.text),
+        heading=_led_text(kept, ranked[0], year.text),
         subheading=", ".join(
             f"{genre} {round(100 * sum(kept[genre]) / total)}%"
             for genre in ranked[:3]
             if genre in kept
         )
         + " of the time listened.",
-        first_day=window.first_day,
+        first_day=year.days.first_day,
         bands=tuple(
             GenreBand(genre, tuple(round(week / 60) for week in kept[genre]))
             for genre in _inside_out(list(kept))
@@ -724,10 +659,6 @@ def _most_played_text(counted: list[tuple[Release, int]]) -> str | None:
     if len(top) > 1:
         return f"{len(top)} records were played most, {most} times each."
     return f"{top[0].title} was played most, {most} times."
-
-
-def _local_day(listen: ListenLine, zone: tzinfo | None) -> date:
-    return listen.started_at.astimezone(zone).date()
 
 
 def _share_text(share: float, decade: int) -> str:
@@ -857,18 +788,6 @@ def _format_of(playback: PlaybackLine, by_id: dict[int, Release]) -> VinylFormat
     if release is None or playback.side is None:
         return None
     return release.format_of(playback.side)
-
-
-def _daily_minutes(
-    listens: Iterable[ListenLine], first_day: date, last_day: date, zone: tzinfo | None
-) -> tuple[int, ...]:
-    """Minutes listened on each day from ``first_day`` through ``last_day``."""
-    seconds = [0.0] * ((last_day - first_day).days + 1)
-    for listen in listens:
-        day = (_local_day(listen, zone) - first_day).days
-        if 0 <= day < len(seconds):
-            seconds[day] += listen.seconds
-    return tuple(round(day_s / 60) for day_s in seconds)
 
 
 def _hours_text(minutes: int) -> str:
