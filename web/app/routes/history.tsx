@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Button, Disclosure, DisclosurePanel } from 'react-aria-components'
 import { Link, useSearchParams } from 'react-router'
 import type { DayAnswer, HistoryAnswer, SideAnswer } from '../api/answers.ts'
@@ -6,7 +6,6 @@ import { fetchAnswer } from '../api/fetch-answer.ts'
 import { CHIP, QUIET_BUTTON, ROW } from '../components/classes.ts'
 import { Cover } from '../components/cover.tsx'
 import { HistoryTabs } from '../components/history-tabs.tsx'
-import { JumpSheet } from '../components/jump-sheet.tsx'
 import { Empty, Label, Note } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
 import { ReleaseLink } from '../components/release-link.tsx'
@@ -79,14 +78,16 @@ const History = ({ loaderData: newest }: Route.ComponentProps) => {
         )}
       </div>
       {isJumping ? (
-        <JumpSheet
-          playedDays={newest.played_days}
-          onClose={() => setIsJumping(false)}
-          onJump={day => {
-            setIsJumping(false)
-            setParam(`to`, day)
-          }}
-        />
+        <Suspense>
+          <JumpSheet
+            playedDays={newest.played_days}
+            onClose={() => setIsJumping(false)}
+            onJump={day => {
+              setIsJumping(false)
+              setParam(`to`, day)
+            }}
+          />
+        </Suspense>
       ) : null}
       {/* Keyed, so older days loaded under one date aren't kept under another */}
       <Timeline key={to} newest={newest} />
@@ -94,6 +95,12 @@ const History = ({ loaderData: newest }: Route.ComponentProps) => {
   )
 }
 export default History
+
+/** Apart, because its calendar is several times the size of the rest of the page */
+const JumpSheet = lazy(async () => {
+  const module = await import(`../components/jump-sheet.tsx`)
+  return { default: module.JumpSheet }
+})
 
 const Timeline = ({ newest }: { newest: HistoryAnswer }) => {
   const [older, setOlder] = useState<HistoryAnswer[]>([])
