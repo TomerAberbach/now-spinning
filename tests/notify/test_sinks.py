@@ -8,13 +8,16 @@ from now_spinning import journal
 from now_spinning.journal.reader import of_kind
 from now_spinning.notify.sinks import Enricher, EventDispatcher, EventSink
 from now_spinning.playback import (
+    Ending,
     Fact,
+    Lifted,
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
     RecordEnded,
     ReleaseInfo,
+    SideEnded,
     SuggestedRelease,
     TrackIdentified,
     TrackInfo,
@@ -115,39 +118,25 @@ def _identified(*, corrects: bool) -> TrackIdentified:
     )
 
 
-async def test_the_journal_says_what_a_playback_ending_carried(
+async def test_the_journal_says_what_each_ending_went_out_with(
     journal_file: Path,
 ) -> None:
-    dispatcher = EventDispatcher([])
-    at = datetime(2026, 1, 1, tzinfo=UTC)
-
-    await dispatcher.dispatch(fakes.ended_playback(at))
-    await dispatcher.dispatch(
-        fakes.ended_playback(
-            at,
-            RecordEnded(
-                release=ReleaseInfo(
-                    discogs_id=1,
-                    artist="Miles Davis",
-                    title="Kind of Blue",
-                    cover_image=None,
-                ),
-                side="B",
-                suggestion=SuggestedRelease(
-                    release=ReleaseInfo(
-                        discogs_id=2,
-                        artist="Chet Baker",
-                        title="Chet Baker Sings",
-                        cover_image=None,
-                    ),
-                    shared=(),
-                ),
-                fact=Fact(
-                    text="Side B runs 17:29", shape="long_side_ahead", group="ahead"
-                ),
-            ),
-        )
+    kind_of_blue = _release(1, "Miles Davis", "Kind of Blue")
+    suggestion = SuggestedRelease(
+        release=_release(2, "Chet Baker", "Chet Baker Sings"), shared=()
     )
+    fact = Fact(text="Side B runs 17:29", shape="long_side_ahead", group="ahead")
+    endings: list[Ending] = [
+        Lifted(),
+        SideEnded(release=kind_of_blue, side="A", suggestion=suggestion, fact=fact),
+        RecordEnded(release=kind_of_blue, side="B", suggestion=suggestion, fact=fact),
+    ]
+    dispatcher = EventDispatcher([])
+
+    for ending in endings:
+        await dispatcher.dispatch(
+            fakes.ended_playback(datetime(2026, 1, 1, tzinfo=UTC), ending)
+        )
 
     journal.close()
     assert [
@@ -157,7 +146,17 @@ async def test_the_journal_says_what_a_playback_ending_carried(
             entry.get("fact_shape"),
         )
         for entry in of_kind(journal_file, "event.playback_ended")
-    ] == [(False, None, None), (True, 2, "long_side_ahead")]
+    ] == [
+        (False, None, None),
+        (False, 2, "long_side_ahead"),
+        (True, 2, "long_side_ahead"),
+    ]
+
+
+def _release(discogs_id: int, artist: str, title: str) -> ReleaseInfo:
+    return ReleaseInfo(
+        discogs_id=discogs_id, artist=artist, title=title, cover_image=None
+    )
 
 
 async def test_an_event_dispatched_while_an_ending_is_enriched_waits_behind_it() -> (

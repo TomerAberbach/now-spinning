@@ -268,14 +268,11 @@ def _ending_dispatched(at: str, ending: Ending) -> entries.EventPlaybackEnded:
     match ending:
         case Lifted():
             return entries.EventPlaybackEnded(at=at, record_ended=False)
-        case SideEnded(fact=fact):
-            return entries.EventPlaybackEnded(
-                at=at, record_ended=False, fact_shape=fact.shape if fact else None
-            )
-        case RecordEnded(fact=fact, suggestion=suggestion):
+        case SideEnded() | RecordEnded():
+            fact, suggestion = ending.fact, ending.suggestion
             return entries.EventPlaybackEnded(
                 at=at,
-                record_ended=True,
+                record_ended=isinstance(ending, RecordEnded),
                 suggestion_release_id=(
                     suggestion.release.discogs_id if suggestion else None
                 ),
