@@ -102,13 +102,18 @@ class ControlServer:
         renewals: Renewals,
         *,
         screens: ScreenControl | None = None,
+        exit_grace_s: float = 5.0,
     ):
-        """``screens`` is the panel's, and None where there is no panel."""
+        """``screens`` is the panel's, and None where there is no panel.
+        ``exit_grace_s`` is how long a client still being answered may hold the
+        server open at exit."""
         self._path = path
         self._recorder = recorder
         self._live_observer = live_observer
         self._renewals = renewals
         self._screens = screens
+        self._exit_grace_s = exit_grace_s
+        self._serving: set[asyncio.Task[None]] = set()
         self._watching: set[asyncio.Task[None]] = set()
         self._closing = False
         self._listening: _Listening | None = None
@@ -150,6 +155,7 @@ class ControlServer:
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
+        _keep_while_running(self._serving)
         try:
             request = await asyncio.wait_for(reader.readline(), _REQUEST_GRACE_S)
             if not request:
@@ -158,8 +164,8 @@ class ControlServer:
                 writer.write(_encode(reply))
                 await writer.drain()
         except asyncio.CancelledError:
-            # A close waits for what the client has yet to read, which a watch
-            # that stopped reading never does.
+            # A close waits for what the client has yet to read, which one that
+            # stopped reading never does.
             writer.transport.abort()
             raise
         except (OSError, TimeoutError, ValueError):
@@ -170,13 +176,6 @@ class ControlServer:
             journal.write(entries.OffloadFailed.of(error, task="control"))
         finally:
             writer.close()
-
-    def _cancel_at_exit(self) -> None:
-        """A watch ends only with its client, so it would hold the server open."""
-        task = asyncio.current_task()
-        if task is not None:
-            self._watching.add(task)
-            task.add_done_callback(self._watching.discard)
 
     async def _replies(self, request: bytes) -> AsyncIterator[Reply]:
         match _parsed(request):
@@ -198,7 +197,8 @@ class ControlServer:
             case _WatchRequest():
                 if self._closing:
                     return
-                self._cancel_at_exit()
+                # A watch ends only with its client, so it would use up the grace.
+                _keep_while_running(self._watching)
                 async with contextlib.aclosing(
                     self._live_observer.watch()
                 ) as live_states:
@@ -245,6 +245,10 @@ class ControlServer:
         listening.server.close()
         for task in self._watching:
             task.cancel()
+        if self._serving:
+            await asyncio.wait(self._serving, timeout=self._exit_grace_s)
+        for task in self._serving:
+            task.cancel()
         await listening.server.wait_closed()
         self._remove_own_socket(listening.inode)
 
@@ -254,6 +258,14 @@ class ControlServer:
         with contextlib.suppress(FileNotFoundError):
             if self._path.stat().st_ino == inode:
                 self._path.unlink()
+
+
+def _keep_while_running(tasks: set[asyncio.Task[None]]) -> None:
+    """Adds the current task to ``tasks`` until it ends."""
+    task = asyncio.current_task()
+    if task is not None:
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
 
 
 @dataclass(frozen=True)

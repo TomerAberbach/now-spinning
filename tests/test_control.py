@@ -354,6 +354,41 @@ async def test_a_server_exits_while_a_client_watches(socket_path: Path) -> None:
     assert await to_thread(lambda: next(states, None)) is None
 
 
+async def test_a_server_exits_while_the_panel_never_answers(socket_path: Path) -> None:
+    server = ControlServer(
+        socket_path,
+        Recorder(None),
+        LiveObserver(),
+        no_renewals(),
+        screens=HungScreens(),
+        exit_grace_s=0.05,
+    )
+    await server.__aenter__()
+    _, writer = await asyncio.open_unix_connection(str(socket_path))
+    writer.write(b'{"set_screen": "clock"}\n')
+    await asyncio.sleep(0.1)
+
+    try:
+        await asyncio.wait_for(server.__aexit__(None, None, None), timeout=2)
+    finally:
+        writer.close()
+
+
+class HungScreens(ScreenControl):
+    async def next_screen(self) -> ScreenReply:
+        raise NotImplementedError
+
+    async def set_screen(self, slot: IdleSlot) -> ScreenReply:
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    def queue_screen(self, slot: IdleSlot) -> QueueReply:
+        raise NotImplementedError
+
+    def unqueue_screen(self) -> QueueReply:
+        raise NotImplementedError
+
+
 async def test_a_server_exits_while_a_watcher_has_stopped_reading(
     socket_path: Path,
 ) -> None:
