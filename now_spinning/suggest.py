@@ -148,7 +148,7 @@ def _suggestion(
 
 
 def _tags(release: Release) -> frozenset[str]:
-    return frozenset(release.genres) | frozenset(release.styles)
+    return frozenset(release.tags)
 
 
 def _last_played(release: Release, history: History, zone: tzinfo | None) -> LastPlayed:
@@ -175,6 +175,12 @@ def _order(suggestion: Suggestion, seed: str) -> tuple[object, ...]:
         -(_UNRATED if rating is None else rating),
         _shuffle(suggestion.release, seed),
     )
+
+
+def by_hour(suggestions: Sequence[Suggestion]) -> list[Suggestion]:
+    """The suggestions with those that fit the hour best first, in the order
+    given where they fit alike. One held back stays behind the rest."""
+    return sorted(suggestions, key=lambda one: (one.held_back, -one.fits_hour))
 
 
 def _waited(last_played: LastPlayed) -> tuple[bool, date]:

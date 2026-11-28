@@ -136,6 +136,18 @@ class Release:
     def sides(self) -> tuple[str, ...]:
         return tuple(dict.fromkeys(track.side for track in self.tracks))
 
+    @property
+    def tags(self) -> tuple[str, ...]:
+        """Its genres, then its styles."""
+        return tuple(dict.fromkeys((*self.genres, *self.styles)))
+
+    @property
+    def duration_ms(self) -> int | None:
+        """The tracklist's, and None where a track's duration is unknown."""
+        durations = [track.duration_ms for track in self.tracks]
+        known = [duration for duration in durations if duration is not None]
+        return sum(known) if known and len(known) == len(durations) else None
+
     def made_by(self, role: str) -> tuple[Company, ...]:
         return tuple(company for company in self.companies if company.role == role)
 

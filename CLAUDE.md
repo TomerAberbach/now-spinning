@@ -103,6 +103,7 @@ now-spinning
 │   │   ├── install.py        # The history and the collection, as they are now
 │   │   ├── collection.py     # The collection and one release
 │   │   ├── history.py        # The timeline
+│   │   ├── suggestions.py    # What to put on next, chosen by tag, hour or duration
 │   │   ├── panel.py          # The panel's picture and previews
 │   │   ├── previews.py       # The idle screens drawn for a preview
 │   │   ├── relay.py          # Waiting on the listening process

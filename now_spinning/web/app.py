@@ -21,6 +21,7 @@ from .live import LiveFeed
 from .panel import panel_routes
 from .previews import Previews
 from .relay import Unreachable
+from .suggestions import suggestion_routes
 
 
 def build_app(config: Config) -> ASGIApp:
@@ -42,6 +43,7 @@ def build_app(config: Config) -> ASGIApp:
             *panel_routes(control, Previews(config, install)),
             *collection_routes(install),
             *history_routes(install),
+            *suggestion_routes(config, install),
             *change_routes(control),
         ],
         exception_handlers={Unreachable: _unreachable, Unknown: _unknown},

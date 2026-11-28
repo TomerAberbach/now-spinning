@@ -63,6 +63,19 @@ the next to ask with. Days are the machine's own. A side still playing has no
 end, and a record that has left the collection keeps the name the history gave
 it.
 
+## Suggestions
+
+`GET /api/suggestions` answers the ten records that
+[the suggestion](suggestions.md) ranks first now. It is advice: nothing is
+written, so asking holds no record back later.
+
+| Parameter        | What it does                                                                  |
+| ---------------- | ----------------------------------------------------------------------------- |
+| `after={id}`     | Ranks against the record that just played, and leaves it out                  |
+| `tag={tag}`      | Keeps the records with a genre or a style                                     |
+| `minutes={n}`    | Keeps the records at most that long. One with an unknown duration is left out |
+| `this_hour=true` | Ranks by what is played within three hours of this time of day first          |
+
 ## Changes
 
 | Request                        | What it does                                           |
@@ -92,44 +105,15 @@ or the `web` extra is missing.
 - `now_spinning/web/guard.py`: the checks on every request
 - `now_spinning/web/changes.py`: the changes, relayed to the listening process
 - `now_spinning/web/answers.py`: the shape of an answer and a refusal
-  \<<\<<\<<\< mmntssxy d97da328 "Show the panel's picture on the web" (rebased
-  revision) \<<\<<\<<< xksrovlv bfebb3cc "Change the panel and renew caches from
-  the web" (rebase destination)
-- `now_spinning/web/relay.py`: waiting on the listening process ||||||| yrzolkqq
-  72ce26fd "Serve the live state to the network from a web process" (rebase
-  destination) ======= ||||||| mmntssxy d97da328 "Show the panel's picture on
-  the web" (rebased revision) =======
 - `now_spinning/web/install.py`: the history and the collection, as they are now
 - `now_spinning/web/collection.py`: the collection and one release
 - `now_spinning/collection/reader.py`: the collection another process keeps
-  \<<\<<\<<< uvyrzzkv a1a7659c "Preview the idle screens on the web" (rebased
-  revision) \<<\<<\<<< yzmuyork 319a771c "Build the idle screens over any
-  places" (rebased revision)
-
-> > > > > > > qnvlvtmy 5e8769b9 "Answer the collection on the web" (rebased
-> > > > > > > revision)
-
-- `now_spinning/web/panel.py`: the panel's picture ||||||| yzmuyork 319a771c
-  "Build the idle screens over any places" (rebased revision)
-- `now_spinning/web/panel.py`: the panel's picture ======= ||||||| uvyrzzkv
-  a1a7659c "Preview the idle screens on the web" (rebased revision) =======
 - `now_spinning/web/history.py` and `now_spinning/stats/timeline.py`: the
   timeline
-
-> > > > > > > xssvvxrw 2b7752e2 "Answer the listening timeline on the web"
-> > > > > > > (rebased revision)
-
+- `now_spinning/web/suggestions.py`: the suggestions
 - `now_spinning/web/panel.py`: the panel's picture and previews
 - `now_spinning/web/previews.py`: the idle screens drawn for a preview
-
-> > > > > > > uvyrzzkv a1a7659c "Preview the idle screens on the web" (rebased
-> > > > > > > revision)
-
 - `now_spinning/web/relay.py`: waiting on the listening process
-
-> > > > > > > mmntssxy d97da328 "Show the panel's picture on the web" (rebased
-> > > > > > > revision)
-
 - `now_spinning/web/live.py`: the one watch the clients share
 - `now_spinning/control.py`: `ControlClient`, which asks the listening process
 - `tests/web/`
