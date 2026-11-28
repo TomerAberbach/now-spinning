@@ -26,26 +26,26 @@ for arg in "$@"; do
   esac
 done
 
-# What the turntable is doing, from the last transition in the running
-# process's snapshot of its open journal. The file on disk lacks the entries
-# held after a needle drop, so it can end on idle mid-side. The entry kind is
-# read through the install's own journal reader so it comes from the code. A
-# process that answers no snapshot has no session to cut short, and reads as
-# idle.
+# What the turntable is doing, from the running process's live state, which it
+# keeps with or without a journal. A process that cannot be reached has no
+# session to cut short.
 # shellcheck disable=SC2029  # every expansion below is ours
-state="$(ssh "$pi_host" "
-  $pi_python -m now_spinning snapshot -c $pi_install/config.toml |
-    $pi_python -c '
+state="$(ssh "$pi_host" "$pi_python - $pi_install/config.toml" 2>/dev/null <<'PYTHON' || echo unknown
+import asyncio
 import sys
-from now_spinning.journal.entries import TurntableTransitioned
-from now_spinning.journal.reader import lines
-state = \"idle\"
-for line in lines(sys.argv[1]):
-    if isinstance(line.entry, TurntableTransitioned):
-        state = line.entry.to_state
-print(state)
-' /dev/stdin
-" 2>/dev/null || echo unknown)"
+
+from now_spinning.config import load_config
+from now_spinning.control import ControlClient
+
+
+async def turntable():
+    control = ControlClient(load_config(sys.argv[1]).control_socket)
+    return (await anext(control.watch()))["audio"]["turntable"]
+
+
+print(asyncio.run(asyncio.wait_for(turntable(), 10)))
+PYTHON
+)"
 
 if [[ $state != "idle" && $state != "unknown" && $force -eq 0 ]]; then
   echo "The turntable is $state, so a restart would cut this session short." >&2
