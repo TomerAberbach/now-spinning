@@ -1,17 +1,18 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import tzinfo
 
-from ..history import History
+from ..history.lines import ListenLine
 from .day_range import DayRange, local_day
 
 
 def seconds_by_day(
-    history: History, days: DayRange, zone: tzinfo | None
+    listens: Iterable[ListenLine], days: DayRange, zone: tzinfo | None
 ) -> list[float]:
-    """Seconds listened on each of ``days``."""
+    """Seconds listened on each of ``days``, which every listen began in."""
     seconds = [0.0] * days.count
-    for listen in days.listens(history, zone):
+    for listen in listens:
         day = local_day(listen.started_at, zone)
         seconds[(day - days.first_day).days] += listen.seconds
     return seconds

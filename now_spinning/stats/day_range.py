@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, tzinfo
 
 from ..history import History
-from ..history.lines import ListenLine
+from ..history.lines import ListenLine, PlaybackLine
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,16 @@ class DayRange:
             listen
             for listen in history.listens
             if self.contains(listen.started_at, zone)
+        )
+
+    def playbacks(
+        self, history: History, zone: tzinfo | None
+    ) -> Iterator[PlaybackLine]:
+        """The playbacks that began in the range."""
+        return (
+            playback
+            for playback in history.playbacks
+            if self.contains(playback.started_at, zone)
         )
 
 

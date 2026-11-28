@@ -272,7 +272,8 @@ def listening_screen(
         return None
     first_day = year.days.first_day
     minutes = tuple(
-        round(day_s / 60) for day_s in seconds_by_day(history, year.days, zone)
+        round(day_s / 60)
+        for day_s in seconds_by_day(year.days.listens(history, zone), year.days, zone)
     )
     return ListeningScreen(
         heading=(
@@ -320,7 +321,7 @@ def decades_screen(
     year = _year_window(history, now, zone)
     if year is None:
         return None
-    seconds = seconds_by_year(history, releases, year.days, zone)
+    seconds = seconds_by_year(year.days.listens(history, zone), releases)
     by_decade = seconds_by_decade(seconds)
     if not any(round(decade_s / 60) for decade_s in by_decade.values()):
         return None
@@ -381,7 +382,7 @@ def clock_screen(
     year = _year_window(history, now, zone)
     if year is None:
         return None
-    by_minute = seconds_by_minute(history, year.days, zone)
+    by_minute = seconds_by_minute(year.days.listens(history, zone), zone)
     seconds = seconds_by_hour(by_minute)
     minutes = tuple(round(hour_seconds / 60) for hour_seconds in seconds)
     if not any(minutes):
@@ -519,7 +520,9 @@ def genres_screen(
         return None
     if year.days.weeks < MIN_GENRE_WEEKS:
         return None
-    seconds = weekly_seconds(history, releases, year.days, zone)
+    seconds = weekly_seconds(
+        year.days.listens(history, zone), releases, year.days, zone
+    )
     if not seconds:
         return None
     ranked = sorted(seconds, key=lambda genre: sum(seconds[genre]), reverse=True)

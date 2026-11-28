@@ -2,15 +2,13 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from datetime import tzinfo
 
 from ..collection.release import Release
-from ..history import History
-from .day_range import DayRange
+from ..history.lines import ListenLine
 
 
 def seconds_by_year(
-    history: History, releases: Iterable[Release], days: DayRange, zone: tzinfo | None
+    listens: Iterable[ListenLine], releases: Iterable[Release]
 ) -> dict[int, float]:
     """Seconds listened by the year each record first came out. A record with
     no year is left out."""
@@ -20,7 +18,7 @@ def seconds_by_year(
         if release.original_year is not None
     }
     seconds: defaultdict[int, float] = defaultdict(float)
-    for listen in days.listens(history, zone):
+    for listen in listens:
         year = years.get(listen.release_id) if listen.release_id else None
         if year is not None:
             seconds[year] += listen.seconds

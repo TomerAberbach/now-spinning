@@ -1,20 +1,18 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import timedelta, tzinfo
 
-from ..history import History
 from ..history.lines import ListenLine
-from .day_range import DayRange
 
 
 def seconds_by_minute(
-    history: History, days: DayRange, zone: tzinfo | None
+    listens: Iterable[ListenLine], zone: tzinfo | None
 ) -> list[float]:
     """Seconds listened in each minute of the day, from midnight, a listen split
     across the minutes it ran through."""
     by_minute = [0.0] * _MINUTES_A_DAY
-    for listen in days.listens(history, zone):
+    for listen in listens:
         for minute, seconds in _minutes_of(listen, zone):
             by_minute[minute] += seconds
     return by_minute

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
-from dataclasses import replace
+from collections import defaultdict
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, tzinfo
 from pathlib import Path
 
@@ -13,7 +13,6 @@ from starlette.routing import Route
 
 from ..clock import utc_now
 from ..collection.reader import CollectionRead
-from ..collection.release import Release
 from ..config import Config
 from ..files import Version, version
 from ..history import History
@@ -27,7 +26,7 @@ from ..stats.decades import seconds_by_decade, seconds_by_year
 from ..stats.genres import weekly_seconds
 from ..stats.groove import groove_traced
 from ..stats.listening import seconds_by_day
-from ..stats.plays import plays_of
+from ..stats.plays import PlayedRelease, plays_of
 from ..stats.trace import Traced, TraceLine, traced
 from ..thread import to_thread
 from ..units import Units
@@ -209,21 +208,16 @@ def _stats(
     history: History, read: CollectionRead, days: DayRange, units: Units
 ) -> RangeStatsAnswer:
     releases = read.releases
-    decades = seconds_by_decade(seconds_by_year(history, releases, days, _ZONE))
-    genres = weekly_seconds(history, releases, days, _ZONE)
-    groove = groove_traced(
-        (
-            playback
-            for playback in history.playbacks
-            if days.contains(playback.started_at, _ZONE)
-        ),
-        releases,
-    )
+    listens = list(days.listens(history, _ZONE))
+    playbacks = list(days.playbacks(history, _ZONE))
+    decades = seconds_by_decade(seconds_by_year(listens, releases))
+    genres = weekly_seconds(listens, releases, days, _ZONE)
+    groove = groove_traced(playbacks, releases)
     return RangeStatsAnswer(
         first=days.first_day,
         last=days.last_day,
-        day_seconds=tuple(seconds_by_day(history, days, _ZONE)),
-        hour_seconds=tuple(seconds_by_hour(seconds_by_minute(history, days, _ZONE))),
+        day_seconds=tuple(seconds_by_day(listens, days, _ZONE)),
+        hour_seconds=tuple(seconds_by_hour(seconds_by_minute(listens, _ZONE))),
         decades=tuple(
             DecadeStats(decade=decade, seconds=decades.get(decade, 0.0))
             for decade in range(min(decades), max(decades) + 1, 10)
@@ -238,7 +232,9 @@ def _stats(
         turns=groove.turns,
         releases=tuple(
             sorted(
-                _release_stats(history, releases, days, units),
+                _release_stats(
+                    plays_of(history, releases, days, _ZONE), listens, playbacks, units
+                ),
                 key=lambda one: (one.plays, one.seconds),
                 reverse=True,
             )
@@ -247,26 +243,24 @@ def _stats(
 
 
 def _release_stats(
-    history: History, releases: Sequence[Release], days: DayRange, units: Units
+    played_releases: Iterable[PlayedRelease],
+    listens: Iterable[ListenLine],
+    playbacks: Iterable[PlaybackLine],
+    units: Units,
 ) -> list[ReleaseStats]:
-    listens: dict[int, list[ListenLine]] = {}
-    for listen in days.listens(history, _ZONE):
-        if listen.release_id is not None:
-            listens.setdefault(listen.release_id, []).append(listen)
+    listens_of: defaultdict[int | None, list[ListenLine]] = defaultdict(list)
+    for listen in listens:
+        listens_of[listen.release_id].append(listen)
+    playbacks_of: defaultdict[int | None, list[PlaybackLine]] = defaultdict(list)
+    for playback in playbacks:
+        playbacks_of[playback.release_id].append(playback)
     stats: list[ReleaseStats] = []
-    playbacks: dict[int, list[PlaybackLine]] = {}
-    for playback in history.playbacks:
-        if playback.release_id is not None and days.contains(
-            playback.started_at, _ZONE
-        ):
-            playbacks.setdefault(playback.release_id, []).append(playback)
-    for played in plays_of(history, releases, days, _ZONE):
+    for played in played_releases:
         release = played.release
-        of_release = replace(
-            history, listens=tuple(listens.get(release.discogs_id, ()))
+        groove = groove_traced(playbacks_of[release.discogs_id], (release,))
+        hours = seconds_by_hour(
+            seconds_by_minute(listens_of[release.discogs_id], _ZONE)
         )
-        groove = groove_traced(playbacks.get(release.discogs_id, ()), (release,))
-        hours = seconds_by_hour(seconds_by_minute(of_release, days, _ZONE))
         stats.append(
             ReleaseStats(
                 discogs_id=release.discogs_id,
