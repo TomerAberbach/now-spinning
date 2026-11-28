@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 from ...clock import utc_now
 from ...collection.collection import Collection
-from ...collection.places import Place, PlaceLocator
+from ...collection.places import Place, Places
 from ...collection.release import (
     Company,
     Release,
@@ -65,7 +65,7 @@ class IdleScreens:
         *,
         history_reader: HistoryReader | None = None,
         collection: Collection | None = None,
-        locator: PlaceLocator | None = None,
+        places: Places | None = None,
         home: Place | None = None,
         units: Units = Units.IMPERIAL,
         journal_dir: Path | None = None,
@@ -73,14 +73,14 @@ class IdleScreens:
         zone: tzinfo | None = None,
     ):
         """``collection`` gives each side its size and speed and each record
-        the companies that made it, ``locator`` places the companies, and
+        the companies that made it, ``places`` places the companies, and
         ``home`` is what the distance is compared with and is marked on the
         map of where a record was made. ``units`` writes the distance.
         ``journal_dir`` holds the journals whose level trace the last record's
         tracks are drawn from."""
         self._history_reader = history_reader
         self._collection = collection
-        self._locator = locator
+        self._places = places
         self._home = home
         self._units = units
         self._journal_dir = journal_dir
@@ -192,30 +192,30 @@ class IdleScreens:
         """The most recently played record with a place known for a stage of
         its making. Every company the recent records name is looked up in the
         meantime."""
-        locator = self._locator
-        if locator is None:
+        places = self._places
+        if places is None:
             return None
         recent = await to_thread(
             recently_played, history, releases, count=_RECENT_RECORDS
         )
         self._look_up(
-            locator,
+            places,
             (company for release in recent for company in making_companies(release)),
         )
         for release in recent:
-            known = locator.known(making_companies(release))
+            known = places.known(making_companies(release))
             if (screen := origins_screen(release, known, self._home)) is not None:
                 return screen
         return None
 
-    def _look_up(self, locator: PlaceLocator, companies: Iterable[Company]) -> None:
+    def _look_up(self, places: Places, companies: Iterable[Company]) -> None:
         """Once at a time, and for as long as the lookups take, because
         nothing waits on them. The locator skips a company already asked
         about."""
         if self._lookups is not None and not self._lookups.done():
             return
         self._lookups = asyncio.create_task(
-            locator.places(list(companies), bounded=False), name="idle-places"
+            places.places(list(companies), bounded=False), name="idle-places"
         )
 
     async def aclose(self) -> None:

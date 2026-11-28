@@ -447,13 +447,15 @@ _CS_ALT = "a0"
 """SPI0_CE0 is alt function 0 on every Pi model."""
 
 
+def rotated_size(width: int, height: int, degrees: int) -> tuple[int, int]:
+    return (height, width) if degrees in (90, 270) else (width, height)
+
+
 class RotatedPanel(Panel):
     def __init__(self, panel: Panel, degrees: int):
         self._panel = panel
         self._degrees = degrees
-        swapped = degrees in (90, 270)
-        self.width = panel.height if swapped else panel.width
-        self.height = panel.width if swapped else panel.height
+        self.width, self.height = rotated_size(panel.width, panel.height, degrees)
 
     def paint_full(self, image: Image) -> None:
         self._panel.paint_full(self._turned(image))

@@ -1273,7 +1273,7 @@ async def test_the_origins_come_from_the_places_known_and_the_rest_are_looked_up
         collection=InMemoryCollection(
             [_release(fakes.ENDED_RELEASE.discogs_id, URP, VAN_GELDER)]
         ),
-        locator=PlaceLocator(
+        places=PlaceLocator(
             PlaceCache(tmp_path / "places.json"),
             contact_source=contacts,
             geocoder=fakes.ScriptedGeocoder({"Hackensack": HACKENSACK}),

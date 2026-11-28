@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import math
 import threading
+from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -108,7 +109,27 @@ FAILURES_ENDING_A_PASS = 3
 company can fail on its own."""
 
 
-class PlaceLocator:
+class Places(ABC):
+    def __init__(self, place_cache: PlaceCache):
+        self._place_cache = place_cache
+
+    def known(self, companies: Iterable[Company]) -> dict[int, Place]:
+        """Where the companies already placed are, looking nothing up."""
+        return self._place_cache.placed(company.discogs_id for company in companies)
+
+    @abstractmethod
+    async def places(
+        self, companies: Iterable[Company], *, bounded: bool = True
+    ) -> dict[int, Place]:
+        """Where the companies are, by company ID, looking up those not yet in
+        the cache, for a limited time where ``bounded``. A lookup that
+        failed is left out, so it is asked again next time rather than
+        remembered as unplaceable, and so is a company that time left
+        unasked."""
+        ...
+
+
+class PlaceLocator(Places):
     def __init__(
         self,
         place_cache: PlaceCache,
@@ -117,23 +138,14 @@ class PlaceLocator:
         geocoder: Geocoder,
         deadline_s: float = PLACES_DEADLINE_S,
     ):
-        self._place_cache = place_cache
+        super().__init__(place_cache)
         self._contact_source = contact_source
         self._geocoder = geocoder
         self._deadline_s = deadline_s
 
-    def known(self, companies: Iterable[Company]) -> dict[int, Place]:
-        """Where the companies already placed are, looking nothing up."""
-        return self._place_cache.placed(company.discogs_id for company in companies)
-
     async def places(
         self, companies: Iterable[Company], *, bounded: bool = True
     ) -> dict[int, Place]:
-        """Where the companies are, by company ID, looking up those not yet in
-        the cache, for ``deadline_s`` at most where ``bounded``. A lookup that
-        failed is left out, so it is asked again next time rather than
-        remembered as unplaceable, and so is a company the deadline left
-        unasked."""
         companies = list(companies)
         try:
             await asyncio.wait_for(

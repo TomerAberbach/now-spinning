@@ -9,7 +9,13 @@ from typing import TYPE_CHECKING
 
 from ..collection.collection import Collection
 from ..collection.geocode import NominatimGeocoder
-from ..collection.places import Place, PlaceCache, PlaceLocator, place_cache_path
+from ..collection.places import (
+    Place,
+    PlaceCache,
+    PlaceLocator,
+    Places,
+    place_cache_path,
+)
 from ..collection.source import ContactSource
 from ..config import Config
 from ..history import HistoryReader
@@ -24,6 +30,7 @@ from .webhook import WebhookSink
 
 if TYPE_CHECKING:
     from .eink import EinkSink
+    from .eink.idle import IdleScreens
 
 
 def build_locator(config: Config, contact_source: ContactSource) -> PlaceLocator | None:
@@ -75,14 +82,32 @@ def build_eink_sink(
     if not config.eink.enabled:
         return None
     from .eink import EinkSink
+
+    return EinkSink(
+        config.eink,
+        idle_screens=build_idle_screens(
+            config, collection, locator, build_history_reader(config)
+        ),
+        show_status=live_observer.show_panel,
+    )
+
+
+def build_history_reader(config: Config) -> HistoryReader | None:
+    return HistoryReader(config.history.dir) if config.history.enabled else None
+
+
+def build_idle_screens(
+    config: Config,
+    collection: Collection,
+    places: Places | None,
+    history_reader: HistoryReader | None,
+) -> IdleScreens:
     from .eink.idle import IdleScreens
 
-    idle_screens = IdleScreens(
-        history_reader=(
-            HistoryReader(config.history.dir) if config.history.enabled else None
-        ),
+    return IdleScreens(
+        history_reader=history_reader,
         collection=collection,
-        locator=locator,
+        places=places,
         home=_home(config),
         units=config.units,
         journal_dir=(
@@ -90,9 +115,6 @@ def build_eink_sink(
             if config.journal.enabled and config.journal.levels
             else None
         ),
-    )
-    return EinkSink(
-        config.eink, idle_screens=idle_screens, show_status=live_observer.show_panel
     )
 
 
