@@ -24,6 +24,7 @@ from now_spinning.control import (
     PanelPicture,
     QueueReply,
     RecordingReply,
+    RequestNotUnderstood,
     ScreenControl,
     ScreenQueued,
     ScreenRefused,
@@ -93,9 +94,8 @@ async def test_a_refused_recording_is_answered_with_why(socket_path: Path) -> No
         "a number too large",
     ],
 )
-@pytest.mark.usefixtures("journal_file")
-async def test_a_malformed_request_is_refused(
-    socket_path: Path, request_line: bytes
+async def test_a_malformed_request_is_answered_and_journaled_as_one(
+    journal_file: Path, socket_path: Path, request_line: bytes
 ) -> None:
     async with a_server(socket_path):
         reader, writer = await asyncio.open_unix_connection(socket_path)
@@ -103,7 +103,20 @@ async def test_a_malformed_request_is_refused(
         reply = json.loads(await reader.readline())
         writer.close()
 
-    assert reply["refused"] == "malformed"
+    assert list(reply) == ["malformed"]
+    kinds = [json.loads(line)["kind"] for line in journal_file.read_text().splitlines()]
+    assert "control.malformed" in kinds
+    assert "recording.refused" not in kinds
+
+
+async def test_a_client_whose_request_is_malformed_reports_why(
+    socket_path: Path,
+) -> None:
+    more_than_a_float_holds = 10**400
+
+    async with a_server(socket_path):
+        with pytest.raises(RequestNotUnderstood, match="send one line of"):
+            await requested(socket_path, more_than_a_float_holds)
 
 
 @pytest.mark.usefixtures("journal_file")
@@ -125,7 +138,7 @@ async def test_a_connection_that_hangs_up_unasked_is_closed_unjournaled(
         reply = await to_thread(lambda: hung_up(socket_path))
 
     assert reply == b""
-    assert "recording.refused" not in journal_file.read_text()
+    assert "control.malformed" not in journal_file.read_text()
 
 
 async def test_a_snapshot_request_is_answered_with_the_held_entries_too(

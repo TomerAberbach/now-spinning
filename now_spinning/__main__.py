@@ -56,6 +56,7 @@ from .control import (
     NotListening,
     QueueReply,
     RecordingReply,
+    RequestNotUnderstood,
     ScreenControl,
     ScreenQueued,
     ScreenRefused,
@@ -325,6 +326,9 @@ def _asked(control_socket: Path, asking: Coroutine[Any, Any, _Answer]) -> _Answe
             "Is the service running?",
             file=sys.stderr,
         )
+        return 1
+    except RequestNotUnderstood as error:
+        print(f"The process did not understand the request: {error}", file=sys.stderr)
         return 1
     except (OSError, ValueError) as error:
         print(f"The connection to the process broke ({error})", file=sys.stderr)

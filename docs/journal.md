@@ -200,6 +200,7 @@ can go unseen.
 | --------------------- | ------- | ----------------------- |
 | `control.listening`   | debug   | `path`                  |
 | `control.unavailable` | warning | `path`, `detail`        |
+| `control.malformed`   | warning |                         |
 | `web.listening`       | info    | `port`                  |
 | `recording.requested` | info    | `record_s`              |
 | `recording.refused`   | warning | `reason`, `detail`      |
@@ -212,12 +213,13 @@ can go unseen.
 
 `control.listening` records the socket a running process takes requests on, and
 `control.unavailable` a process that takes none, because another process is
-listening on the socket or it could not be opened. `recording.refused`'s
-`reason` is `recording` (one is already running), `duration` (out of bounds),
-`journal_off`, `unwritable`, `stopping` or `malformed`. A recording is renamed
-with its journal, so each `wav.*` entry contains the name at the time it was
-written. A connection that fails in a way the client did not cause is journaled
-as `offload.failed` with `task` set to `control`.
+listening on the socket or it could not be opened. `control.malformed` records a
+request the process has no meaning for, which a client of another version can
+send. `recording.refused`'s `reason` is `recording` (one is already running),
+`duration` (out of bounds), `journal_off`, `unwritable` or `stopping`. A
+recording is renamed with its journal, so each `wav.*` entry contains the name
+at the time it was written. A connection that fails in a way the client did not
+cause is journaled as `offload.failed` with `task` set to `control`.
 
 `wav.first_block` records the `t` of the first block written to the WAV. A
 recording starts partway through the process, so the WAV's first sample is not

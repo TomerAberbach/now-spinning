@@ -194,13 +194,13 @@ class ControlServer:
         screens = self._screens
         match _parsed(request):
             case None:
-                yield RecordingRefused(
-                    "malformed",
+                journal.write(entries.ControlRequestMalformed())
+                yield RequestMalformed(
                     'send one line of {"record_s": <seconds>}, {"snapshot": true}, '
                     '{"next_screen": true}, {"set_screen": <slot>}, '
                     '{"queue_screen": <slot>}, {"unqueue_screen": true}, '
-                    '{"watch": true}, {"picture": true} or {"renew": <cache>}',
-                ).journaled()
+                    '{"watch": true}, {"picture": true} or {"renew": <cache>}'
+                )
             case _Record(record_s=record_s):
                 async for reply in self._recording(record_s):
                     yield reply
@@ -418,7 +418,8 @@ class ControlClient:
     async def _replies(
         self, request: dict[str, Any], *kinds: type[_Kind]
     ) -> AsyncGenerator[_Kind, None]:
-        """Raises ValueError for a reply of none of ``kinds``."""
+        """Raises RequestNotUnderstood for a request the process calls malformed,
+        and ValueError for a reply of none of ``kinds``."""
         try:
             reader, writer = await asyncio.open_unix_connection(
                 self._path, limit=_REPLY_LIMIT
@@ -430,6 +431,8 @@ class ControlClient:
             await writer.drain()
             async for line in reader:
                 reply = _decode(as_object(json.loads(line)))
+                if isinstance(reply, RequestMalformed):
+                    raise RequestNotUnderstood(reply.detail)
                 if not isinstance(reply, kinds):
                     raise ValueError(f"not a reply to {request}: {reply}")
                 yield reply
@@ -446,9 +449,19 @@ class NotListening(OSError):
     """Nothing took the request at the socket's path."""
 
 
+class RequestNotUnderstood(ValueError):
+    """The process runs another version, which has no such request."""
+
+
 @dataclass(frozen=True)
 class NoJournal:
     """The process writes no journal files."""
+
+
+@dataclass(frozen=True)
+class RequestMalformed:
+    detail: str
+    """What the process takes instead."""
 
 
 RecordingReply = RecordingStarted | RecordingSaved | RecordingFailed | RecordingRefused
@@ -461,6 +474,7 @@ Reply = (
     | LiveUpdate
     | PanelPicture
     | RenewalReply
+    | RequestMalformed
 )
 
 
@@ -492,6 +506,8 @@ def _encode(reply: Reply) -> bytes:
             raw = {"renewal_refused": detail}
         case PanelPicture(png=png):
             raw = {"picture": None if png is None else base64.b64encode(png).decode()}
+        case RequestMalformed(detail=detail):
+            raw = {"malformed": detail}
         case LiveUpdate(raw=live):
             raw = {"live": live}
     return json.dumps(raw).encode() + b"\n"
@@ -531,6 +547,8 @@ def _decode(raw: dict[str, Any]) -> Reply:
             return PanelPicture(None)
         case {"picture": str(png)}:
             return PanelPicture(base64.b64decode(png, validate=True))
+        case {"malformed": str(detail)}:
+            return RequestMalformed(detail)
         case {"live": dict()}:
             return LiveUpdate(as_object(raw["live"]))
         case _:

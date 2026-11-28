@@ -237,6 +237,30 @@ def test_snapshot_cut_off_mid_reply_says_the_connection_broke(
     assert "The connection to the process broke" in capsys.readouterr().err
 
 
+def test_a_request_the_process_has_no_meaning_for_reports_its_reply(
+    short_tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = an_install(short_tmp_path)
+    control_socket = load_config(config_path).control_socket
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listening:
+        listening.bind(str(control_socket))
+        listening.listen()
+        answering = threading.Thread(target=lambda: answered_as_malformed(listening))
+        answering.start()
+        status = main(["next-screen", "-c", str(config_path)])
+        answering.join()
+
+    assert status == 1
+    assert "did not understand the request: send a record" in capsys.readouterr().err
+
+
+def answered_as_malformed(listening: socket.socket) -> None:
+    connection, _ = listening.accept()
+    with connection:
+        connection.recv(1024)
+        connection.sendall(b'{"malformed": "send a record"}\n')
+
+
 def hung_up_unanswered(listening: socket.socket) -> None:
     """Takes part of the request and hangs up on the rest, which Linux reports
     to the client as a reset connection."""

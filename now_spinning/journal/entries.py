@@ -344,6 +344,15 @@ class ControlUnavailable(Entry):
 
 
 @dataclass(frozen=True)
+class ControlRequestMalformed(Entry):
+    kind = "control.malformed"
+    log_level = logging.WARNING
+
+    def message(self) -> str:
+        return "Control request malformed; it is ignored"
+
+
+@dataclass(frozen=True)
 class WebListening(Entry):
     kind = "web.listening"
     port: int
