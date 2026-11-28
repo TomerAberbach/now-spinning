@@ -27,6 +27,14 @@ export type IdleSlot =
   | "most_played"
   | "origins";
 /**
+ * A step in making a record that happens somewhere, in the order a record
+ * goes through them.
+ *
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "Stage".
+ */
+export type Stage = "recorded" | "mixed" | "mastered" | "cut" | "plated" | "pressed" | "printed";
+/**
  * A cache that can be filled again from its source.
  *
  * This interface was referenced by `Answers`'s JSON-Schema
@@ -136,6 +144,32 @@ export interface CompanyAnswer {
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "ConnectedRelease".
+ */
+export interface ConnectedRelease {
+  discogs_id: number;
+  title: string;
+  artist: string | null;
+  original_year: number | null;
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "ConnectionsAnswer".
+ */
+export interface ConnectionsAnswer {
+  releases: ConnectedRelease[];
+  credits: CreditAnswer[];
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "CreditAnswer".
+ */
+export interface CreditAnswer {
+  name: string;
+  indexes: number[];
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
  * via the `definition` "DayAnswer".
  */
 export interface DayAnswer {
@@ -169,6 +203,14 @@ export interface ListenAnswer {
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "DecadeStats".
+ */
+export interface DecadeStats {
+  decade: number;
+  seconds: number;
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
  * via the `definition` "Fact".
  */
 export interface Fact {
@@ -183,6 +225,14 @@ export interface Fact {
 export interface Finished {
   at: string;
   error: string | null;
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "GenreStats".
+ */
+export interface GenreStats {
+  genre: string;
+  week_seconds: number[];
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
@@ -312,6 +362,41 @@ export interface Progress {
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "OriginAnswer".
+ */
+export interface OriginAnswer {
+  company: string;
+  stages: Stage[];
+  place: Place;
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "Place".
+ */
+export interface Place {
+  latitude: number;
+  longitude: number;
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "OriginsAnswer".
+ */
+export interface OriginsAnswer {
+  home: Place | null;
+  releases: ReleaseOrigins[];
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "ReleaseOrigins".
+ */
+export interface ReleaseOrigins {
+  discogs_id: number;
+  title: string;
+  artist: string | null;
+  origins: OriginAnswer[];
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
  * via the `definition` "PersonnelAnswer".
  */
 export interface PersonnelAnswer {
@@ -326,6 +411,47 @@ export interface PersonnelAnswer {
 export interface Queued {
   queued: IdleSlot;
   replaced: IdleSlot | null;
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "RangeAnswer".
+ */
+export interface RangeAnswer {
+  stats: RangeStatsAnswer | null;
+}
+/**
+ * What was listened to over the days from the first through the last.
+ *
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "RangeStatsAnswer".
+ */
+export interface RangeStatsAnswer {
+  first: string;
+  last: string;
+  day_seconds: number[];
+  hour_seconds: number[];
+  decades: DecadeStats[];
+  genres: GenreStats[];
+  groove: string;
+  turns: number;
+  releases: ReleaseStats[];
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "ReleaseStats".
+ */
+export interface ReleaseStats {
+  discogs_id: number;
+  title: string;
+  artist: string | null;
+  cover_image: string | null;
+  original_year: number | null;
+  genres: string[];
+  plays: number;
+  seconds: number;
+  hour_seconds: number[];
+  groove: string;
+  groove_km: number;
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
@@ -394,6 +520,41 @@ export interface SuggestionAnswer {
 export interface SuggestionsAnswer {
   suggest: boolean;
   suggestions: SuggestionAnswer[];
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "TraceAnswer".
+ */
+export interface TraceAnswer {
+  discogs_id: number;
+  title: string;
+  artist: string | null;
+  tracks: TraceTrack[];
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "TraceTrack".
+ */
+export interface TraceTrack {
+  position: string;
+  title: string;
+  line: TraceLine | null;
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "TraceLine".
+ */
+export interface TraceLine {
+  levels: number[];
+  start: number;
+  end: number;
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "TracesAnswer".
+ */
+export interface TracesAnswer {
+  traces: TraceAnswer[];
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema

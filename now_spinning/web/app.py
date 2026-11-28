@@ -22,6 +22,7 @@ from .pages import page_routes
 from .panel import panel_routes
 from .previews import Previews
 from .relay import Unreachable
+from .stats import stats_routes
 from .suggestions import suggestion_routes
 
 
@@ -48,6 +49,7 @@ def build_app(config: Config) -> ASGIApp:
                     *panel_routes(control, Previews(config, install)),
                     *collection_routes(install),
                     *history_routes(install),
+                    *stats_routes(config, install),
                     *suggestion_routes(config, install),
                     *change_routes(control),
                 ],

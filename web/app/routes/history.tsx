@@ -5,6 +5,7 @@ import type { DayAnswer, HistoryAnswer, SideAnswer } from '../api/answers.ts'
 import { fetchAnswer } from '../api/fetch-answer.ts'
 import { QUIET_BUTTON, ROW } from '../components/classes.ts'
 import { Cover } from '../components/cover.tsx'
+import { HistoryTabs } from '../components/history-tabs.tsx'
 import { Empty } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
 import { counted, longDay, timeOfDay } from '../format/format.ts'
@@ -46,6 +47,7 @@ const History = ({ loaderData: newest }: Route.ComponentProps) => {
   if (!newest.history) {
     return (
       <Page title='History'>
+        <HistoryTabs />
         <Empty title='The history is off'>
           <p className='text-muted'>Turn on [history] in config.toml.</p>
         </Empty>
@@ -55,6 +57,7 @@ const History = ({ loaderData: newest }: Route.ComponentProps) => {
   if (newest.days.length === 0) {
     return (
       <Page title='History'>
+        <HistoryTabs />
         <Empty title='Nothing played yet'>
           <p className='text-muted'>Put a record on.</p>
         </Empty>
@@ -63,6 +66,7 @@ const History = ({ loaderData: newest }: Route.ComponentProps) => {
   }
   return (
     <Page title='History'>
+      <HistoryTabs />
       {pages
         .flatMap(({ days }) => days)
         .map(day => (

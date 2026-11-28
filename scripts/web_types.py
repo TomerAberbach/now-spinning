@@ -13,6 +13,12 @@ from now_spinning.web.answers import Refusal
 from now_spinning.web.changes import Queued, Renewing, Shown, Unqueued
 from now_spinning.web.collection import CollectionAnswer, ReleaseAnswer
 from now_spinning.web.history import HistoryAnswer
+from now_spinning.web.stats import (
+    ConnectionsAnswer,
+    OriginsAnswer,
+    RangeAnswer,
+    TracesAnswer,
+)
 from now_spinning.web.suggestions import SuggestionsAnswer
 
 ANSWERS = (
@@ -26,6 +32,10 @@ ANSWERS = (
     ReleaseAnswer,
     HistoryAnswer,
     SuggestionsAnswer,
+    RangeAnswer,
+    ConnectionsAnswer,
+    OriginsAnswer,
+    TracesAnswer,
 )
 
 

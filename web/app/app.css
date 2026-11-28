@@ -22,6 +22,11 @@
   --color-muted: #444444;
   --color-line: #cccccc;
   --color-fill: #e4e4e4;
+  /* The charts' grays, between line and ink */
+  --color-shade-2: #aaaaaa;
+  --color-shade-3: #999999;
+  --color-shade-4: #777777;
+  --color-shade-5: #555555;
   --color-frame: #2b2b2b;
   --color-accent: #b3390b;
 }

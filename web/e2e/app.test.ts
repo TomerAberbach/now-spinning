@@ -81,6 +81,28 @@ test(`a renewal shows its progress, then its cool-off`, async ({ page }) => {
   await expect(page.getByText(/Available again in/u)).toBeVisible()
 })
 
+test(`a tapped part of a chart shows the records behind it`, async ({
+  page,
+}) => {
+  await page.goto(`/history/stats/decades`)
+  await page.getByRole(`button`, { name: /^1950s/u }).click()
+
+  await expect(page.getByRole(`link`, { name: `Kind of Blue` })).toBeVisible()
+})
+
+test(`the days a chart counts over are chosen`, async ({ page }) => {
+  await page.goto(`/history/stats/listening`)
+  await page.getByRole(`radio`, { name: `Custom` }).click()
+  await page.getByLabel(`From`, { exact: true }).fill(`2020-01-02`)
+  await page.getByLabel(`To`, { exact: true }).fill(`2020-01-01`)
+  await expect(page.getByRole(`button`, { name: `Apply` })).toBeDisabled()
+
+  await page.keyboard.press(`Escape`)
+  await page.getByRole(`radio`, { name: `30 days` }).click()
+
+  await expect(page).toHaveURL(/days=30/u)
+})
+
 test(`a page that doesn't exist says so`, async ({ page }) => {
   await page.goto(`/nowhere`)
 
@@ -95,6 +117,17 @@ for (const path of [
   `/collection/1`,
   `/pick`,
   `/data`,
+  `/history/stats`,
+  `/history/stats/listening`,
+  `/history/stats/distance`,
+  `/history/stats/trace`,
+  `/history/stats/clock`,
+  `/history/stats/decades`,
+  `/history/stats/connections`,
+  `/history/stats/collection`,
+  `/history/stats/genres`,
+  `/history/stats/most_played`,
+  `/history/stats/origins`,
 ]) {
   test(`${path} fits a 360 px screen`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 })

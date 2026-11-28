@@ -37,9 +37,10 @@ MIN_TRACK_S = 30.0
 
 class Traced(NamedTuple):
     release: Release
+    tracks: tuple[Track, ...]
+    """Of the sides heard, in tracklist order."""
     lines: tuple[TraceLine | None, ...]
-    """A track each, in tracklist order, for every track of the sides heard,
-    and None for a track unheard."""
+    """A track each, and None for a track unheard."""
     share_heard: float
     """The share of the record's tracklist heard, a track heard in part
     counting for the part of its line drawn."""
@@ -63,7 +64,7 @@ def traced(path: Path) -> Traced | None:
         return None
     lines = _lines(tracks, heard)
     drawn = sum(line.end - line.start for line in lines if line is not None)
-    return Traced(release, lines, drawn / len(release.tracks))
+    return Traced(release, tuple(tracks), lines, drawn / len(release.tracks))
 
 
 class _Played(NamedTuple):

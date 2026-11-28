@@ -6,6 +6,8 @@ export default [
   route(`pick`, `routes/pick.tsx`),
   route(`panel`, `routes/panel.tsx`),
   route(`history`, `routes/history.tsx`),
+  route(`history/stats`, `routes/stats.tsx`),
+  route(`history/stats/:slot`, `routes/stat.tsx`),
   route(`collection`, `routes/collection.tsx`),
   route(`collection/:id`, `routes/record.tsx`),
   route(`data`, `routes/data.tsx`),

@@ -86,6 +86,20 @@ written, so asking holds no record back later.
 | `minutes={n}`    | Keeps the records at most that long. One with an unknown duration is left out |
 | `this_hour=true` | Ranks by what is played within three hours of this time of day first          |
 
+## Stats
+
+| Request                         | What it answers                                                                                            |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `GET /api/stats?first=…&last=…` | What was listened to over the days from the first through the last: by day, hour, decade, genre and record |
+| `GET /api/stats/connections`    | The names credited on more than one record                                                                 |
+| `GET /api/stats/origins`        | Where each record was made, as far as the companies' places are known                                      |
+| `GET /api/stats/land`           | The land and borders the map of them is drawn on                                                           |
+| `GET /api/stats/traces`         | The tracks heard in each of the newest 20 journals that hold any                                           |
+
+They are counted by the code the panel's screens are, so the two agree over the
+same days. A range with no first day begins with the history, one with no last
+day ends today, and either end outside the history is moved to its nearest day.
+
 ## Changes
 
 | Request                        | What it does                                           |
@@ -121,6 +135,7 @@ or the `web` extra is missing.
 - `now_spinning/web/history.py` and `now_spinning/stats/timeline.py`: the
   timeline
 - `now_spinning/web/suggestions.py`: the suggestions
+- `now_spinning/web/stats.py`: the stats
 - `now_spinning/web/pages.py`: the frontend's page, its policy and its files
 - `web/`: the frontend, which `scripts/build-web` builds into
   `now_spinning/web/static/`
