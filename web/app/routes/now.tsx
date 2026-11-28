@@ -17,7 +17,7 @@ import { Page } from '../components/page.tsx'
 import { ReleaseLink } from '../components/release-link.tsx'
 import { useIsWide } from '../components/use-is-wide.ts'
 import { WhileHeard } from '../components/while-heard.tsx'
-import { clock, isoDay, longDay } from '../format/format.ts'
+import { clock, longDay } from '../format/format.ts'
 import { useIdle } from '../live/use-idle.ts'
 import { useNow } from '../live/use-now.ts'
 
@@ -96,7 +96,7 @@ const Idle = () => {
       <h2 className='font-display text-3xl'>Nothing playing</h2>
       {last === null ? null : (
         <p className='text-muted'>
-          Last: {last.title}, {longDay(isoDay(new Date(last.started_at)))}
+          Last: {last.side.title}, {longDay(last.day)}
         </p>
       )}
       {idle?.suggested ? (
@@ -105,7 +105,7 @@ const Idle = () => {
           <ReleaseLink release={idle.suggested} />
         </Note>
       ) : null}
-      <PickLink after={last?.discogs_id ?? undefined} />
+      <PickLink after={last?.side.discogs_id ?? undefined} />
     </>
   )
 }

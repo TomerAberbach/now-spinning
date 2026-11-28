@@ -221,6 +221,7 @@ export interface SuggestedAnswer {
  */
 export interface ListenAnswer {
   started_at: string;
+  day: string;
   ended_at: string | null;
   position: string | null;
   title: string | null;

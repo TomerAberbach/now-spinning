@@ -28,13 +28,12 @@ export const DaySides = ({ day }: { day: string }) => {
         if (!isStale) {
           // A side that went on before midnight is heard into the day too
           setSides(
-            days
-              .flatMap(({ sides: ofDay }) => ofDay)
-              .filter(side =>
-                [side, ...side.listens].some(
-                  ({ started_at: at }) => isoDay(new Date(at)) === day,
-                ),
+            days.flatMap(({ day: begun, sides: ofDay }) =>
+              ofDay.filter(
+                ({ listens }) =>
+                  begun === day || listens.some(one => one.day === day),
               ),
+            ),
           )
         }
       } catch {

@@ -154,6 +154,26 @@ test(`a name is found in the connections without its accents`, async ({
   await expect(page.getByRole(`button`, { name: `Björk` })).toBeVisible()
 })
 
+test(`a day's sides are the server's, whatever the browser's day is`, async ({
+  page,
+}) => {
+  await page.route(`/api/history?*`, async route => {
+    const response = await route.fetch()
+    const text = await response.text()
+    await route.fulfill({
+      response,
+      body: text.replaceAll(/"started_at":"\d{4}/gu, `"started_at":"2001`),
+    })
+  })
+  await page.goto(`/history/stats/listening`)
+  await page
+    .getByRole(`button`, { name: /[1-9] min$/u })
+    .last()
+    .click()
+
+  await expect(page.getByRole(`link`, { name: `Kind of Blue` })).toBeVisible()
+})
+
 test(`the days a chart counts over are chosen`, async ({ page }) => {
   await page.goto(`/history/stats/listening`)
   await page.getByRole(`radio`, { name: `Custom` }).click()

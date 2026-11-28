@@ -34,6 +34,25 @@ async def test_the_timeline_names_each_side_and_its_tracks(tmp_path: Path) -> No
     assert [listen["title"] for listen in side["listens"]] == ["Opener"]
 
 
+async def test_a_track_after_midnight_is_heard_on_the_day_it_began(
+    tmp_path: Path,
+) -> None:
+    before_midnight = datetime(2026, 1, 2, 23, 50).astimezone()
+    after_midnight = before_midnight + timedelta(minutes=15)
+    ended_at = after_midnight + timedelta(minutes=5)
+    history = tmp_path / "history"
+    write_listen(history, history_listen(KIND_OF_BLUE, before_midnight, after_midnight))
+    write_listen(history, history_listen(KIND_OF_BLUE, after_midnight, ended_at))
+    write_playback(history, history_playback(KIND_OF_BLUE, before_midnight, ended_at))
+
+    answer = await timeline_of(tmp_path)
+
+    [day] = answer["days"]
+    [side] = day["sides"]
+    assert day["day"] == "2026-01-02"
+    assert [listen["day"] for listen in side["listens"]] == ["2026-01-02", "2026-01-03"]
+
+
 async def test_a_record_that_left_the_collection_keeps_its_name(
     tmp_path: Path,
 ) -> None:

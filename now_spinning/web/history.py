@@ -21,6 +21,8 @@ from .install import Install
 
 class ListenAnswer(BaseModel):
     started_at: datetime
+    day: date
+    """It began on."""
     ended_at: datetime | None
     position: str | None
     title: str | None
@@ -141,6 +143,7 @@ def _side(side: TimelineSide, releases: Mapping[int, Release]) -> SideAnswer:
         listens=tuple(
             ListenAnswer(
                 started_at=listen.started_at,
+                day=local_day(listen.started_at, None),
                 ended_at=listen.ended_at,
                 position=listen.position,
                 title=listen.title,
