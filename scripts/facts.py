@@ -20,7 +20,14 @@ from datetime import datetime
 from install_args import add_install_arguments, read_install
 
 from now_spinning.clock import utc_now
+from now_spinning.collection.places import (
+    Geography,
+    Place,
+    PlaceCache,
+    place_cache_path,
+)
 from now_spinning.collection.release import Release, by_id
+from now_spinning.config import Config
 from now_spinning.facts import CATALOG, FactContext, fired, rank
 from now_spinning.history import History
 
@@ -42,10 +49,11 @@ def main() -> int:
     if install is None:
         return 1
     releases, history = install.releases, install.history
+    geography = _geography(install.config, releases)
     now = utc_now()
 
     if args.rates:
-        _rates(releases, history, now)
+        _rates(releases, history, geography, now)
         return 0
 
     if args.release is not None:
@@ -55,15 +63,32 @@ def main() -> int:
                 f"No release {args.release} in {install.releases_path}", file=sys.stderr
             )
             return 1
-        _print_release(release, releases, history, now, args.top)
+        _print_release(release, releases, history, geography, now, args.top)
         return 0
 
     for release in releases if args.all else releases[:5]:
-        _print_release(release, releases, history, now, args.top)
+        _print_release(release, releases, history, geography, now, args.top)
     return 0
 
 
-def _rates(releases: Sequence[Release], history: History, now: datetime) -> None:
+def _geography(config: Config, releases: Sequence[Release]) -> Geography | None:
+    """The places the process looked up already."""
+    location = config.home.location
+    if location is None:
+        return None
+    place_cache = PlaceCache(place_cache_path(config.cache_dir))
+    places = place_cache.placed(
+        company.discogs_id for release in releases for company in release.companies
+    )
+    return Geography(places, Place(*location), config.units)
+
+
+def _rates(
+    releases: Sequence[Release],
+    history: History,
+    geography: Geography | None,
+    now: datetime,
+) -> None:
     fired_counts: Counter[str] = Counter()
     endings = 0
     covered = 0
@@ -71,7 +96,9 @@ def _rates(releases: Sequence[Release], history: History, now: datetime) -> None
         for side in release.sides:
             endings += 1
             # Every shape that fires, whether or not ranking would tell it.
-            fired_facts = fired(_context(release, side, releases, history, now))
+            fired_facts = fired(
+                _context(release, side, releases, history, geography, now)
+            )
             covered += bool(fired_facts)
             for fact in fired_facts:
                 fired_counts[fact.shape] += 1
@@ -93,12 +120,13 @@ def _print_release(
     release: Release,
     releases: Sequence[Release],
     history: History,
+    geography: Geography | None,
     now: datetime,
     top: int,
 ) -> None:
     print(release.name)
     for side in release.sides:
-        facts = rank(_context(release, side, releases, history, now))
+        facts = rank(_context(release, side, releases, history, geography, now))
         label = f"  side {side or '-'}"
         if not facts:
             print(f"{label}: -")
@@ -115,6 +143,7 @@ def _context(
     side: str,
     releases: Sequence[Release],
     history: History,
+    geography: Geography | None,
     now: datetime,
 ) -> FactContext:
     """The side ending ``now``, having gone on then too."""
@@ -125,6 +154,7 @@ def _context(
         history=history,
         now=now,
         side_started_at=now,
+        geography=geography,
     )
 
 
