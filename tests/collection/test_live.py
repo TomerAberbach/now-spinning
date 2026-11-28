@@ -1,9 +1,12 @@
 import asyncio
+import json
+import math
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from now_spinning.clock import utc_now
 from now_spinning.collection.cache import JsonReleaseCache
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.live import LiveCollection
@@ -93,9 +96,8 @@ async def test_an_additions_fetch_leaves_the_collection_alone_when_nothing_is_ne
 ) -> None:
     collection, _ = collection_finding_additions(config, [])
 
-    added = await collection.fetch_additions()
+    await collection.fetch_additions()
 
-    assert not added
     assert [release.discogs_id for release in collection.releases] == [1]
 
 
@@ -106,9 +108,8 @@ async def test_a_failed_additions_fetch_keeps_the_collection_it_already_had(
         config, ConnectionError("discogs is down")
     )
 
-    added = await collection.fetch_additions()
+    await collection.fetch_additions()
 
-    assert not added
     assert [release.discogs_id for release in collection.releases] == [1]
 
 
@@ -122,6 +123,53 @@ async def test_an_additions_fetch_rewrites_the_cache_for_the_next_startup(
     assert "Bought Later" in (config.cache_dir / "discogs.json").read_text(
         encoding="utf-8"
     )
+
+
+async def test_an_additions_fetch_leaves_the_cache_as_old_as_the_full_fetch(
+    config: DiscogsConfigAt,
+) -> None:
+    release_cache = JsonReleaseCache(config.cache_dir / "discogs.json", [])
+    collection = LiveCollection(
+        fetched(OWNED, age_s=20 * 3600.0),
+        source=FakeReleaseSource(additions=[BOUGHT_LATER]),
+        release_cache=release_cache,
+        duration_cache=DurationCache(config.cache_dir / "durations.json"),
+        config=config,
+    )
+
+    await collection.fetch_additions()
+
+    kept = release_cache.load(ttl_hours=24.0)
+    assert kept is not None
+    assert kept.age_s(utc_now()) == pytest.approx(20 * 3600.0, abs=60.0)
+
+
+@pytest.mark.parametrize("fetched_at", [{}, {"fetched_at": None}])
+async def test_an_additions_fetch_leaves_a_cache_of_unknown_age_expired(
+    config: DiscogsConfigAt, fetched_at: dict[str, None]
+) -> None:
+    path = config.cache_dir / "discogs.json"
+    cached_releases: list[object] = []
+    path.write_text(
+        json.dumps(
+            {"version": 4, "usernames": [], "releases": cached_releases, **fetched_at}
+        ),
+        encoding="utf-8",
+    )
+    release_cache = JsonReleaseCache(path, [])
+    stale = release_cache.load(ttl_hours=math.inf)
+    assert stale is not None
+    collection = LiveCollection(
+        stale,
+        source=FakeReleaseSource(additions=[BOUGHT_LATER]),
+        release_cache=release_cache,
+        duration_cache=DurationCache(config.cache_dir / "durations.json"),
+        config=config,
+    )
+
+    await collection.fetch_additions()
+
+    assert release_cache.load(ttl_hours=24.0) is None
 
 
 @pytest.mark.parametrize(

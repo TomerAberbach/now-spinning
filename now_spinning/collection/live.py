@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Self
 
 from .. import journal
@@ -188,28 +189,27 @@ class LiveCollection(Collection):
         journal.write(entries.CollectionFetched(releases=len(published)))
         return None
 
-    async def fetch_additions(self) -> bool:
+    async def fetch_additions(self) -> None:
         """Never run beside another fetch, like :meth:`fetch_full`."""
-        published = self._fetched.published
+        fetched = self._fetched
         try:
             added_releases = await self._source.fetch_added(
-                {release.discogs_id for release in published}
+                {release.discogs_id for release in fetched.published}
             )
         except Exception as error:
             journal.write(entries.CollectionAdditionsFailed.of(error))
-            return False
+            return
         if not added_releases:
             journal.write(entries.CollectionNoAdditions())
-            return False
-        all_published = AsPublished((*published, *added_releases))
-        await self._swap(Fetched(all_published, utc_now()))
+            return
+        all_published = AsPublished((*fetched.published, *added_releases))
+        await self._swap(replace(fetched, published=all_published))
         journal.write(
             entries.CollectionAdditions(
                 added=len(added_releases),
                 releases=tuple(release.name for release in added_releases),
             )
         )
-        return True
 
     async def _swap(self, fetched: Fetched) -> None:
         await to_thread(self._release_cache.save, fetched)

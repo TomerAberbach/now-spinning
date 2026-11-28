@@ -48,12 +48,12 @@ additions run.
 
 At startup:
 
-| Found                                                                    | What happens                                             |
-| ------------------------------------------------------------------------ | -------------------------------------------------------- |
-| A cache younger than `cache_ttl_hours`, written for the same `usernames` | The cache is loaded                                      |
-| No such cache                                                            | A full fetch runs, and its result is saved               |
-| That fetch fails, and an expired cache exists                            | The expired cache is loaded and the failure is journaled |
-| That fetch fails, and no cache exists                                    | The process exits with the error                         |
+| Found                                                                          | What happens                                             |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------- |
+| A cache whose full fetch is within `cache_ttl_hours`, for the same `usernames` | The cache is loaded                                      |
+| No such cache                                                                  | A full fetch runs, and its result is saved               |
+| That fetch fails, and an expired cache exists                                  | The expired cache is loaded and the failure is journaled |
+| That fetch fails, and no cache exists                                          | The process exits with the error                         |
 
 ```mermaid
 flowchart TD
@@ -66,11 +66,11 @@ flowchart TD
 ```
 
 While the process runs, a full fetch repeats every `cache_ttl_hours`, counted
-from when the loaded cache was written rather than from the start of the
-process, so a process restarted more often than the
-[TTL](https://en.wikipedia.org/wiki/Time_to_live) still fetches on time. A full
-fetch that fails keeps the current collection, journals the failure, and retries
-after fifteen minutes, or after the TTL where that is shorter.
+from the last full fetch rather than from the start of the process, so a process
+restarted more often than the [TTL](https://en.wikipedia.org/wiki/Time_to_live)
+still fetches on time. A full fetch that fails keeps the current collection,
+journals the failure, and retries after fifteen minutes, or after the TTL where
+that is shorter.
 
 `SIGHUP` forces a full fetch. Send one after editing a release on Discogs, for
 example after correcting durations from the durations report:
@@ -80,9 +80,10 @@ sudo systemctl kill -s HUP now-spinning
 ```
 
 An identification the collection has no reading for triggers an additions fetch,
-so a record bought this afternoon is recognized this afternoon. The
-identification is held until the fetch completes and then searched for again.
-Additions fetches are spaced at least `min_additions_interval_s` apart.
+so a record bought this afternoon is recognized this afternoon. Saving what it
+found leaves the next full fetch due when it was. The identification is held
+until the fetch completes and then searched for again. Additions fetches are
+spaced at least `min_additions_interval_s` apart.
 
 ## The caches
 
@@ -92,12 +93,12 @@ succeeds, as Discogs published it. The overlays are computed on load and never
 written back, so a cache always holds what Discogs served. Each cache is written
 crash-safely, because a Pi loses power when its plug is pulled.
 
-| File               | Holds                                            |
-| ------------------ | ------------------------------------------------ |
-| `discogs.json`     | The releases, as fetched, with when and for whom |
-| `durations.json`   | Observed durations                               |
-| `musicbrainz.json` | What was learned about works and durations       |
-| `places.json`      | Where each pressing plant is                     |
+| File               | Holds                                                                    |
+| ------------------ | ------------------------------------------------------------------------ |
+| `discogs.json`     | The releases, as fetched, with when the last full fetch was and for whom |
+| `durations.json`   | Observed durations                                                       |
+| `musicbrainz.json` | What was learned about works and durations                               |
+| `places.json`      | Where each pressing plant is                                             |
 
 ## Rate limits
 

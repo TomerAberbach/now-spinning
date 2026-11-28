@@ -24,10 +24,10 @@ def release_cache_path(cache_dir: Path) -> Path:
 class Fetched:
     published: AsPublished
     fetched_at: datetime | None
-    """None where it was not kept."""
+    """When the last full fetch ended, or None where that was not kept."""
 
     def age_s(self, now: datetime) -> float:
-        """Infinite where when it was fetched was not kept."""
+        """Infinite where ``fetched_at`` is None."""
         if self.fetched_at is None:
             return math.inf
         return max(0.0, (now - self.fetched_at).total_seconds())
