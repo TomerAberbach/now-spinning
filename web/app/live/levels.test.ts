@@ -6,6 +6,11 @@ const batch = (number: number, ...dbfs: number[]) => ({
   period_ms: 1000,
   dbfs,
 })
+const level = (at: number, dbfs: number, periodMs = 1000) => ({
+  at,
+  dbfs,
+  periodMs,
+})
 
 test(`a batch's levels are placed back from when it was heard`, () => {
   const { levels } = levelsAfter(NO_LEVELS, {
@@ -13,10 +18,7 @@ test(`a batch's levels are placed back from when it was heard`, () => {
     at: 5000,
   })
 
-  expect(levels).toStrictEqual([
-    { at: 4000, dbfs: -30 },
-    { at: 5000, dbfs: -20 },
-  ])
+  expect(levels).toStrictEqual([level(4000, -30), level(5000, -20)])
 })
 
 test(`a batch repeated adds nothing`, () => {
@@ -37,10 +39,7 @@ test(`levels older than a minute are dropped`, () => {
 
 test(`the newest level is drawn at the right, louder higher`, () => {
   const path = levelsPath(
-    [
-      { at: 57_000, dbfs: -110 },
-      { at: 60_000, dbfs: 0 },
-    ],
+    [level(57_000, -110), level(60_000, 0)],
     60_000,
     100,
     50,
@@ -50,17 +49,20 @@ test(`the newest level is drawn at the right, louder higher`, () => {
 })
 
 test(`the line is broken where nothing was heard`, () => {
+  const path = levelsPath([level(0, 0), level(60_000, 0)], 60_000, 100, 50)
+
+  expect(path).toBe(`M0.0 0.0M100.0 0.0`)
+})
+
+test(`levels measured further apart are joined`, () => {
   const path = levelsPath(
-    [
-      { at: 0, dbfs: 0 },
-      { at: 60_000, dbfs: 0 },
-    ],
+    [level(50_000, 0, 10_000), level(60_000, 0, 10_000)],
     60_000,
-    100,
+    60,
     50,
   )
 
-  expect(path).toBe(`M0.0 0.0M100.0 0.0`)
+  expect(path).toBe(`M50.0 0.0L60.0 0.0`)
 })
 
 test(`a level below the range is drawn at its bottom`, () => {

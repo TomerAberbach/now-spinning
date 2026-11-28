@@ -1,6 +1,11 @@
 import type { LevelBatch } from '../api/answers.ts'
 
-export type Level = { at: number; dbfs: number }
+export type Level = {
+  at: number
+  dbfs: number
+  /** How far apart its batch's levels are */
+  periodMs: number
+}
 
 export type Levels = {
   /** The number of the last batch taken in */
@@ -26,6 +31,7 @@ export const levelsAfter = (
   const added = batch.dbfs.map((dbfs, index) => ({
     at: at - (batch.dbfs.length - 1 - index) * batch.period_ms,
     dbfs,
+    periodMs: batch.period_ms,
   }))
   const firstAt = added[0]?.at ?? at
   return {
@@ -38,8 +44,9 @@ export const levelsAfter = (
 
 const QUIETEST = -110
 const LOUDEST = 0
-/** A longer stretch between levels is one nothing was heard in */
-const GAP_MS = 3500
+/** How much longer than their period levels are apart where a batch was late or
+ * missed. A longer stretch is one nothing was heard in */
+const LATE_MS = 2500
 
 /** A line of the levels over the last minute, the newest at the right, broken
  * where none were heard */
@@ -50,9 +57,10 @@ export const levelsPath = (
   height: number,
 ): string =>
   levels
-    .map(({ at, dbfs }, index) => {
+    .map(({ at, dbfs, periodMs }, index) => {
       const previous = levels[index - 1]
-      const isStart = previous === undefined || at - previous.at > GAP_MS
+      const isStart =
+        previous === undefined || at - previous.at > periodMs + LATE_MS
       const across = width * (1 - (now - at) / SPAN_MS)
       return `${isStart ? `M` : `L`}${across.toFixed(1)} ${levelHeight(dbfs, height).toFixed(1)}`
     })
