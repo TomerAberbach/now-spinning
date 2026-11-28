@@ -6,8 +6,8 @@ import logging
 import os
 import signal
 import sys
-from collections.abc import Callable, Coroutine
-from contextlib import AsyncExitStack, aclosing
+from collections.abc import Callable, Coroutine, Iterable
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, aclosing
 from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeVar
@@ -45,7 +45,6 @@ from .audio.recorder import (
 from .audio.source import AudioSource, AudioStalledError
 from .clock import utc_now
 from .collection import build_collection, durations_report
-from .collection.collection import Collection
 from .collection.live import LiveCollection
 from .collection.places import PlaceLocator
 from .config import Config, load_config
@@ -57,7 +56,6 @@ from .control import (
     QueueReply,
     RecordingReply,
     RequestNotUnderstood,
-    ScreenControl,
     ScreenQueued,
     ScreenRefused,
     ScreenReply,
@@ -76,7 +74,6 @@ from .install import (
 from .journal import JournalSnapshot, entries
 from .live_state import LiveObserver
 from .notify import build_dispatcher, build_eink_sink, build_locator
-from .notify.sinks import EventDispatcher
 from .process import Process, StopRequest, build_album_session, build_turntable
 from .renewal import (
     Renewable,
@@ -414,16 +411,30 @@ async def _fetch_and_run(
         block_ms=config.audio.block_ms,
         stop_request=stop_request,
     )
+    renewals = Renewals(
+        _renewals(config, collection, locator), live_observer.show_renewals
+    )
     await _run_process(
         process,
         notifier,
-        collection,
-        event_dispatcher,
-        recorder,
-        config.control_socket,
-        eink_sink,
-        live_observer,
-        Renewals(_renewals(config, collection, locator), live_observer.show_renewals),
+        (
+            collection,
+            # Entered after the collection the sinks read and before the process,
+            # so what the process reports while stopping still reaches them.
+            event_dispatcher,
+            live_observer,
+            renewals,
+            # The recorder exits first, so a recording cut short is saved while its
+            # client is still connected to hear so.
+            ControlServer(
+                config.control_socket,
+                recorder,
+                live_observer,
+                renewals,
+                screens=eink_sink,
+            ),
+            recorder,
+        ),
     )
 
 
@@ -526,29 +537,12 @@ def _audio_source(
 async def _run_process(
     process: Process,
     notifier: ServiceNotifier,
-    collection: Collection,
-    event_dispatcher: EventDispatcher,
-    recorder: Recorder,
-    control_socket: Path,
-    screens: ScreenControl | None,
-    live_observer: LiveObserver,
-    renewals: Renewals,
+    lifetimes: Iterable[AbstractAsyncContextManager[object]],
 ) -> None:
+    """Enters ``lifetimes`` in order, and exits them in reverse."""
     async with AsyncExitStack() as exit_stack:
-        await exit_stack.enter_async_context(collection)
-        # Entered after the collection the sinks read and before the process,
-        # so what the process reports while stopping still reaches them.
-        await exit_stack.enter_async_context(event_dispatcher)
-        await exit_stack.enter_async_context(live_observer)
-        await exit_stack.enter_async_context(renewals)
-        # The recorder exits first, so a recording cut short is saved while its
-        # client is still connected to hear so.
-        await exit_stack.enter_async_context(
-            ControlServer(
-                control_socket, recorder, live_observer, renewals, screens=screens
-            )
-        )
-        await exit_stack.enter_async_context(recorder)
+        for lifetime in lifetimes:
+            await exit_stack.enter_async_context(lifetime)
         notifier.ready()
         try:
             await process.run(heartbeat=notifier.ping)
