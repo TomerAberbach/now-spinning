@@ -107,6 +107,27 @@ async def test_a_change_from_another_origin_is_refused(
     assert response.status_code == 403
 
 
+@pytest.mark.parametrize(
+    ("method", "headers", "client"),
+    [
+        ("GET", {"Host": "localhost"}, "8.8.8.8"),
+        ("GET", {"Host": "evil.example"}, "192.168.4.20"),
+        (
+            "POST",
+            {"Host": "localhost", "Origin": "http://evil.example"},
+            "192.168.4.20",
+        ),
+    ],
+    ids=["beyond the network", "another name", "another origin"],
+)
+async def test_a_refusal_answers_its_reason_as_json(
+    method: str, headers: dict[str, str], client: str
+) -> None:
+    response = await requested(method, headers, client=client)
+
+    assert response.json()["detail"]
+
+
 @pytest.mark.parametrize("host", ["turntable.local", "evil.example"])
 async def test_every_answer_shuts_other_origins_out(host: str) -> None:
     response = await requested("GET", {"Host": host})

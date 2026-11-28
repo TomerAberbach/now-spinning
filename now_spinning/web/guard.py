@@ -10,8 +10,10 @@ from collections.abc import Iterable
 from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers, MutableHeaders
-from starlette.responses import PlainTextResponse
+from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from .answers import refused
 
 
 def own_hosts() -> frozenset[str]:
@@ -43,15 +45,15 @@ class Guard:
         app = self._app if refusal is None else refusal
         await app(scope, receive, send_with_headers)
 
-    def _refusal(self, scope: Scope) -> PlainTextResponse | None:
+    def _refusal(self, scope: Scope) -> Response | None:
         client = scope.get("client")
         if client is None or not _on_the_network(client[0]):
-            return PlainTextResponse("Not on this network", status_code=403)
+            return refused(403, "not on this network")
         headers = Headers(scope=scope)
         if not self._is_own(headers.getlist("host")):
-            return PlainTextResponse("Unknown host", status_code=421)
+            return refused(421, "unknown host")
         if scope["method"] not in _SAFE_METHODS and not _same_origin(headers):
-            return PlainTextResponse("Cross-origin change", status_code=403)
+            return refused(403, "cross-origin change")
         return None
 
     def _is_own(self, hosts: list[str]) -> bool:
