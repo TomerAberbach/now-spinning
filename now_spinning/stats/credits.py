@@ -28,18 +28,20 @@ def in_order_of_release(releases: Sequence[Release]) -> list[Release]:
 
 def shared_credits(releases: Sequence[Release]) -> list[SharedCredit]:
     """Each name credited on more than one of ``releases``: a person in a
-    track's personnel or a company that did a stage of the record's making."""
+    track's personnel or a company that did a stage of the record's making.
+    The name on the most comes first, and names on as many by name."""
     indexes: dict[tuple[str, str], list[int]] = {}
     names: dict[tuple[str, str], str] = {}
     for at, release in enumerate(releases):
         for key, name in _credited_names(release).items():
             indexes.setdefault(key, []).append(at)
             names[key] = name
-    return [
+    shared = [
         SharedCredit(names[key], tuple(at))
         for key, at in indexes.items()
         if len(at) > 1
     ]
+    return sorted(shared, key=lambda credit: (-len(credit.indexes), credit.name))
 
 
 def _credited_names(release: Release) -> dict[tuple[str, str], str]:

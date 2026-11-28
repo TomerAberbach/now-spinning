@@ -448,7 +448,7 @@ def connections_screen(releases: Sequence[Release]) -> ConnectionsScreen | None:
     shared = shared_credits(ordered)
     if not shared:
         return None
-    top = max(shared, key=lambda credit: (len(credit.indexes), credit.name))
+    top = shared[0]
     weights: dict[tuple[int, int], int] = {}
     marked: set[tuple[int, int]] = set()
     for credit in shared:

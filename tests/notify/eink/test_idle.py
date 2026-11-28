@@ -1018,11 +1018,11 @@ def test_each_record_a_name_is_credited_on_joins_the_next_one_it_is_on() -> None
 
     assert screen == ConnectionsScreen(
         heading="3 of 4 records share a credit with another",
-        subheading="Paul Chambers is credited on 2, drawn in black.",
+        subheading="Bill Evans is credited on 2, drawn in black.",
         releases=4,
         arcs=(
-            Arc(0, 1, shared=1, marked=True),
-            Arc(0, 2, shared=1, marked=False),
+            Arc(0, 1, shared=1, marked=False),
+            Arc(0, 2, shared=1, marked=True),
         ),
         decades=((0, "1950s"), (1, "1960s"), (3, "1970s")),
     )
@@ -1037,6 +1037,16 @@ def test_a_studio_links_records_by_its_discogs_id() -> None:
 
     assert screen is not None
     assert screen.subheading == "Van Gelder Studio is credited on 2, drawn in black."
+
+
+def test_of_the_names_on_as_many_records_the_first_by_name_is_drawn_in_black() -> None:
+    first = _credited(1958, "Moanin'", "Lee Morgan", "Art Blakey")
+    second = _credited(1959, "Blue Train", "Lee Morgan", "Art Blakey")
+
+    screen = connections_screen([first, second])
+
+    assert screen is not None
+    assert screen.subheading == "Art Blakey is credited on 2, drawn in black."
 
 
 def test_records_that_share_no_credit_have_no_connections_screen() -> None:

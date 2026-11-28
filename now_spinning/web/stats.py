@@ -281,9 +281,6 @@ def _release_stats(
 
 def _connections(read: CollectionRead) -> Response:
     ordered = in_order_of_release(read.releases)
-    credits = sorted(
-        shared_credits(ordered), key=lambda one: (-len(one.indexes), one.name)
-    )
     return answered(
         ConnectionsAnswer(
             releases=tuple(
@@ -297,7 +294,7 @@ def _connections(read: CollectionRead) -> Response:
             ),
             credits=tuple(
                 CreditAnswer(name=credit.name, indexes=credit.indexes)
-                for credit in credits
+                for credit in shared_credits(ordered)
             ),
         )
     )
