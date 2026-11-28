@@ -113,7 +113,6 @@ class EventDispatcher(EventOutlet):
         self._enricher = enricher
         self._enrich_deadline_s = enrich_deadline_s
         self._stop_deadline_s = stop_deadline_s
-        self._opened: list[EventSink] = []
         self._queue: deque[PlaybackEvent] = deque()
         self._draining: asyncio.Task[None] | None = None
 
@@ -124,8 +123,6 @@ class EventDispatcher(EventOutlet):
             except Exception as error:
                 self._failed(sink, "start", error)
                 self._sinks.remove(sink)
-            else:
-                self._opened.append(sink)
         return self
 
     async def __aexit__(
@@ -148,8 +145,7 @@ class EventDispatcher(EventOutlet):
             journal.write(entries.OffloadFailed.of(error, task="dispatch"))
         finally:
             remaining = max(0.0, self._stop_deadline_s - (loop.time() - started))
-            opened, self._opened = self._opened, []
-            await asyncio.gather(*(self._stop(sink, remaining) for sink in opened))
+            await asyncio.gather(*(self._stop(sink, remaining) for sink in self._sinks))
 
     async def drain(self) -> None:
         draining = self._draining
