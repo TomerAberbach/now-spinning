@@ -9,7 +9,7 @@ import type {
   SideOver,
   TrackPlaying,
 } from '../api/answers.ts'
-import { AudioSheet } from '../components/audio-sheet.tsx'
+import { Audio, AudioSheet } from '../components/audio-sheet.tsx'
 import { BUTTON, CHIP, QUIET_BUTTON } from '../components/classes.ts'
 import { Cover } from '../components/cover.tsx'
 import {
@@ -21,16 +21,19 @@ import {
   Warning,
 } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
-import { clock, timeOfDay } from '../format/format.ts'
+import { ReleaseLink } from '../components/release-link.tsx'
+import { useIsWide } from '../components/use-is-wide.ts'
+import { clock, isoDay, longDay, timeOfDay } from '../format/format.ts'
 import { lastHeard } from '../live/connection.ts'
 import { useConnection } from '../live/live-provider.tsx'
+import { useIdle } from '../live/use-idle.ts'
 import { useNow } from '../live/use-now.ts'
 
 const Now = () => {
   const { connection, retry } = useConnection()
   const heard = lastHeard(connection)
   return (
-    <Page title='Now'>
+    <Page title='Now' isWide>
       {connection.state === `offline` || connection.state === `stopped` ? (
         <Warning
           title={
@@ -68,21 +71,33 @@ export default Now
 
 const Playing = ({ live, isLive }: { live: LiveState; isLive: boolean }) => {
   const [isAudioOpen, setIsAudioOpen] = useState(false)
+  const isWide = useIsWide()
   return (
-    <>
-      <PlayingNow live={live} isLive={isLive} />
-      <Button
-        className={`${CHIP} self-start`}
-        onPress={() => setIsAudioOpen(true)}
-      >
-        Audio
-      </Button>
-      <AudioSheet
-        audio={live.audio}
-        isOpen={isAudioOpen}
-        onOpenChange={setIsAudioOpen}
-      />
-    </>
+    <div className='flex flex-col gap-3.5 lg:grid lg:grid-cols-[1fr_18rem] lg:items-start lg:gap-10'>
+      <div className='flex flex-col gap-3.5'>
+        <PlayingNow live={live} isLive={isLive} />
+      </div>
+      {isWide ? (
+        <section className='flex flex-col gap-3.5'>
+          <h2 className='font-display text-2xl'>Audio</h2>
+          <Audio audio={live.audio} />
+        </section>
+      ) : (
+        <>
+          <Button
+            className={`${CHIP} self-start`}
+            onPress={() => setIsAudioOpen(true)}
+          >
+            Audio
+          </Button>
+          <AudioSheet
+            audio={live.audio}
+            isOpen={isAudioOpen}
+            onOpenChange={setIsAudioOpen}
+          />
+        </>
+      )}
+    </div>
   )
 }
 
@@ -107,12 +122,31 @@ const PlayingNow = ({ live, isLive }: { live: LiveState; isLive: boolean }) => {
     case `record_ended`:
       return <Ended playing={playing} />
     case `nothing`:
-      return (
-        <Empty title='Nothing playing'>
-          <PickLink />
-        </Empty>
-      )
+      return <Idle />
   }
+}
+
+/** The last record and what to put on, as last suggested or as ranked now */
+const Idle = () => {
+  const idle = useIdle()
+  const last = idle?.last ?? null
+  return (
+    <>
+      <h2 className='font-display text-3xl'>Nothing playing</h2>
+      {last === null ? null : (
+        <p className='text-muted'>
+          Last: {last.title}, {longDay(isoDay(new Date(last.started_at)))}
+        </p>
+      )}
+      {idle?.suggested ? (
+        <Note>
+          <Label>Suggestion</Label>
+          <ReleaseLink release={idle.suggested} />
+        </Note>
+      ) : null}
+      <PickLink after={last?.discogs_id ?? undefined} />
+    </>
+  )
 }
 
 const Track = ({
@@ -269,24 +303,7 @@ const Ended = ({ playing }: { playing: SideOver | RecordOver }) => {
               ? `If you don’t flip it`
               : `Suggestion`}
           </Label>
-          <Link
-            to={`/collection/${ending.suggestion.release.discogs_id}`}
-            className='flex items-center gap-3 text-ink no-underline'
-          >
-            <Cover
-              src={ending.suggestion.release.cover_image}
-              title={ending.suggestion.release.title}
-              className='size-18'
-            />
-            <span className='flex min-w-0 flex-col gap-1'>
-              <span className='font-display text-2xl'>
-                {ending.suggestion.release.title}
-              </span>
-              <span className='text-muted'>
-                {ending.suggestion.release.artist}
-              </span>
-            </span>
-          </Link>
+          <ReleaseLink release={ending.suggestion.release} />
         </Note>
       )}
       <PickLink after={ending.release.discogs_id} />

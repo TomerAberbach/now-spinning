@@ -7,8 +7,8 @@ import {
   ModalOverlay,
 } from 'react-aria-components'
 
-/** A dialog that rises from the bottom, closed by its button, Escape or a tap
- * outside */
+/** A dialog that rises from the bottom, or beside the page on a wide screen,
+ * closed by its button, Escape or a tap outside */
 export const Sheet = ({
   title,
   children,
@@ -24,9 +24,9 @@ export const Sheet = ({
     isDismissable
     isOpen={isOpen}
     onOpenChange={onOpenChange}
-    className='fixed inset-0 z-10 flex items-end justify-center bg-ink/45 pt-12 sm:items-center'
+    className='fixed inset-0 z-10 flex items-end justify-center bg-ink/45 pt-12 lg:items-stretch lg:justify-end lg:pt-0'
   >
-    <Modal className='max-h-full w-full max-w-xl overflow-y-auto border-t-2 border-ink bg-white p-5 sm:border-2'>
+    <Modal className='max-h-full w-full max-w-xl overflow-y-auto border-t-2 border-ink bg-white p-5 lg:max-w-md lg:border-t-0 lg:border-l-2'>
       <Dialog className='flex flex-col gap-3.5 outline-none'>
         <div className='flex items-center justify-between'>
           <Heading slot='title' className='font-display text-2xl'>

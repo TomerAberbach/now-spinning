@@ -51,9 +51,19 @@ export interface AudioState {
   turntable: string;
   level_dbfs: number | null;
   floor_dbfs: number | null;
+  levels: LevelBatch | null;
   dropped_blocks: number;
   identify: IdentifyProgress | null;
   not_in_collection: Unowned | null;
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "LevelBatch".
+ */
+export interface LevelBatch {
+  number: number;
+  period_ms: number;
+  dbfs: number[];
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema

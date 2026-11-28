@@ -11,6 +11,7 @@ from now_spinning.live_state import (
     AudioState,
     BetweenTracks,
     IdentifyProgress,
+    LevelBatch,
     LiveObserver,
     LiveState,
     NothingPlaying,
@@ -55,7 +56,11 @@ def transitioned(to_state: str) -> Entry:
         ),
         (
             entries.Levels(block_ms=100, dbfs=(-40.0, -30.0), floor=-80.0),
-            AudioState(level_dbfs=-30.0, floor_dbfs=-80.0),
+            AudioState(
+                level_dbfs=-30.0,
+                floor_dbfs=-80.0,
+                levels=LevelBatch(1, 100, (-40.0, -30.0)),
+            ),
         ),
         (
             entries.IdentifyUnrecognized(attempt=1),
@@ -236,3 +241,14 @@ ASKED_AGAIN = entries.IdentifyRequest(
     clip_end_t=Elapsed(1.0),
     bytes=1,
 )
+
+
+def test_each_batch_of_levels_is_numbered_apart_from_the_last() -> None:
+    levels = entries.Levels(block_ms=100, dbfs=(-40.0,), floor=-80.0)
+
+    once = after(LiveState(), levels)
+    twice = after(once, levels)
+
+    assert [
+        state.audio.levels.number for state in (once, twice) if state.audio.levels
+    ] == [1, 2]

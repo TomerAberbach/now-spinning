@@ -47,12 +47,24 @@ class AudioState:
     level_dbfs: float | None = None
     """As last journaled, and None before the first."""
     floor_dbfs: float | None = None
+    levels: LevelBatch | None = None
+    """The levels last journaled, where the level trace is on."""
     dropped_blocks: int = 0
     identify: IdentifyProgress | None = None
     """Of this playback's last identify, and None before its first."""
     not_in_collection: Unowned | None = None
     """What the last answer named, where it is of no release in the collection. Kept
     when the attempts run out after it."""
+
+
+@dataclass(frozen=True)
+class LevelBatch:
+    number: int
+    """Counted from 1, so a reader tells new levels from the same repeated."""
+    period_ms: int
+    """How far apart the levels are."""
+    dbfs: tuple[float, ...]
+    """Oldest first."""
 
 
 @dataclass(frozen=True)
@@ -183,8 +195,14 @@ def _audio_after(audio: AudioState, entry: Entry) -> AudioState:
                     None if entry.to_state == "idle" else audio.not_in_collection
                 ),
             )
-        case entries.Levels(dbfs=dbfs, floor=floor):
-            return replace(audio, level_dbfs=dbfs[-1], floor_dbfs=floor)
+        case entries.Levels(block_ms=block_ms, dbfs=dbfs, floor=floor):
+            number = 1 if audio.levels is None else audio.levels.number + 1
+            return replace(
+                audio,
+                level_dbfs=dbfs[-1],
+                floor_dbfs=floor,
+                levels=LevelBatch(number, block_ms, dbfs),
+            )
         case entries.AudioDroppedBlocks(total=total):
             return replace(audio, dropped_blocks=total)
         case (

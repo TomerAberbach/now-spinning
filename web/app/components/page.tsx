@@ -6,16 +6,20 @@ import { useConnection } from '../live/live-provider.tsx'
 /** A page's header, content and tabs */
 export const Page = ({
   title,
+  isWide = false,
   children,
 }: {
   title: string
+  /** Whether a wide screen is used in full */
+  isWide?: boolean
   children: ReactNode
 }) => (
   <>
     <title>{`${title} | Now Spinning`}</title>
     <header className='sticky top-0 z-1 border-b border-line bg-paper'>
-      <div className='mx-auto flex h-14 w-full max-w-3xl items-center gap-2.5 pr-3 pl-5'>
+      <div className='mx-auto flex h-14 w-full max-w-6xl items-center gap-2.5 pr-3 pl-5'>
         <h1 className='flex-1 truncate font-display text-2xl'>{title}</h1>
+        <Tabs className='hidden gap-6 lg:flex' tabClassName='h-14' />
         <ConnectionStatus />
         <Link
           to='/data'
@@ -26,10 +30,18 @@ export const Page = ({
         </Link>
       </div>
     </header>
-    <main className='mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3.5 px-5 pt-4 pb-28'>
+    <main
+      className={`mx-auto flex w-full flex-1 flex-col gap-3.5 px-5 pt-4 pb-28 lg:pt-8 lg:pb-8 ${isWide ? `max-w-6xl` : `max-w-3xl`}`}
+    >
       {children}
     </main>
-    <Tabs />
+    <div className='fixed inset-x-0 bottom-0 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] lg:hidden'>
+      <Tabs
+        className='mx-auto grid h-16 w-full max-w-3xl grid-cols-4'
+        tabClassName='flex-col text-xs'
+        hasIcons
+      />
+    </div>
   </>
 )
 
@@ -54,24 +66,27 @@ const STATUS: Record<Connection[`state`], string> = {
   offline: `Offline`,
 }
 
-const Tabs = () => (
-  <nav
-    aria-label='Pages'
-    className='fixed inset-x-0 bottom-0 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)]'
-  >
-    <div className='mx-auto grid h-16 w-full max-w-3xl grid-cols-4'>
-      {TABS.map(({ to, label, path }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={to === `/`}
-          className='flex flex-col items-center justify-center gap-1 border-t-3 border-transparent text-xs text-muted no-underline aria-[current=page]:border-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink'
-        >
-          <Icon path={path} />
-          {label}
-        </NavLink>
-      ))}
-    </div>
+const Tabs = ({
+  className,
+  tabClassName,
+  hasIcons = false,
+}: {
+  className: string
+  tabClassName: string
+  hasIcons?: boolean
+}) => (
+  <nav aria-label='Pages' className={className}>
+    {TABS.map(({ to, label, path }) => (
+      <NavLink
+        key={to}
+        to={to}
+        end={to === `/`}
+        className={`${tabClassName} flex items-center justify-center gap-1 border-t-3 border-transparent text-muted no-underline aria-[current=page]:border-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink`}
+      >
+        {hasIcons ? <Icon path={path} /> : null}
+        {label}
+      </NavLink>
+    ))}
   </nav>
 )
 

@@ -8,6 +8,7 @@ import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from now_spinning import journal
 from now_spinning.audio.recorder import Recorder
 from now_spinning.collection.cache import JsonReleaseCache, release_cache_path
 from now_spinning.collection.release import (
@@ -32,6 +33,7 @@ from now_spinning.control import (
 from now_spinning.history.lines import write_listen, write_playback
 from now_spinning.history.listens import Identity, Listen, Playback
 from now_spinning.idle_slot import IdleSlot
+from now_spinning.journal.entries import Levels
 from now_spinning.live_state import LiveObserver, PanelStatus
 from now_spinning.playback import NowPlayingSnapshot, TrackIdentified, TrackInfo
 from now_spinning.progress import Report
@@ -149,6 +151,7 @@ async def listen(config: Config, release: Release) -> None:
             )
         )
         screens.publish()
+        journal.write(Levels(block_ms=100, dbfs=(-24.0,), floor=-71.0))
         await asyncio.Event().wait()
 
 

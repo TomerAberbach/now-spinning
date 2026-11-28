@@ -80,6 +80,24 @@ test(`a day is jumped to in the timeline`, async ({ page }) => {
   await expect(page).not.toHaveURL(/to=/u)
 })
 
+test(`the level heard is drawn in the audio sheet`, async ({ page }) => {
+  await page.goto(`/`)
+  await page.getByRole(`button`, { name: `Audio` }).click()
+
+  await expect(page.getByRole(`dialog`).getByText(`Last 60 s.`)).toBeVisible()
+})
+
+test(`a wide screen has its tabs on top and the audio beside`, async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto(`/`)
+
+  await expect(page.getByRole(`heading`, { name: `Audio` })).toBeVisible()
+  await page.getByRole(`link`, { name: `Panel` }).click()
+  await expect(page).toHaveURL(/panel/u)
+})
+
 test(`suggestions are narrowed to a side's length`, async ({ page }) => {
   await page.goto(`/pick`)
   await page.getByRole(`radio`, { name: `A side in 15 min` }).click()

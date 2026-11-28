@@ -8,6 +8,7 @@ const LIVE: LiveState = {
     turntable: `idle`,
     level_dbfs: null,
     floor_dbfs: null,
+    levels: null,
     dropped_blocks: 0,
     identify: null,
     not_in_collection: null,

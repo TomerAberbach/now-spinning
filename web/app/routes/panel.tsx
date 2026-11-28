@@ -23,7 +23,7 @@ const Panel = () => {
   const { connection } = useConnection()
   const heard = lastHeard(connection)
   return (
-    <Page title='Panel'>
+    <Page title='Panel' isWide>
       {heard === null ? (
         connection.state === `connecting` ? (
           <Skeleton heights={[`h-64`, `h-12`, `h-12`]} />
@@ -121,7 +121,7 @@ const PanelControls = ({
               </p>
             </Note>
           ) : (
-            <div className='grid grid-cols-2 gap-2.5'>
+            <div className='grid grid-cols-2 gap-2.5 lg:grid-cols-3'>
               {SLOTS.map(({ slot, name }) => (
                 <Button
                   key={slot}

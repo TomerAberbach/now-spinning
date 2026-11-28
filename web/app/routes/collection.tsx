@@ -52,7 +52,7 @@ const Collection = ({ loaderData: { releases } }: Route.ComponentProps) => {
     )
   }
   return (
-    <Page title='Collection'>
+    <Page title='Collection' isWide>
       <SearchField
         aria-label='Search records, people and studios'
         value={query}
@@ -153,7 +153,7 @@ const Releases = ({ releases }: { releases: readonly ReleaseSummary[] }) => (
     <p className='font-mono text-sm text-muted'>
       {counted(releases.length, `record`)}
     </p>
-    <ul>
+    <ul className='lg:grid lg:grid-cols-2 lg:gap-x-10'>
       {releases.map(release => (
         <ReleaseRow key={release.discogs_id} release={release}>
           {release.last_played_at === null
