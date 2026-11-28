@@ -33,6 +33,7 @@ from ...thread import to_thread
 from ...units import Units
 from .cities import city_as_far
 from .screen import (
+    WEEKS,
     Arc,
     BlankScreen,
     ClockScreen,
@@ -315,10 +316,6 @@ def listening_screen(
         first_day=first_day,
         minutes=minutes,
     )
-
-
-WEEKS = 52
-"""Before the current week, as a year of contributions is drawn."""
 
 
 class _NamedRange(NamedTuple):

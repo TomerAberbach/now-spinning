@@ -81,6 +81,10 @@ class ListeningScreen:
     """Minutes listened, one a day from ``first_day`` through today."""
 
 
+WEEKS = 52
+"""Before the current week, as a year of contributions is drawn."""
+
+
 @dataclass(frozen=True)
 class DistanceScreen:
     heading: str

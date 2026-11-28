@@ -9,8 +9,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from ..draw.cells import Legend, cell_of, draw_cell, shade_of
 from ..draw.text import draw_beside, draw_centered
 from ..draw.typeset import MONO, SERIF_DISPLAY, SERIF_TEXT, Typesetter
-from ..idle import WEEKS
-from ..screen import ListeningScreen
+from ..screen import WEEKS, ListeningScreen
 from .scale import HEADING_SIZE, LABEL_SIZE
 
 if TYPE_CHECKING:
