@@ -907,6 +907,34 @@ async def test_a_held_identification_is_dropped_once_playback_ends(
     assert _identified(under_test) == []
 
 
+async def test_a_span_begun_in_a_settled_run_out_ends_with_its_playback(
+    journal_file: Path,
+) -> None:
+    collection = _GrowingCollection()
+    under_test = await album_session_over(
+        collection, _CountingIdentifier(IDENTIFICATION)
+    )
+    await identify_once(under_test, 0.0)
+    await transition_at(
+        under_test, TurntableState.PLAYING, TurntableState.RUN_OUT, now=100.0
+    )
+    await under_test.album_session.step(112.0)
+    collection.finds_the_release(BOUGHT_TODAY)
+    await look_again_at(under_test, now=115.0)
+
+    await transition_at(
+        under_test, TurntableState.RUN_OUT, TurntableState.PLAYING, now=120.0
+    )
+
+    journal.close()
+    discarded = [
+        entry["reason"]
+        for path in sorted(journal_file.parent.glob("*.jsonl"))
+        for entry in of_kind(path, "duration.discarded")
+    ]
+    assert discarded == ["no_boundary"]
+
+
 async def test_a_refused_request_holds_no_identification_to_look_up_again() -> None:
     collection = _GrowingCollection(accepts_requests=False)
     under_test = await album_session_over(
