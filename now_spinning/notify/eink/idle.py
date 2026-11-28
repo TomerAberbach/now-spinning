@@ -565,9 +565,7 @@ def genres_screen(
     return GenresScreen(
         heading=_led_text(kept, ranked[0], year.text),
         subheading=", ".join(
-            f"{genre} {round(100 * sum(kept[genre]) / total)}%"
-            for genre in ranked[:3]
-            if genre in kept
+            f"{genre} {round(100 * sum(kept[genre]) / total)}%" for genre in ranked[:3]
         )
         + " of the time listened.",
         first_day=year.days.first_day,

@@ -314,17 +314,13 @@ def _text(fact: Fact | None) -> str | None:
     return None if fact is None else fact.text
 
 
-def is_end_of_side(screen: Screen | None) -> bool:
+def is_end_of_side(screen: Screen | None) -> TypeGuard[StatusScreen]:
     return isinstance(screen, StatusScreen) and screen.kind is StatusKind.END_OF_SIDE
 
 
 def is_end_of_record(screen: Screen | None) -> bool:
     """An end of side that asks for the next record."""
-    return (
-        isinstance(screen, StatusScreen)
-        and screen.kind is StatusKind.END_OF_SIDE
-        and screen.suggestion_line is not None
-    )
+    return is_end_of_side(screen) and screen.suggestion_line is not None
 
 
 def is_idle(screen: Screen | None) -> TypeGuard[IdleDrawable]:
