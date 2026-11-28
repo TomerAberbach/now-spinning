@@ -252,3 +252,27 @@ def stopped_reason(tmp_path: Path) -> dict[str, Any]:
     last = json.loads(journal_path.read_text().splitlines()[-1])
     assert last["kind"] == "process.stopped"
     return last
+
+
+def test_web_is_refused_while_it_is_off(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = tmp_path / "config.toml"
+    config_path.write_text("", encoding="utf-8")
+
+    status = main(["-c", str(config_path), "web"])
+
+    assert status == os.EX_CONFIG
+    assert "[web] is off" in capsys.readouterr().err
+
+
+def test_web_with_a_config_that_is_wrong_is_not_worth_starting_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = tmp_path / "config.toml"
+    config_path.write_text("[web]\nport = 0\n", encoding="utf-8")
+
+    status = main(["-c", str(config_path), "web"])
+
+    assert status == os.EX_CONFIG
+    assert "port" in capsys.readouterr().err

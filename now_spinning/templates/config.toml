@@ -176,6 +176,18 @@ enabled = true
 # is turned into a point once per plant, then kept in the cache directory
 # forever.
 
+[web]
+# A web app for phones on this network: what is playing, the panel, the history
+# and the collection. Anyone on the network may use it, with no login, and the
+# only changes it makes are to the panel's screen and to renew a cache. It runs
+# as a process of its own, `now-spinning web`, and needs the `web` extra. See
+# docs/web.md.
+enabled = false
+port = 8080
+# Names the app is reached by, beyond this machine's own name and its
+# addresses. A request addressed to any other name is refused.
+hosts = []
+
 [journal]
 # The session journal: one JSONL entry per thing that happens, on the audio's
 # own time base, and the source of every line the terminal shows. One file per

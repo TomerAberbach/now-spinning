@@ -24,9 +24,17 @@ def write_starting_files(config_path: Path) -> list[Path]:
 
 
 def service_unit(config_path: Path) -> str:
+    return _unit("now-spinning.service", config_path)
+
+
+def web_unit(config_path: Path) -> str:
+    return _unit("now-spinning-web.service", config_path)
+
+
+def _unit(name: str, config_path: Path) -> str:
     if not config_path.exists():
         raise NoInstall(config_path)
-    template = (_TEMPLATE_DIR / "now-spinning.service").read_text(encoding="utf-8")
+    template = (_TEMPLATE_DIR / name).read_text(encoding="utf-8")
     resolved = config_path.resolve()
     # systemd splits ExecStart on whitespace but takes the rest of a
     # WorkingDirectory line as one path, quotes included.

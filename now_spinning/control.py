@@ -9,7 +9,7 @@ import json
 import os
 import socket
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
@@ -422,6 +422,39 @@ def _single_reply(path: Path, request: dict[str, Any]) -> Reply:
     raise ValueError("the process closed the connection without a reply")
 
 
+class ControlClient:
+    """Asks a running process over its socket from a loop. Cancelling a call
+    closes its connection."""
+
+    def __init__(self, path: Path):
+        self._path = path
+
+    async def watch(self) -> AsyncGenerator[dict[str, Any], None]:
+        """The state now and at each change, until the process stops."""
+        async with contextlib.aclosing(self._replies({"watch": True})) as replies:
+            async for reply in replies:
+                yield _live(reply)
+
+    async def _replies(self, request: dict[str, Any]) -> AsyncGenerator[Reply, None]:
+        try:
+            reader, writer = await asyncio.open_unix_connection(
+                self._path, limit=_REPLY_LIMIT
+            )
+        except OSError as error:
+            raise NotListening(*error.args) from error
+        try:
+            writer.write(_encode_request(request))
+            await writer.drain()
+            async for line in reader:
+                yield _decode(as_object(json.loads(line)))
+        finally:
+            writer.transport.abort()
+
+
+_REPLY_LIMIT = 1 << 20
+"""Bytes in one reply's line."""
+
+
 class NotListening(OSError):
     """Nothing took the request at the socket's path."""
 
@@ -430,11 +463,15 @@ def _request(path: Path, request: dict[str, Any]) -> Iterator[Reply]:
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         connection.connect(str(path))
-        connection.sendall(json.dumps(request).encode() + b"\n")
+        connection.sendall(_encode_request(request))
     except OSError as error:
         connection.close()
         raise NotListening(*error.args) from error
     return _replies_on(connection)
+
+
+def _encode_request(request: dict[str, Any]) -> bytes:
+    return json.dumps(request).encode() + b"\n"
 
 
 def _replies_on(connection: socket.socket) -> Iterator[Reply]:

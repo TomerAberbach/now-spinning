@@ -344,6 +344,15 @@ class ControlUnavailable(Entry):
 
 
 @dataclass(frozen=True)
+class WebListening(Entry):
+    kind = "web.listening"
+    port: int
+
+    def message(self) -> str:
+        return "Serving the web app" + detail(port=self.port)
+
+
+@dataclass(frozen=True)
 class CollectionLoaded(Entry):
     kind = "collection.loaded"
     releases: int

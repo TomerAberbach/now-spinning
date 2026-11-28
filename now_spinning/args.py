@@ -26,6 +26,16 @@ class ServiceUnit:
 
 
 @dataclass(frozen=True)
+class Web:
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
+@dataclass(frozen=True)
+class WebUnit:
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
+@dataclass(frozen=True)
 class DurationsReport:
     config_path: str = DEFAULT_CONFIG_NAME
     verbose: bool = False
@@ -81,6 +91,8 @@ Args = (
     Run
     | Init
     | ServiceUnit
+    | Web
+    | WebUnit
     | DurationsReport
     | Record
     | Snapshot
@@ -124,6 +136,19 @@ def _parser() -> argparse.ArgumentParser:
         subparsers.add_parser(
             "service-unit",
             help="Print a systemd unit that runs this install, then exit",
+        ),
+        subcommand=True,
+    )
+    _add_config_argument(
+        subparsers.add_parser(
+            "web", help="Serve the web app to this machine's network"
+        ),
+        subcommand=True,
+    )
+    _add_config_argument(
+        subparsers.add_parser(
+            "web-unit",
+            help="Print a systemd unit that serves this install's web app, then exit",
         ),
         subcommand=True,
     )
@@ -237,6 +262,10 @@ def _args_of(parser: argparse.ArgumentParser, namespace: argparse.Namespace) -> 
             return Init(config_path)
         case "service-unit":
             return ServiceUnit(config_path)
+        case "web":
+            return Web(config_path)
+        case "web-unit":
+            return WebUnit(config_path)
         case "record":
             return Record(namespace.seconds, config_path=config_path)
         case "watch":

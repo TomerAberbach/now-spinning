@@ -161,6 +161,14 @@ the "Avoid" column is banned for that concept everywhere.
 | **Origin**                           | A company a record credits with a **stage** of its making, and where it is                                                                                      | Location, source                     |
 | **Stage**                            | A part of making a record that happens somewhere: recorded, mixed, mastered, cut, plated, pressed, printed                                                      | Step                                 |
 
+## Web app
+
+| Term                  | Definition                                                                | Avoid             |
+| --------------------- | ------------------------------------------------------------------------- | ----------------- |
+| **Web app**           | The pages a phone on the network opens, and the process that serves them  | Site, dashboard   |
+| **Web process**       | The process that serves the web app, apart from the one that listens      | Server (for this) |
+| **Listening process** | The process that runs over the audio source, where the two are contrasted | Service, backend  |
+
 ## Relationships
 
 - A **Process** spans any number of **Album sessions**; an **Album session** is

@@ -200,6 +200,7 @@ can go unseen.
 | --------------------- | ------- | ----------------------- |
 | `control.listening`   | debug   | `path`                  |
 | `control.unavailable` | warning | `path`, `detail`        |
+| `web.listening`       | info    | `port`                  |
 | `recording.requested` | info    | `record_s`              |
 | `recording.refused`   | warning | `reason`, `detail`      |
 | `wav.started`         | info    | `path`                  |

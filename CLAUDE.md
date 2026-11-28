@@ -92,6 +92,13 @@ now-spinning
 │   ├── history/              # The listening history: a line per listen, a file per month;
 │   │                         # lines.py writes and reads every line kind
 │   │
+│   ├── web/                  # The web app's process, apart from the one that listens. See
+│   │   │                     # docs/web.md
+│   │   ├── server.py         # uvicorn and its limits
+│   │   ├── app.py            # The routes
+│   │   ├── guard.py          # The checks on every request
+│   │   └── live.py           # The one watch of the listening process, shared by every client
+│   │
 │   └── notify/               # Where playback events go
 │       ├── sinks.py          # EventSink ABC + EventDispatcher
 │       ├── webhook.py        # The webhook sink
@@ -174,7 +181,7 @@ now-spinning
 ├── docs/                     # One document per feature, for a user: hardware, setup,
 │                             # running, audio-signal, turntable, identification, playhead,
 │                             # collection, durations, webhook, eink, history, facts,
-│                             # suggestions, journal, debugging. Code names go in each
+│                             # suggestions, journal, web, debugging. Code names go in each
 │                             # document's appendix, never inline
 ├── .claude/
 │   ├── skills/               # audit-journal, export-example and audit-recording
@@ -209,6 +216,7 @@ uv run now-spinning snapshot [<journal>]        # Its open journal, held entries
 uv run now-spinning next-screen                 # Show the panel's next idle screen now
 uv run now-spinning set-screen origins          # Show one idle screen now
 uv run now-spinning queue-screen origins        # Show it at the rotation's next move
+uv run now-spinning web                         # Serve the web app, where [web] is on
 uv run now-spinning renew works                 # Fill a cache again from its source
 uv run now-spinning -c other/config.toml        # An install in another directory
 uv run now-spinning durations-report            # Observed vs Discogs durations
@@ -362,6 +370,16 @@ scripts/replay-on-pi recordings/<name>.wav      # Replay it on the Pi with real 
   `__main__`'s `AsyncExitStack`), so construction stays loop-free and a test can
   build one with no loop running. `request_additions()` answers the generation
   to wait past, or `None` when nothing will come of it
+
+### The web app
+
+- The web process writes nothing and looks nothing up. It reads the install's
+  files, and a change goes to the listening process as a fixed control command.
+  Never relay a client's bytes to the socket, which also takes `record` and
+  `snapshot`. Never import `web/` from outside it but in `__main__`, because the
+  `web` extra is optional
+- Every answer passes through `web/guard.py`. A change is a `POST`, and a `GET`
+  changes nothing
 
 ### Interfaces
 

@@ -15,6 +15,8 @@ from now_spinning.args import (
     Snapshot,
     UnqueueScreen,
     Watch,
+    Web,
+    WebUnit,
     parse_args,
 )
 from now_spinning.idle_slot import IdleSlot
@@ -181,3 +183,11 @@ _POSITIONALS = {
     "renew": ["works"],
 }
 """What a subcommand takes before its flags."""
+
+
+def test_web_parses() -> None:
+    assert parse_args(["web"]) == Web(config_path="config.toml")
+
+
+def test_web_unit_parses() -> None:
+    assert parse_args(["-c", "other.toml", "web-unit"]) == WebUnit("other.toml")

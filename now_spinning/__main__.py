@@ -28,6 +28,8 @@ from .args import (
     Snapshot,
     UnqueueScreen,
     Watch,
+    Web,
+    WebUnit,
     parse_args,
 )
 from .audio import live_source, replay_source
@@ -66,7 +68,13 @@ from .control import (
 )
 from .identify import build_identifier
 from .identify.identification import Identifier
-from .install import NoInstall, how_to_run, service_unit, write_starting_files
+from .install import (
+    NoInstall,
+    how_to_run,
+    service_unit,
+    web_unit,
+    write_starting_files,
+)
 from .journal import JournalSnapshot, entries
 from .live_state import LiveObserver
 from .notify import build_dispatcher, build_eink_sink, build_locator
@@ -92,7 +100,11 @@ def main(argv: list[str] | None = None) -> int:
         case Init(config_path=config_path):
             return _init(Path(config_path))
         case ServiceUnit(config_path=config_path):
-            return _service_unit(Path(config_path))
+            return _printed_unit(service_unit, Path(config_path))
+        case Web(config_path=config_path):
+            return _web(config_path)
+        case WebUnit(config_path=config_path):
+            return _printed_unit(web_unit, Path(config_path))
         case DurationsReport() as report:
             return _durations_report(report)
         case Record() as record:
@@ -135,9 +147,9 @@ def _init(config_path: Path) -> int:
     return 0
 
 
-def _service_unit(config_path: Path) -> int:
+def _printed_unit(unit_for: Callable[[Path], str], config_path: Path) -> int:
     try:
-        unit = service_unit(config_path)
+        unit = unit_for(config_path)
     except NoInstall as error:
         print(
             f"{error}. Run: now-spinning init --config {config_path}",
@@ -146,6 +158,28 @@ def _service_unit(config_path: Path) -> int:
         return 1
     print(unit)
     return 0
+
+
+def _web(config_path: str) -> int:
+    _configure_logging(verbose=False)
+    try:
+        config = load_config(config_path)
+    except (FileNotFoundError, ValueError) as error:
+        # Starting again would read the same configuration.
+        print(f"The config is wrong: {error}", file=sys.stderr)
+        return os.EX_CONFIG
+    if not config.web.enabled:
+        print(f"[web] is off in {config_path}", file=sys.stderr)
+        return os.EX_CONFIG
+    try:
+        from .web.server import serve
+    except ModuleNotFoundError as error:
+        print(
+            f'The web app needs the web extra ({error}). Install "now-spinning[web]"',
+            file=sys.stderr,
+        )
+        return os.EX_CONFIG
+    return 0 if serve(config) else 1
 
 
 def _durations_report(report: DurationsReport) -> int:

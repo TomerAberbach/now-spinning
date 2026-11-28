@@ -192,6 +192,14 @@ class HomeConfig(_Strict):
         return (self.latitude, self.longitude)
 
 
+class WebConfig(_Strict):
+    enabled: bool = False
+    port: int = Field(default=8080, ge=1, le=65_535)
+    hosts: list[str] = []
+    """The names the web app is reached by, beyond this machine's own name and
+    its addresses."""
+
+
 class JournalConfig(_Strict):
     enabled: bool = False
     dir: Path = Path("journals")
@@ -236,6 +244,7 @@ class Config(_Strict):
     history: HistoryConfig = HistoryConfig()
     suggest: SuggestConfig = SuggestConfig()
     facts: FactsConfig = FactsConfig()
+    web: WebConfig = WebConfig()
     secrets: Secrets = Field(default_factory=lambda: Secrets.model_construct())
     """model_construct reads no environment, so a bare Config() carries nothing off the
     machine it was built on."""

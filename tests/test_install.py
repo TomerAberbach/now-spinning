@@ -10,6 +10,7 @@ from now_spinning.install import (
     NoInstall,
     how_to_run,
     service_unit,
+    web_unit,
     write_starting_files,
 )
 
@@ -86,6 +87,13 @@ def test_the_unit_names_the_config_it_was_given(tmp_path: Path) -> None:
     unit = service_unit(_config_at(tmp_path / "config.toml"))
 
     assert f"--config {tmp_path / 'config.toml'}" in unit
+    assert "@" not in unit
+
+
+def test_the_web_unit_serves_the_config_it_was_given(tmp_path: Path) -> None:
+    unit = web_unit(_config_at(tmp_path / "config.toml"))
+
+    assert _exec_start(unit)[-3:] == ["--config", str(tmp_path / "config.toml"), "web"]
     assert "@" not in unit
 
 

@@ -53,6 +53,7 @@ is read from:
 | `[history]`     | The listening history, a line per track played (optional)                                                                                        | [history.md](history.md)               |
 | `[suggest]`     | Suggesting the next record when a record ends (optional, needs the history)                                                                      | [suggestions.md](suggestions.md)       |
 | `[facts]`       | A fact about the record when a side ends (optional)                                                                                              | [facts.md](facts.md)                   |
+| `[web]`         | The web app and its port (optional)                                                                                                              | [web.md](web.md)                       |
 | `[journal]`     | The journal files, how many to keep, and the level trace                                                                                         | [journal.md](journal.md)               |
 
 The process validates the config on load, so on a contradiction such as a
@@ -72,6 +73,8 @@ now-spinning [-c PATH] queue-screen NAME
 now-spinning [-c PATH] unqueue-screen
 now-spinning [-c PATH] init
 now-spinning [-c PATH] service-unit
+now-spinning [-c PATH] web
+now-spinning [-c PATH] web-unit
 now-spinning [-c PATH] [-v] durations-report
 ```
 
@@ -94,6 +97,8 @@ subcommands do one thing and exit.
 | `unqueue-screen`      | Ask the running process to drop the queued idle screen. See [eink.md](eink.md)                                                                                                           |
 | `init`                | Write a starting `config.toml` and `.env` beside it, then print the command that runs the install                                                                                        |
 | `service-unit`        | Print a [systemd](https://en.wikipedia.org/wiki/Systemd) unit for the install, filled in from where it is run. Fails when the config is missing                                          |
+| `web`                 | Serve the web app to this machine's network until stopped. Exits with 78 where `[web]` is off or the `web` extra is missing. See [web.md](web.md)                                        |
+| `web-unit`            | Print a systemd unit that serves the install's web app. Fails when the config is missing                                                                                                 |
 | `durations-report`    | Print the observed track durations that are missing from or contradict Discogs. See [durations.md](durations.md)                                                                         |
 
 `-c` and `-v` may come before or after a subcommand. Only a run and
@@ -196,7 +201,7 @@ Observed durations are measured from what is played, so nothing renews them.
   running process through
 - `now_spinning/config.py`: the sections, their defaults and validators, and the
   rooting of relative paths at the config directory
-- `now_spinning/install.py`: `init` and `service-unit`
+- `now_spinning/install.py`: `init`, `service-unit` and `web-unit`
 - `now_spinning/service.py`: readiness, the watchdog pings (four per deadline),
   the start-deadline extension, the `STOPPING=1` notification, and the
   unset-clock warning
@@ -204,6 +209,6 @@ Observed durations are measured from what is played, so nothing renews them.
 - `now_spinning/audio/device.py` and `now_spinning/audio/wav.py`: the live and
   replayed sources, and the stall that exits with 1
 - `now_spinning/audio/recorder.py`: the recording `record` asks for
-- `now_spinning/templates/`: `config.toml`, `env` and `now-spinning.service`
+- `now_spinning/templates/`: `config.toml`, `env` and the units
 - `tests/test_args.py`, `tests/test_config.py`, `tests/test_install.py`,
   `tests/test_main.py`, `tests/test_service.py`

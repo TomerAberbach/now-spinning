@@ -1,0 +1,28 @@
+[Unit]
+Description=Now Spinning web app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+# Apart from now-spinning.service, so nothing here can disturb the listening.
+MemoryMax=384M
+CPUWeight=20
+Nice=10
+# The configuration is wrong, or [web] is off, and starting again changes
+# neither.
+RestartPreventExitStatus=78
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=0
+User=@USER@
+WorkingDirectory=@WORKDIR@
+ExecStart=@EXECUTABLE@ --config @CONFIG@ web
+# It writes nothing of its own.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

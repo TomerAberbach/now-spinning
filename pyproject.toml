@@ -56,6 +56,9 @@ eink = [
   "spidev; sys_platform == 'linux'",
   "waveshare-epaper==1.4.0; sys_platform == 'linux'",
 ]
+# The web process, `now-spinning web`. Its pictures of the panel's screens are
+# drawn with Pillow, so they need the eink extra too.
+web = ["starlette>=1.0", "uvicorn>=0.40"]
 
 [project.scripts]
 now-spinning = "now_spinning.__main__:main"
@@ -70,6 +73,8 @@ dev = [
   "pytest-asyncio>=1.4.0",
   "pytest-xdist>=3.8.0",
   "ruff>=0.6",
+  "starlette>=1.0",
+  "uvicorn>=0.40",
 ]
 
 [build-system]
