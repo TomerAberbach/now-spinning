@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from datetime import datetime
 
 from .fact import DAYS_PER_MONTH, FactContext, FactGroup, FactShape
@@ -123,7 +124,9 @@ def _months(earlier: datetime, later: datetime) -> int:
     return int((later - earlier).days / DAYS_PER_MONTH)
 
 
-_MIN_WAIT_DAYS = 90
+_MIN_WAIT_DAYS = math.ceil(3 * DAYS_PER_MONTH)
+"""Rounded up, so the shortest wait told reads as 3 months."""
+
 _MIN_TIME_OF_DAY_PLAYS = 4
 _MIN_HALF_SHARE = 0.8
 _MIN_PLAYS = 3

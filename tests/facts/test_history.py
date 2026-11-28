@@ -1,6 +1,8 @@
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from now_spinning.collection.release import Release
 from now_spinning.facts import FactContext
 from now_spinning.facts.history import (
@@ -81,12 +83,21 @@ def test_the_last_play_is_dated_in_the_listener_s_month() -> None:
     assert text == "Back on after 12 months; last played March 2024"
 
 
-def test_a_return_after_ninety_days_is_a_return_after_two_months() -> None:
+@pytest.mark.parametrize(
+    ("days", "text"),
+    [
+        (91, None),
+        (92, "Back on after 3 months; last played March 2024"),
+    ],
+)
+def test_a_return_is_told_from_three_months_on(days: int, text: str | None) -> None:
     history = history_in_window(r1=ReleasePlays(at=(at(0),)))
 
-    assert return_after_a_wait(
-        context_in_window(release(1), "A", history, now=at(90))
-    ) == ("Back on after 2 months; last played March 2024")
+    returned = return_after_a_wait(
+        context_in_window(release(1), "A", history, now=at(days))
+    )
+
+    assert returned == text
 
 
 def test_a_record_played_last_week_has_not_been_away() -> None:
