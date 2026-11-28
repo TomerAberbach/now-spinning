@@ -37,6 +37,17 @@ process cannot be reached. Every client shares one watch of that process.
 with, from the listening process. It is 404 before the first paint, 409 where
 the panel is off, and 503 where the listening process does not answer.
 
+## The collection
+
+| Request                    | What it answers                                                                   |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `GET /api/collection`      | Every release, with what it is searched by and its plays, and when it was fetched |
+| `GET /api/collection/{id}` | One release by its Discogs ID, with its tracklist, companies and plays            |
+
+Each is read from the caches as they are now, with the same durations the
+listening process tracks by. A cover is the Discogs image's address, which the
+phone loads itself.
+
 ## Changes
 
 | Request                        | What it does                                           |
@@ -66,11 +77,20 @@ or the `web` extra is missing.
 - `now_spinning/web/guard.py`: the checks on every request
 - `now_spinning/web/changes.py`: the changes, relayed to the listening process
 - `now_spinning/web/answers.py`: the shape of an answer and a refusal
-  \<<\<<\<<\< xksrovlv bfebb3cc "Change the panel and renew caches from the web"
-  (rebase destination)
+  \<<\<<\<<\< mmntssxy d97da328 "Show the panel's picture on the web" (rebased
+  revision) \<<\<<\<<< xksrovlv bfebb3cc "Change the panel and renew caches from
+  the web" (rebase destination)
 - `now_spinning/web/relay.py`: waiting on the listening process ||||||| yrzolkqq
   72ce26fd "Serve the live state to the network from a web process" (rebase
-  destination) =======
+  destination) ======= ||||||| mmntssxy d97da328 "Show the panel's picture on
+  the web" (rebased revision) =======
+- `now_spinning/web/install.py`: the history and the collection, as they are now
+- `now_spinning/web/collection.py`: the collection and one release
+- `now_spinning/collection/reader.py`: the collection another process keeps
+
+> > > > > > > qnvlvtmy 5e8769b9 "Answer the collection on the web" (rebased
+> > > > > > > revision)
+
 - `now_spinning/web/panel.py`: the panel's picture
 - `now_spinning/web/relay.py`: waiting on the listening process
 

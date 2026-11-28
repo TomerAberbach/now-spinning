@@ -13,7 +13,9 @@ from ..config import Config
 from ..control import ControlClient
 from .answers import Unknown, refused
 from .changes import change_routes
+from .collection import collection_routes
 from .guard import Guard, own_hosts
+from .install import Install
 from .live import LiveFeed
 from .panel import panel_routes
 from .relay import Unreachable
@@ -22,6 +24,7 @@ from .relay import Unreachable
 def build_app(config: Config) -> ASGIApp:
     control = ControlClient(config.control_socket)
     feed = LiveFeed(control)
+    install = Install(config)
 
     @asynccontextmanager
     async def lifespan(_: Starlette) -> AsyncGenerator[None, None]:
@@ -35,6 +38,7 @@ def build_app(config: Config) -> ASGIApp:
         routes=[
             Route("/api/live", live),
             *panel_routes(control),
+            *collection_routes(install),
             *change_routes(control),
         ],
         exception_handlers={Unreachable: _unreachable, Unknown: _unknown},

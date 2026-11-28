@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .. import journal
 from ..clock import utc_now
-from ..files import CacheFile, as_array, as_object, read_json
+from ..files import CacheFile, as_array, as_object, number, read_json
 from ..journal import entries
 from ..thread import to_thread
 from .release import Release, as_cached, from_cached
@@ -70,13 +71,23 @@ expires. A missing field otherwise loads as its default."""
 
 
 def read_cache(path: Path) -> list[Release]:
-    cached_releases = as_object(read_json(path)).get("releases")
+    return read_fetch(path)[0]
+
+
+def read_fetch(path: Path) -> tuple[list[Release], datetime | None]:
+    """The releases and when they were fetched, where that was kept."""
+    payload = as_object(read_json(path))
+    cached_releases = payload.get("releases")
     if cached_releases is None:
         raise ValueError(f"{path}: not a collection cache")
-    return [
-        from_cached(as_object(cached_release))
-        for cached_release in as_array(cached_releases)
-    ]
+    fetched_at = number(payload.get("fetched_at"))
+    return (
+        [
+            from_cached(as_object(cached_release))
+            for cached_release in as_array(cached_releases)
+        ],
+        None if fetched_at is None else datetime.fromtimestamp(fetched_at, UTC),
+    )
 
 
 async def load_or_fetch_collection(

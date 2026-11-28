@@ -69,6 +69,7 @@ now-spinning
 │   │   ├── matching.py       # Find: a query against the releases, readings likeliest first
 │   │   ├── release.py        # Release, Track and Company types
 │   │   ├── titles.py         # Title normalization
+│   │   ├── reader.py         # CollectionReader: the collection another process keeps
 │   │   ├── cache.py          # The JSON caches kept between processes
 │   │   ├── durations.py      # The observed-duration cache and overlay
 │   │   ├── work.py           # What a collection holds about works
@@ -99,6 +100,8 @@ now-spinning
 │   │   ├── guard.py          # The checks on every request
 │   │   ├── answers.py        # The shape of an answer and a refusal
 │   │   ├── changes.py        # The changes, relayed to the listening process
+│   │   ├── install.py        # The history and the collection, as they are now
+│   │   ├── collection.py     # The collection and one release
 │   │   ├── panel.py          # The panel's picture
 │   │   ├── relay.py          # Waiting on the listening process
 │   │   └── live.py           # The one watch of the listening process, shared by every client
