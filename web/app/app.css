@@ -46,7 +46,9 @@
 @utility focus-ring {
   @apply outline-none;
 
-  &[data-focus-visible] {
+  /* Only React Aria's controls have the attribute */
+  &[data-focus-visible],
+  &:focus-visible {
     @apply ring-2 ring-accent ring-offset-2;
   }
 }

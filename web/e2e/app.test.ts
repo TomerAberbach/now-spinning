@@ -142,6 +142,16 @@ test(`the days a chart counts over are chosen`, async ({ page }) => {
   await expect(page).toHaveURL(/days=30/u)
 })
 
+test(`a link focused from the keyboard is ringed`, async ({ page }) => {
+  await page.goto(`/history`)
+  await page.getByRole(`link`, { name: `Timeline` }).focus()
+  await page.keyboard.press(`Tab`)
+
+  const focused = page.getByRole(`link`, { name: `Stats` })
+  await expect(focused).toBeFocused()
+  await expect(focused).not.toHaveCSS(`box-shadow`, `none`)
+})
+
 test(`a page that doesn't exist says so`, async ({ page }) => {
   await page.goto(`/nowhere`)
 
