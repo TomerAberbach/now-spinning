@@ -1,12 +1,7 @@
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components'
 import { useSearchParams } from 'react-router'
-import type {
-  CollectionAnswer,
-  SuggestionAnswer,
-  SuggestionsAnswer,
-} from '../api/answers.ts'
+import type { SuggestionAnswer, SuggestionsAnswer } from '../api/answers.ts'
 import { fetchAnswer } from '../api/fetch-answer.ts'
-import { tagCounts } from '../collection/filters.ts'
 import { CHIP } from '../components/classes.ts'
 import { Empty } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
@@ -15,17 +10,12 @@ import { clock, counted, dayOf, minutesText } from '../format/format.ts'
 import { useSetParam } from '../routing.ts'
 import type { Route } from './+types/pick.ts'
 
-export const clientLoader = async ({ request }: Route.ClientLoaderArgs) => {
-  const [answer, { releases }] = await Promise.all([
-    fetchAnswer<SuggestionsAnswer>(
-      `/api/suggestions${new URL(request.url).search}`,
-    ),
-    fetchAnswer<CollectionAnswer>(`/api/collection`),
-  ])
-  return { answer, tags: tagCounts(releases).map(([tag]) => tag) }
-}
+export const clientLoader = ({ request }: Route.ClientLoaderArgs) =>
+  fetchAnswer<SuggestionsAnswer>(
+    `/api/suggestions${new URL(request.url).search}`,
+  )
 
-const Pick = ({ loaderData: { answer, tags } }: Route.ComponentProps) => {
+const Pick = ({ loaderData: answer }: Route.ComponentProps) => {
   const [params, setParams] = useSearchParams()
   const choose = useSetParam()
   return (
@@ -47,7 +37,7 @@ const Pick = ({ loaderData: { answer, tags } }: Route.ComponentProps) => {
       />
       <Choice
         label='Genre or style'
-        options={tags.map(tag => ({ id: tag, text: tag }))}
+        options={answer.tags.map(tag => ({ id: tag, text: tag }))}
         chosen={params.get(`tag`)}
         onChoose={tag => choose(`tag`, tag)}
       />

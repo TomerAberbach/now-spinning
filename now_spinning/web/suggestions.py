@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime, timedelta
 from typing import Annotated
 
@@ -63,6 +64,8 @@ class SuggestionsAnswer(BaseModel):
     """Whether suggestions are on."""
     suggestions: tuple[SuggestionAnswer, ...]
     """Best first."""
+    tags: tuple[str, ...]
+    """Every record's, the one on the most records first."""
     unknown: int
     """How many more would fit, were their durations known."""
 
@@ -74,7 +77,9 @@ def suggestion_routes(config: Config, install: Install) -> list[Route]:
         except ValidationError:
             return refused(400, "those are no choices of a suggestion")
         if not config.suggest.enabled:
-            return answered(SuggestionsAnswer(suggest=False, suggestions=(), unknown=0))
+            return answered(
+                SuggestionsAnswer(suggest=False, suggestions=(), tags=(), unknown=0)
+            )
         read = await install.collection()
         answer = await to_thread(
             _suggestions,
@@ -124,8 +129,14 @@ def _suggestions(
         suggestions=tuple(
             _answer(one, query.side_minutes) for one in ordered[:_SUGGESTIONS]
         ),
+        tags=_tags(releases),
         unknown=0 if query.unknown else sum(fit is None for _, fit in fits),
     )
+
+
+def _tags(releases: tuple[Release, ...]) -> tuple[str, ...]:
+    counts = Counter(tag for release in releases for tag in release.tags)
+    return tuple(sorted(counts, key=lambda tag: (-counts[tag], tag.casefold())))
 
 
 def _fits(release: Release, query: SuggestionsQuery) -> bool | None:

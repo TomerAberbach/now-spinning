@@ -12,7 +12,7 @@ const valuesOf = (release: ReleaseSummary, facet: Facet): readonly string[] => {
     case `artist`:
       return release.artist === null ? [] : [release.artist]
     case `tag`:
-      return [...new Set([...release.genres, ...release.styles])]
+      return release.tags
     case `decade`:
       return release.original_year === null
         ? []
@@ -43,10 +43,6 @@ export const facetCounts = (
           rightCount - leftCount || left.localeCompare(right),
       )
 }
-
-export const tagCounts = (
-  releases: readonly ReleaseSummary[],
-): [tag: string, count: number][] => facetCounts(releases, `tag`)
 
 export const filtered = (
   releases: readonly ReleaseSummary[],

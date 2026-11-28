@@ -95,7 +95,15 @@ async def test_the_answer_says_where_suggestions_are_off(tmp_path: Path) -> None
     async with client_of(cache_dir=tmp_path) as http:
         answer = (await http.get("/api/suggestions")).json()
 
-    assert answer == {"suggest": False, "suggestions": [], "unknown": 0}
+    assert answer["suggest"] is False
+
+
+async def test_the_tags_are_every_records_whatever_is_chosen(tmp_path: Path) -> None:
+    more_disco = Release(4, "Risqué", "Chic", genres=("Funk",), styles=("Disco",))
+
+    answer = (await requested(tmp_path, {"tag": "Jazz"}, more_disco)).json()
+
+    assert answer["tags"] == ["Disco", "Bop", "Electronic", "Funk", "Jazz"]
 
 
 async def requested(

@@ -52,7 +52,7 @@ const Record = ({ loaderData: { release, land } }: Route.ComponentProps) => {
               release.year === null || release.year === summary.original_year
                 ? null
                 : `pressed ${release.year}`,
-              [...summary.genres, ...summary.styles].join(`, `),
+              summary.tags.join(`, `),
             ]
               .filter(Boolean)
               .join(` · `)}

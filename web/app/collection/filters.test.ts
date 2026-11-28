@@ -9,8 +9,7 @@ const release = (fields: Partial<ReleaseSummary>): ReleaseSummary => ({
   artist: `Miles Davis`,
   cover_image: null,
   original_year: 1959,
-  genres: [`Jazz`],
-  styles: [`Modal`],
+  tags: [`Jazz`, `Modal`],
   people: [`Bill Evans`],
   studios: [`30th Street`],
   added_at: `2024-01-01T00:00:00Z`,
@@ -24,8 +23,7 @@ const HOMOGENIC = release({
   title: `Homogenic`,
   artist: `Björk`,
   original_year: 1997,
-  genres: [`Electronic`],
-  styles: [],
+  tags: [`Electronic`],
   people: [],
   studios: [],
   added_at: `2025-01-01T00:00:00Z`,
@@ -67,7 +65,7 @@ test(`a search finds people with how many records they are on`, () => {
 test(`a facet's values are counted, the most first`, () => {
   const releases = [
     ...RELEASES,
-    release({ discogs_id: 3, genres: [`Electronic`], styles: [] }),
+    release({ discogs_id: 3, tags: [`Electronic`] }),
   ]
 
   expect(facetCounts(releases, `tag`)).toStrictEqual([

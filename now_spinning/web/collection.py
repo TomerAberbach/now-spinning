@@ -25,8 +25,8 @@ class ReleaseSummary(BaseModel):
     artist: str | None
     cover_image: str | None
     original_year: int | None
-    genres: tuple[str, ...]
-    styles: tuple[str, ...]
+    tags: tuple[str, ...]
+    """Its genres, then its styles."""
     people: tuple[str, ...]
     """The personnel of its tracks, each once."""
     studios: tuple[str, ...]
@@ -137,8 +137,7 @@ def _summary(release: Release, history: History) -> ReleaseSummary:
         artist=release.artist,
         cover_image=release.cover_image,
         original_year=release.original_year,
-        genres=release.genres,
-        styles=release.styles,
+        tags=release.tags,
         people=tuple(
             dict.fromkeys(
                 person.name for track in release.tracks for person in track.personnel

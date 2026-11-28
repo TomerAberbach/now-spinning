@@ -135,8 +135,7 @@ export interface ReleaseSummary {
   artist: string | null;
   cover_image: string | null;
   original_year: number | null;
-  genres: string[];
-  styles: string[];
+  tags: string[];
   people: string[];
   studios: string[];
   added_at: string | null;
@@ -550,6 +549,7 @@ export interface SuggestionAnswer {
 export interface SuggestionsAnswer {
   suggest: boolean;
   suggestions: SuggestionAnswer[];
+  tags: string[];
   unknown: number;
 }
 /**

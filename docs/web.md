@@ -77,8 +77,8 @@ the process stopped, which the history does not tell apart.
 ## Suggestions
 
 `GET /api/suggestions` answers the ten records that
-[the suggestion](suggestions.md) ranks first now. It is advice: nothing is
-written, so asking holds no record back later.
+[the suggestion](suggestions.md) ranks first now, and the tags to choose from.
+It is advice: nothing is written, so asking holds no record back later.
 
 | Parameter          | What it does                                                                  |
 | ------------------ | ----------------------------------------------------------------------------- |
