@@ -87,12 +87,23 @@ def test_a_client_that_asks_for_nothing_is_closed(tmp_path: Path) -> None:
 def test_a_client_past_its_share_of_connections_is_closed(tmp_path: Path) -> None:
     with serving(tmp_path) as (_, url), contextlib.ExitStack() as held:
         for _ in range(16):
-            held.enter_context(connected_to(url))
-        time.sleep(0.2)
-        past_its_share = held.enter_context(connected_to(url))
-        past_its_share.settimeout(2)
+            # Answered, so it is held whenever the server gets to it, and no
+            # longer one the server closes for asking nothing.
+            assert asked_to_stream(held.enter_context(connected_to(url))) != b""
 
-        assert past_its_share.recv(1) == b""
+        past_its_share = held.enter_context(connected_to(url))
+
+        assert asked_to_stream(past_its_share) == b""
+
+
+def asked_to_stream(connection: socket.socket) -> bytes:
+    """The start of the answer, empty where the connection is closed instead."""
+    connection.settimeout(30)
+    try:
+        connection.sendall(b"GET /api/live HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        return connection.recv(1024)
+    except ConnectionError:
+        return b""
 
 
 def connected_to(url: str) -> socket.socket:
