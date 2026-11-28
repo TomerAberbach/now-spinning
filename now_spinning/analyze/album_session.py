@@ -454,7 +454,7 @@ class AlbumSession:
         for reading in readings.all:
             journal.write_once(
                 reading.release.discogs_id,
-                entries.CollectionRelease(**as_entry(reading.release)),
+                as_entry(reading.release),
             )
         seeded = self._playhead.seed(
             readings,

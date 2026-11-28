@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ..collection.release import Release, Track, as_entry, releases_in
-from ..journal.entries import CollectionRelease, Entry, Levels, detail, track_label
+from ..journal.entries import Entry, Levels, detail, track_label
 from ..journal.reader import LevelRun, lines, trace
 from ..journal.writer import dumps, line
 
@@ -157,7 +157,7 @@ def write(
     for raw in header or []:
         seq += 1
         raw_lines.append({**raw, "seq": seq})
-    add(CollectionRelease(**as_entry(example.release)), 0.0)
+    add(as_entry(example.release), 0.0)
     if example.noise_floor_dbfs is not None:
         add(TruthNoiseFloor(dbfs=example.noise_floor_dbfs), 0.0)
 

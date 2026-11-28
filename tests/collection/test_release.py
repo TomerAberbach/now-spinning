@@ -13,7 +13,6 @@ from now_spinning.collection.release import (
     as_cached,
     as_entry,
     from_cached,
-    from_entry,
     parse_side,
     release_of,
     releases_in,
@@ -93,7 +92,7 @@ def test_a_journal_s_releases_are_each_as_its_latest_entry_lists_it() -> None:
     retitled = replace(first, title="Record (Remastered)")
 
     releases = releases_in(
-        Line(seq, float(seq), CollectionRelease(**as_entry(release)))
+        Line(seq, float(seq), as_entry(release))
         for seq, release in enumerate((first, other, retitled))
     )
 
@@ -105,7 +104,7 @@ def test_a_journal_s_releases_are_in_the_order_each_was_last_listed() -> None:
     other = Release(discogs_id=2, title="Other", artist="Artist")
 
     releases = releases_in(
-        Line(seq, float(seq), CollectionRelease(**as_entry(release)))
+        Line(seq, float(seq), as_entry(release))
         for seq, release in enumerate((first, other, first))
     )
 
@@ -178,7 +177,7 @@ def test_a_cache_entry_from_before_a_field_existed_still_reads() -> None:
 def test_the_journal_codec_round_trips_what_a_journal_records() -> None:
     release = _release_with_every_field()
 
-    read_release = from_entry(as_entry(release))
+    read_release = release_of(as_entry(release))
 
     assert (read_release.discogs_id, read_release.title, read_release.artist) == (
         123456,
@@ -244,7 +243,7 @@ journal already on disk still reads and re-serializes the same."""
 
 
 def test_the_journal_entry_is_written_as_it_always_was() -> None:
-    entry = CollectionRelease(**as_entry(_release_with_every_field()))
+    entry = as_entry(_release_with_every_field())
 
     assert json.dumps(asdict(entry)) == json.dumps(ENTRY)
     assert entry.genres == ("Rock",)
@@ -253,7 +252,7 @@ def test_the_journal_entry_is_written_as_it_always_was() -> None:
 def test_the_journal_entry_on_disk_reads_and_rewrites_the_same() -> None:
     read = release_of(CollectionRelease(**json.loads(json.dumps(ENTRY))))
 
-    rewritten = asdict(CollectionRelease(**as_entry(read)))
+    rewritten = asdict(as_entry(read))
 
     assert json.dumps(rewritten) == json.dumps(ENTRY)
 
@@ -291,7 +290,7 @@ ENTRY: dict[str, Any] = {
 def test_a_release_read_from_a_journal_has_only_what_the_journal_holds() -> None:
     release = _release_with_every_field()
 
-    read = from_entry(as_entry(release))
+    read = release_of(as_entry(release))
 
     assert read.tracks[0].personnel == ()
     assert (read.year, read.companies) == (None, ())
@@ -306,13 +305,13 @@ def test_the_journal_codec_round_trips_what_was_learned_about_a_work() -> None:
     )
 
     entry = as_entry(learned)
-    read = from_entry(entry)
+    read = release_of(entry)
 
-    assert entry["tracklist"][0]["work"] == {
+    assert entry.tracklist[0]["work"] == {
         "unambiguous": True,
         "names": [{"name": "Uno", "unambiguous": False}],
     }
-    assert "work" not in entry["tracklist"][1]
+    assert "work" not in entry.tracklist[1]
     assert read.tracks[0].work == facts
     assert read.tracks[1].work is None
 
@@ -323,10 +322,10 @@ def test_the_journal_codec_marks_a_learned_duration() -> None:
     learned = replace(release, tracks=(lent, *release.tracks[1:]))
 
     entry = as_entry(learned)
-    read = from_entry(entry)
+    read = release_of(entry)
 
-    assert entry["tracklist"][0]["duration_learned"] is True
-    assert "duration_learned" not in entry["tracklist"][1]
+    assert entry.tracklist[0]["duration_learned"] is True
+    assert "duration_learned" not in entry.tracklist[1]
     assert read.tracks[0].duration_learned
     assert not read.tracks[1].duration_learned
 

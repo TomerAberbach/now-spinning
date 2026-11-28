@@ -223,11 +223,7 @@ def releases_in(lines: Iterable[Line]) -> dict[int, Release]:
 
 
 def release_of(entry: CollectionRelease) -> Release:
-    return from_entry(asdict(entry))
-
-
-def from_entry(entry: dict[str, Any]) -> Release:
-    return from_cached({**entry, "tracks": entry["tracklist"]})
+    return from_cached({**asdict(entry), "tracks": entry.tracklist})
 
 
 def from_cached(cached: dict[str, Any]) -> Release:
@@ -300,23 +296,32 @@ def by_id(releases: Iterable[Release], release_id: int) -> Release | None:
     )
 
 
-def as_entry(release: Release) -> dict[str, Any]:
-    cached = as_cached(release)
+def as_entry(release: Release) -> CollectionRelease:
+    return CollectionRelease(
+        discogs_id=release.discogs_id,
+        artist=release.artist,
+        title=release.title,
+        tracklist=tuple(_track_entry(track) for track in release.tracks),
+        cover_image=release.cover_image,
+        genres=release.genres,
+        styles=release.styles,
+        date_added=release.date_added,
+        rating=release.rating,
+    )
+
+
+def _track_entry(track: Track) -> dict[str, Any]:
     return {
-        **{name: cached[name] for name in _ENTRY_FIELDS},
-        # An entry holds tuples where the cache document holds lists.
-        "genres": tuple(cached["genres"]),
-        "styles": tuple(cached["styles"]),
+        "position": track.position,
+        "side": track.side,
+        "index": track.index,
+        "title": track.title,
+        "duration_ms": track.duration_ms,
+        "artists": list(track.artists),
         # What was learned about a track's work is in force like an overlaid
         # duration, so the entry records it, and only where there is any.
-        "tracklist": tuple(
-            {name: track[name] for name in _ENTRY_TRACK_FIELDS}
-            | ({"work": release_track.work.as_document()} if release_track.work else {})
-            | ({"duration_learned": True} if release_track.duration_learned else {})
-            for track, release_track in zip(
-                cached["tracks"], release.tracks, strict=True
-            )
-        ),
+        **({"work": track.work.as_document()} if track.work else {}),
+        **({"duration_learned": True} if track.duration_learned else {}),
     }
 
 
@@ -348,18 +353,3 @@ def as_cached(release: Release) -> dict[str, Any]:
         "master_id": release.master_id,
         "formats": [asdict(vinyl_format) for vinyl_format in release.formats],
     }
-
-
-_ENTRY_FIELDS = (
-    "discogs_id",
-    "artist",
-    "title",
-    "cover_image",
-    "genres",
-    "styles",
-    "date_added",
-    "rating",
-)
-"""The journal entry is the cache document less the fields the journal has no use for,
-in the key order each format was first written in."""
-_ENTRY_TRACK_FIELDS = ("position", "side", "index", "title", "duration_ms", "artists")
