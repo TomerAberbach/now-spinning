@@ -137,8 +137,6 @@ class AlbumSession:
         if transition.from_state is TurntableState.PLAYING:
             self._left_playing_at = now
         self._music = self._music_begun_by(transition, now)
-        if self._music is not None:
-            self._identify_scheduler.defer(now)
 
         if (
             to_state is TurntableState.SILENCE

@@ -32,7 +32,6 @@ from .resolve import Resolution, Resolver
 class PendingIdentify:
     due: float
     attempts: int = 0
-    deferrals: int = 0
     clip_from: float | None = None
     """The earliest the clip may begin, on the time base, where the music before
     it belongs to another track."""
@@ -149,23 +148,6 @@ class IdentifyScheduler:
         journal.write(entries.IdentifyScheduled(reason=reason, delay_s=delay))
         self._pending_identify = PendingIdentify(due=now + delay, clip_from=clip_from)
         self._interrupted_identify = None
-
-    def defer(self, now: float) -> None:
-        pending_identify = self._pending_identify
-        if pending_identify is None or pending_identify.deferrals >= _MAX_DEFERRALS:
-            return
-        deferred = now + self._audio_config.min_clip_s
-        if deferred <= pending_identify.due:
-            return
-        self._pending_identify = replace(
-            pending_identify, due=deferred, deferrals=pending_identify.deferrals + 1
-        )
-        journal.write(
-            entries.IdentifyDeferred(
-                deferrals=self._pending_identify.deferrals,
-                delay_s=self._audio_config.min_clip_s,
-            )
-        )
 
     def interrupt(self, reason: ScheduleReason) -> None:
         """Stops asking until the interrupted identification is resumed or
@@ -396,11 +378,6 @@ class IdentifyScheduler:
             )
         )
         return NextAttempt(attempts=attempts)
-
-
-_MAX_DEFERRALS = 3
-"""A track flapping in and out of quiet must not defer its identification for the whole
-side. A clip with some quiet in it can still fail."""
 
 
 def _unreachable(error: BaseException, waited_s: float) -> Unreachable:

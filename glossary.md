@@ -77,9 +77,8 @@ the "Avoid" column is banned for that concept everywhere.
 | **Edit**                | One form of a performance (album, radio or extended), whose duration and intro differ from another's                           | —                           |
 | **Identify outcome**    | How a call ended: recognized, unrecognized, clip unusable, refused, unreachable                                                | Result                      |
 | **Identify answer**     | What the scheduler concludes: identified (with readings) or unidentified                                                       | Response                    |
-| **Identify scheduler**  | When to ask, and the attempts, deferrals and cancellations                                                                     | Identify, sched, pause      |
+| **Identify scheduler**  | When to ask, and the attempts and cancellations                                                                                | Identify, sched, pause      |
 | **Attempt**             | One call counted against a maximum: an identify's `max_attempts` or a webhook's; `attempt` is its number, `attempts` the count | Try, retry, budget          |
-| **Deferral**            | Putting off a due identify until the audio allows a clip                                                                       | —                           |
 | **Acceptance**          | Whether an answer stands: accepted, not in collection, rejected                                                                | Verdict, validation         |
 | **Held identification** | An identification not in the collection, kept until the collection grows                                                       | Rematch, unmatched          |
 | **Resolver**            | Where identifications meet the collection                                                                                      | —                           |

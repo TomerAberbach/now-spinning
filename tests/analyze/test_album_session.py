@@ -346,21 +346,6 @@ async def _poll_every_due(under_test: AlbumSessionUnderTest) -> list[float]:
     return attempted
 
 
-async def test_resume_defers_an_identification_that_came_due_during_the_gap() -> None:
-    under_test = failing_album_session()
-    under_test.playhead.seed(
-        Readings(Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)),
-        IDENTIFICATION,
-        now=0.0,
-    )
-    under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-
-    await gap_at(under_test, now=5.0)
-    await resume_at(under_test, now=40.0)
-
-    assert pending_identify(under_test).due == 40.0 + 12.0
-
-
 async def test_flapping_quiet_cannot_keep_re_spending_identify_attempts() -> None:
     under_test = failing_album_session()
     under_test.playhead.seed(
@@ -404,19 +389,6 @@ class _BrokenIdentifier(FakeIdentifier):
 
     async def identify(self, wav: bytes, /) -> IdentifyOutcome:
         raise RuntimeError("boom")
-
-
-async def test_repeated_flapping_stops_deferring_the_identification() -> None:
-    under_test = failing_album_session()
-    await _already_playing(under_test)
-    under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-
-    for start in (5.0, 25.0, 45.0, 65.0, 85.0):
-        await gap_at(under_test, now=start)
-        await resume_at(under_test, now=start + 10.0)
-
-    assert pending_identify(under_test).deferrals == 3
-    assert pending_identify(under_test).due == 75.0 + 12.0
 
 
 def failing_album_session(

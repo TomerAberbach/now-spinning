@@ -606,19 +606,6 @@ class IdentifyScheduled(Entry):
 
 
 @dataclass(frozen=True)
-class IdentifyDeferred(Entry):
-    kind = "identify.deferred"
-    log_level = logging.DEBUG
-    deferrals: int
-    delay_s: float
-
-    def message(self) -> str:
-        return "Deferred the identification until the ring refills" + detail(
-            deferrals=self.deferrals, delay_s=f"{self.delay_s:.1f}"
-        )
-
-
-@dataclass(frozen=True)
 class IdentifyRequest(Entry):
     kind = "identify.request"
     log_level = logging.DEBUG

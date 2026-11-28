@@ -50,7 +50,7 @@ now-spinning
 │   │   ├── audio_signal.py   # Layer 1: the source measured, floored and classified
 │   │   ├── turntable.py      # Layer 2: the states the audio signal moves through
 │   │   ├── album_session.py  # Layer 3: the playing of one record
-│   │   ├── identify_scheduler.py # When to ask the identifier; attempts, deferrals, cancellations
+│   │   ├── identify_scheduler.py # When to ask the identifier; attempts and cancellations
 │   │   ├── resolve.py        # Where identifications meet the collection
 │   │   ├── acceptance.py     # Whether an answer stands
 │   │   ├── playhead.py       # The tracked position within the side

@@ -31,9 +31,8 @@ doubt, to arbitrate a gap it cannot judge, to re-identify when the tracklist has
 run out, or to supply a duration for a track the tracklist lists none for. An
 overrun is the playhead passing a track's duration with no gap seen.
 
-Music returning while a call is due defers it by a full `min_clip_s`, so the
-clip holds music rather than the silence that interrupted it. At most three
-deferrals apply, and a track that flaps in and out of quiet is still identified.
+A due call waits until `min_clip_s` of the music now playing has played, so the
+clip holds music rather than the silence that interrupted it.
 
 An accepted identification clears the schedule. Only a question a later resume
 raises asks about the track again.
@@ -211,9 +210,9 @@ tracks keeps it.
 ## Appendix: in the code
 
 - `now_spinning/analyze/identify_scheduler.py`: the schedule, attempts,
-  deferrals, cancellation, the clip's length, the wait between attempts
-  (`_ATTEMPT_SPACING_GROWTH`, `_MAX_ATTEMPT_SPACING_S`, `_MAX_DEFERRALS`) and
-  the two-minute bound on a whole attempt (`_TASK_BACKSTOP_S`)
+  cancellation, the clip's length, the wait between attempts
+  (`_ATTEMPT_SPACING_GROWTH`, `_MAX_ATTEMPT_SPACING_S`) and the two-minute bound
+  on a whole attempt (`_TASK_BACKSTOP_S`)
 - `now_spinning/analyze/acceptance.py`: the confidence bar, the credit check
   (`_MIN_CREDIT_AGREEMENT`, `_UNCORROBORATED_CREDIT_AGREEMENT`) and the reach
   check
@@ -230,13 +229,13 @@ tracks keeps it.
   [error code table](https://docs.acrcloud.com/sdk-reference/error-codes)
 - `now_spinning/offload.py` and `now_spinning/generation.py`: stale answers
 - `now_spinning/config.py`: `IdentifyConfig`, `AudioConfig`
-- Journal entry kinds: `identify.scheduled`, `identify.deferred`,
-  `identify.request`, `identify.returned`, `identify.unrecognized`,
-  `identify.below_min_confidence`, `identify.not_in_collection`,
-  `identify.credit_waived`, `identify.rejected_credit`,
-  `identify.rejected_unreachable`, `identify.accepted`, `identify.gave_up`,
-  `identify.refused`, `collection.awaiting_new`, `offload.stale`,
-  `offload.timed_out`, `offload.failed`
+- Journal entry kinds: `identify.scheduled`, `identify.request`,
+  `identify.returned`, `identify.unrecognized`, `identify.below_min_confidence`,
+  `identify.not_in_collection`, `identify.credit_waived`,
+  `identify.rejected_credit`, `identify.rejected_unreachable`,
+  `identify.accepted`, `identify.gave_up`, `identify.refused`,
+  `collection.awaiting_new`, `offload.stale`, `offload.timed_out`,
+  `offload.failed`
 - Tests: `tests/analyze/test_identify_scheduler.py`,
   `tests/analyze/test_acceptance.py`, `tests/analyze/test_resolve.py`,
   `tests/analyze/test_album_session.py`, `tests/identify/`

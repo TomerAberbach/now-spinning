@@ -207,7 +207,6 @@ def _audio_after(audio: AudioState, entry: Entry) -> AudioState:
             return replace(audio, dropped_blocks=total)
         case (
             entries.IdentifyScheduled()
-            | entries.IdentifyDeferred()
             | entries.IdentifyReturned(recognized=False)
             | entries.OffloadStale(task="identify")
             | entries.OffloadTimedOut(task="identify")
