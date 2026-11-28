@@ -405,8 +405,7 @@ def bar(screen: Screen) -> TrackProgress | None:
 
 def _next_track_title(snapshot: NowPlayingSnapshot, side: str) -> str | None:
     next_track = snapshot.next_track
-    # A track with no side is on this one.
-    if next_track is None or (next_track.side or side) != side:
+    if next_track is None or next_track.side != side:
         return None
     return next_track.title
 

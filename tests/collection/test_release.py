@@ -62,6 +62,44 @@ def test_a_side_ends_where_the_tracklist_turns_to_another_side() -> None:
     assert interleaved.next_on_side(four) is None
 
 
+@pytest.mark.parametrize(
+    ("position", "next_position", "on_side"),
+    [("A1", "2", True), ("1", "2", True), ("1", "B1", False)],
+)
+def test_a_track_with_no_side_is_on_the_current_side(
+    position: str, next_position: str, on_side: bool
+) -> None:
+    release = Release(
+        discogs_id=1,
+        title="Record",
+        artist="Artist",
+        tracks=(Track(position, "One"), Track(next_position, "Two")),
+    )
+
+    next_track = release.next_on_side(release.tracks[0])
+
+    assert (next_track is not None) is on_side
+
+
+def test_a_track_with_no_letter_is_on_the_side_of_the_track_before_it() -> None:
+    release = Release(
+        discogs_id=1,
+        title="Record",
+        artist="Artist",
+        tracks=(
+            Track("A1", "One", 60_000),
+            Track("2", "Two", 60_000),
+            Track("A3", "Three", 60_000),
+            Track("B1", "Four", 60_000),
+            Track("5", "Five", 60_000),
+        ),
+    )
+
+    assert release.sides == ("A", "B")
+    assert release.side_duration_ms("A") == 180_000
+    assert release.next_on_side(release.tracks[1]) == release.tracks[2]
+
+
 def test_a_track_is_credited_to_its_own_artists_or_else_the_release_s() -> None:
     credited = Track("A1", "One", artists=("Guest", "Host"))
     release = Release(

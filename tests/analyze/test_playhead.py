@@ -362,6 +362,24 @@ def test_a_local_advance_stops_at_the_last_track_of_the_side() -> None:
     assert playhead.at_end_of_side(now=199.0)
 
 
+def test_a_track_with_no_side_continues_the_side_before_it() -> None:
+    release = replace(
+        TWO_SIDED,
+        tracks=(
+            Track(position="A1", title="One", duration_ms=200_000),
+            Track(position="2", title="Two", duration_ms=200_000),
+        ),
+    )
+    playhead = playhead_on(release, track_index=1)
+
+    at_end_of_side = playhead.at_end_of_side(now=199.0)
+    verdict = resumed(playhead, now=199.0)
+
+    assert not at_end_of_side
+    assert verdict.advanced
+    assert now_playing_of(playhead).track.position == "2"
+
+
 def playhead_on(release: Release, track_index: int) -> Playhead:
     playhead = Playhead()
     track = release.tracks[track_index - 1]

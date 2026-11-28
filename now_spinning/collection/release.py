@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
+from itertools import pairwise
 from typing import Any
 
 from ..files import as_array, as_object, moment
@@ -42,6 +43,8 @@ class Track:
     """Marks a duration lent by a pressing filed elsewhere, which may be another
     edit's."""
     side: str = field(init=False)
+    """The position's letters. In a release, a position with none is on the side of the
+    track before it."""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "side", parse_side(self.position))
@@ -154,16 +157,16 @@ class Release:
         return tuple(company for company in self.companies if company.role == role)
 
     def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "tracks",
-            # Renumbered here, so a hand-built release cannot leave a gap the
-            # timing model steps across.
-            tuple(
-                replace(track, index=index)
-                for index, track in enumerate(self.tracks, start=1)
-            ),
+        # Renumbered here, so a hand-built release cannot leave a gap the
+        # timing model steps across.
+        tracks = tuple(
+            replace(track, index=index)
+            for index, track in enumerate(self.tracks, start=1)
         )
+        for before, track in pairwise(tracks):
+            if not track.side:
+                object.__setattr__(track, "side", before.side)
+        object.__setattr__(self, "tracks", tracks)
 
     def tracks_on_side(self, side: str) -> list[Track]:
         return [track for track in self.tracks if track.side == side]
