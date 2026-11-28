@@ -12,6 +12,7 @@ import {
   Warning,
 } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
+import { Tag } from '../components/tag.tsx'
 import { timeOfDay } from '../format/format.ts'
 import { isPlaying, lastHeard } from '../live/connection.ts'
 import { useConnection } from '../live/live-provider.tsx'
@@ -59,6 +60,16 @@ const PanelControls = ({
   const [previewed, setPreviewed] = useState<IdleSlot | null>(null)
   const [change, setChange] = useState<Change | null>(null)
   const isRecordOn = isPlaying(live)
+  const [isSendingNext, setIsSendingNext] = useState(false)
+  const showNext = async () => {
+    setIsSendingNext(true)
+    const result = await postChange(`/api/panel/next`)
+    setIsSendingNext(false)
+    setChange({ name: `The next screen`, result })
+  }
+  const whyNotNow = isRecordOn
+    ? `A record is playing. You can queue a screen for when it ends.`
+    : null
   const historyOff = panel.next_slot === null
   return (
     <>
@@ -71,6 +82,22 @@ const PanelControls = ({
             isLive={isLive}
             onCanceled={result => setChange({ name: `Canceling`, result })}
           />
+          <Button
+            className={QUIET_BUTTON}
+            isDisabled={
+              !isLive ||
+              isSendingNext ||
+              isRecordOn ||
+              historyOff ||
+              panel.painting !== null
+            }
+            onPress={() => void showNext()}
+          >
+            Show the next screen now
+          </Button>
+          {whyNotNow === null ? null : (
+            <p className='text-muted'>{whyNotNow}</p>
+          )}
         </div>
         <div className='flex flex-col gap-3.5'>
           {panel.painting === null ? null : (
@@ -116,11 +143,7 @@ const PanelControls = ({
         <PreviewSheet
           slot={previewed}
           queued={panel.queued}
-          whyNotNow={
-            isRecordOn
-              ? `A record is playing. You can queue a screen for when it ends.`
-              : null
-          }
+          whyNotNow={whyNotNow}
           isLive={isLive}
           onClose={() => setPreviewed(null)}
           onChanged={result => {
@@ -206,11 +229,7 @@ const Badge = ({ slot, panel }: { slot: IdleSlot; panel: PanelStatus }) => {
         : panel.next_slot === slot && panel.queued === null
           ? `Next`
           : null
-  return text === null ? null : (
-    <span className='border border-ink px-1.5 py-0.5 font-mono text-xs'>
-      {text}
-    </span>
-  )
+  return text === null ? null : <Tag>{text}</Tag>
 }
 
 const Outcome = ({ change: { name, result } }: { change: Change }) => {

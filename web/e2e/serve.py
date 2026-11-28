@@ -171,7 +171,7 @@ class Screens(ScreenControl):
         )
 
     async def next_screen(self) -> ScreenReply:
-        raise NotImplementedError
+        return ScreenShown(IdleSlot.CLOCK)
 
     async def set_screen(self, slot: IdleSlot) -> ScreenReply:
         return ScreenShown(slot)

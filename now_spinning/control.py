@@ -466,6 +466,9 @@ class ControlClient:
             async for reply in replies:
                 yield _live(reply)
 
+    async def next_screen(self) -> ScreenReply:
+        return _as_screen_reply(await self._reply({"next_screen": True}))
+
     async def set_screen(self, slot: IdleSlot) -> ScreenReply:
         return _as_screen_reply(await self._reply({"set_screen": slot}))
 

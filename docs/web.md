@@ -107,6 +107,7 @@ day ends today, and either end outside the history is moved to its nearest day.
 
 | Request                        | What it does                                           |
 | ------------------------------ | ------------------------------------------------------ |
+| `POST /api/panel/next`         | Shows the next idle screen now, as `next-screen` does  |
 | `POST /api/panel/show/{slot}`  | Shows an idle screen now, as `set-screen` does         |
 | `POST /api/panel/queue/{slot}` | Queues an idle screen, as `queue-screen` does          |
 | `POST /api/panel/unqueue`      | Drops the queued idle screen, as `unqueue-screen` does |

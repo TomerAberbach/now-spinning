@@ -33,6 +33,7 @@ def socket_path(short_tmp_path: Path) -> Path:
 @pytest.mark.parametrize(
     ("path", "answer"),
     [
+        ("/api/panel/next", {"showing": "clock"}),
         ("/api/panel/show/genres", {"showing": "genres"}),
         ("/api/panel/queue/origins", {"queued": "origins", "replaced": "clock"}),
         ("/api/panel/unqueue", {"unqueued": None}),
@@ -115,7 +116,7 @@ class ScriptedScreens(ScreenControl):
         self.shown: list[IdleSlot] = []
 
     async def next_screen(self) -> ScreenReply:
-        raise AssertionError("the web app asks for no next screen")
+        return ScreenShown(IdleSlot.CLOCK)
 
     async def set_screen(self, slot: IdleSlot) -> ScreenReply:
         if self._refusing is not None:
