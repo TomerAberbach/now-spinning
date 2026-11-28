@@ -9,9 +9,7 @@ from .fact import (
     FactContext,
     FactGroup,
     FactShape,
-    length,
     named,
-    sides_of,
 )
 from .roles import INSTRUMENTS, VOCALS, listed_role
 from .titles import shared_with_collection
@@ -20,12 +18,11 @@ from .titles import shared_with_collection
 def longest_side(context: FactContext) -> str | None:
     if context.masters < MIN_COLLECTION:
         return None
-    played = length(context.played)
+    played = context.release.side_duration_ms(context.side)
     if played is None:
         return None
     # A side with a track Discogs leaves untimed may be the longer one.
-    for tracks in _other_sides(context):
-        other = length(tracks)
+    for other in _other_side_durations_ms(context):
         if other is None or other >= played:
             return None
     return "You just heard the longest side in the collection"
@@ -52,12 +49,12 @@ def longest_track(context: FactContext) -> str | None:
     )
 
 
-def _other_sides(context: FactContext) -> Iterator[list[Track]]:
-    """Every side in the collection but the one that played."""
+def _other_side_durations_ms(context: FactContext) -> Iterator[int | None]:
+    """Of every side in the collection but the one that played."""
     for release in (context.release, *context.others):
-        for side, tracks in sides_of(release):
+        for side in release.sides:
             if release is not context.release or side != context.side:
-                yield tracks
+                yield release.side_duration_ms(side)
 
 
 def _other_tracks(context: FactContext, played: Track) -> Iterator[Track]:

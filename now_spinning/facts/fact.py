@@ -103,11 +103,6 @@ class FactContext:
         return self.release.tracks_on_side(self.side)
 
     @cached_property
-    def ahead(self) -> list[Track]:
-        after = self.next_side
-        return [] if after is None else self.release.tracks_on_side(after)
-
-    @cached_property
     def next_side(self) -> str | None:
         """The next in tracklist order, which on a double LP can be on the other
         record."""
@@ -152,22 +147,6 @@ class FactShape:
     def __call__(self, context: FactContext) -> Fact | None:
         text = self.find(context)
         return None if text is None else Fact(text, self.id, self.group)
-
-
-def length(tracks: Iterable[Track]) -> int | None:
-    total = 0
-    empty = True
-    for track in tracks:
-        if track.duration_ms is None:
-            return None
-        total += track.duration_ms
-        empty = False
-    return None if empty else total
-
-
-def sides_of(release: Release) -> Iterator[tuple[str, list[Track]]]:
-    for side in release.sides:
-        yield side, release.tracks_on_side(side)
 
 
 def named(release: Release) -> str:

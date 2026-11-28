@@ -8,7 +8,6 @@ from .fact import (
     FactContext,
     FactGroup,
     FactShape,
-    length,
     named,
 )
 from .titles import repeats_within, same, shared_with_collection
@@ -94,8 +93,11 @@ def long_track_ahead(context: FactContext) -> str | None:
 
 def side_shape_ahead(context: FactContext) -> str | None:
     after = context.next_side
-    played, ahead = length(context.played), length(context.ahead)
-    if after is None or played is None or ahead is None:
+    if after is None:
+        return None
+    played = context.release.side_duration_ms(context.side)
+    ahead = context.release.side_duration_ms(after)
+    if played is None or ahead is None:
         return None
     difference = ahead - played
     if abs(difference) < _SIDE_DIFFERENCE_MS:
