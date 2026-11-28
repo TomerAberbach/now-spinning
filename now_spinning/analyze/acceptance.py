@@ -15,7 +15,6 @@ from .playhead import NowPlaying, reachable_from
 @dataclass(frozen=True)
 class Accepted:
     readings: Readings
-    identification: Identification
     low_confidence: bool = False
     """Admitted below ``min_confidence`` on owning the record."""
 
@@ -50,19 +49,18 @@ def accept(
             )
         )
         return NotInCollection()
-    if not _credit_agrees(identification, readings, identify_config, now_playing):
+    low_confidence = _confidence_below(identification, identify_config.min_confidence)
+    if low_confidence is None:
+        return Accepted(readings)
+    reading = readings.likeliest
+    tracked = _on_release(reading, now_playing)
+    if not _credit_agrees(
+        identification, reading, low_confidence, corroborated=tracked is not None
+    ):
         return Rejected()
-    allowed_readings = _allowed_by_playhead(
-        identification, readings, identify_config, now_playing
-    )
-    if allowed_readings is None:
+    if not _allowed_by_playhead(reading, low_confidence, tracked):
         return Rejected()
-    return Accepted(
-        readings=allowed_readings,
-        identification=identification,
-        low_confidence=_confidence_below(identification, identify_config.min_confidence)
-        is not None,
-    )
+    return Accepted(readings, low_confidence=True)
 
 
 def _meets_min_confidence(
@@ -102,21 +100,30 @@ def _meets_min_confidence(
     return False
 
 
+def _confidence_below(identification: Identification, bar: float) -> float | None:
+    if identification.confidence is None or identification.confidence >= bar:
+        return None
+    return identification.confidence
+
+
+def _on_release(reading: Reading, now_playing: NowPlaying | None) -> NowPlaying | None:
+    """What is tracked, where it is on the release the reading names."""
+    if (
+        now_playing is None
+        or reading.release.discogs_id != now_playing.release.discogs_id
+    ):
+        return None
+    return now_playing
+
+
 def _credit_agrees(
     identification: Identification,
-    readings: Readings,
-    identify_config: IdentifyConfig,
-    now_playing: NowPlaying | None,
+    reading: Reading,
+    confidence: float,
+    *,
+    corroborated: bool,
 ) -> bool:
-    confidence = _confidence_below(identification, identify_config.min_confidence)
-    if confidence is None:
-        return True
-    reading = readings.likeliest
-    bar = (
-        _MIN_CREDIT_AGREEMENT
-        if _constrains(reading, now_playing)
-        else _UNCORROBORATED_CREDIT_AGREEMENT
-    )
+    bar = _MIN_CREDIT_AGREEMENT if corroborated else _UNCORROBORATED_CREDIT_AGREEMENT
     if reading.artist_similarity >= bar:
         return True
     credited = reading.release.credit(reading.track)
@@ -158,7 +165,7 @@ def _names_their_work(reading: Reading) -> bool:
 
 # Measured over real sessions: every genuine credit scores 1.0 once
 # normalized, the worst wrong one 0.42, and a genuine credit in a different
-# word order 0.49. Where the now_playing also checks the reading, the bar sits in
+# word order 0.49. Where the playhead also checks the reading, the bar sits in
 # the gap. Where the credit is the whole check, it rises past the reordered
 # credit too, because rejecting a right answer costs the attempt.
 _MIN_CREDIT_AGREEMENT = 0.6
@@ -166,40 +173,15 @@ _UNCORROBORATED_CREDIT_AGREEMENT = 0.8
 
 
 def _allowed_by_playhead(
-    identification: Identification,
-    readings: Readings,
-    identify_config: IdentifyConfig,
-    now_playing: NowPlaying | None,
-) -> Readings | None:
-    confidence = _confidence_below(identification, identify_config.min_confidence)
-    if confidence is None:
-        return readings
-    if not _reachable_from_playhead(readings.likeliest, now_playing):
-        journal.write(
-            entries.IdentifyRejectedUnreachable(
-                confidence=confidence,
-                reading=readings.likeliest.track.position,
-                playhead=now_playing.track.position if now_playing else "",
-            )
-        )
-        return None
-    return readings
-
-
-def _confidence_below(identification: Identification, bar: float) -> float | None:
-    if identification.confidence is None or identification.confidence >= bar:
-        return None
-    return identification.confidence
-
-
-def _reachable_from_playhead(reading: Reading, now_playing: NowPlaying | None) -> bool:
-    if now_playing is None or not _constrains(reading, now_playing):
+    reading: Reading, confidence: float, tracked: NowPlaying | None
+) -> bool:
+    if tracked is None or reachable_from(reading, tracked):
         return True
-    return reachable_from(reading, now_playing)
-
-
-def _constrains(reading: Reading, now_playing: NowPlaying | None) -> bool:
-    return (
-        now_playing is not None
-        and reading.release.discogs_id == now_playing.release.discogs_id
+    journal.write(
+        entries.IdentifyRejectedUnreachable(
+            confidence=confidence,
+            reading=reading.track.position,
+            playhead=tracked.track.position,
+        )
     )
+    return False

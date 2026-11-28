@@ -385,7 +385,7 @@ class AlbumSession:
         )
         match acceptance:
             case Accepted() as accepted:
-                return self._accept(accepted, answer.measured_at())
+                return self._accept(accepted, answer)
             case NotInCollection():
                 self._held_identification.hold(
                     answer, preferred_track_ref=self._preferred_track_ref()
@@ -394,8 +394,8 @@ class AlbumSession:
             case Rejected():
                 return None
 
-    def _accept(self, accepted: Accepted, now: float) -> Seeded:
-        readings, identification = accepted.readings, accepted.identification
+    def _accept(self, accepted: Accepted, answer: Identified) -> Seeded:
+        readings, identification = accepted.readings, answer.identification
         likeliest_reading = readings.likeliest
         self._session_generation.bump()
         self._held_identification.cancel()
@@ -407,7 +407,7 @@ class AlbumSession:
         seeded = self._playhead.seed(
             readings,
             identification,
-            now=now,
+            now=answer.measured_at(),
             silence_window=self._silence_before_seed(
                 likeliest_reading.release.track_ref(likeliest_reading.track)
             ),
