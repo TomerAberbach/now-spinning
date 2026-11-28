@@ -96,8 +96,8 @@ class ToldFacts:
 
 
 @dataclass(frozen=True)
-class CurrentPlay:
-    """The play a side going on joins: its record, and when the play began."""
+class Play:
+    """A play's record, and when the play began."""
 
     release_id: int
     began_at: datetime
@@ -133,9 +133,7 @@ class History:
             for at in release_plays.at:
                 yield release_id, at
 
-    def suggested_at(
-        self, *, outside: CurrentPlay | None = None
-    ) -> dict[int, datetime]:
+    def suggested_at(self, *, outside: Play | None = None) -> dict[int, datetime]:
         """When each release was last suggested, passing over the suggestions
         made within ``outside``, where it is given."""
         latest: dict[int, datetime] = {}
@@ -150,7 +148,7 @@ class History:
                 latest[release_id] = suggestion_line.started_at
         return latest
 
-    def current_play(self, release_id: int, side_started_at: datetime) -> CurrentPlay:
+    def current_play(self, release_id: int, side_started_at: datetime) -> Play:
         """The play of ``release_id`` that a side going on at
         ``side_started_at`` joins: the last play, where its last side ended
         within SAME_PLAY of this one, and a play beginning with this side
@@ -161,7 +159,7 @@ class History:
             if release_plays is None
             else release_plays.joined_play_began_at(side_started_at)
         )
-        return CurrentPlay(release_id, began_at or side_started_at)
+        return Play(release_id, began_at or side_started_at)
 
 
 def build_history_reader(config: HistoryConfig) -> HistoryReader | None:

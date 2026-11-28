@@ -138,8 +138,8 @@ from the install's own caches whichever collection cache is read.
 - `now_spinning/notify/history.py`: `HistorySink` writes the `suggestion` line
   from the ending it receives.
 - `now_spinning/history/lines.py` and `reader.py`: the `suggestion` line,
-  `History.suggested_at`, which the repeat window reads, and `CurrentPlay`, the
-  play whose own suggestions it passes over.
+  `History.suggested_at`, which the repeat window reads, and `Play`, whose own
+  suggestions it passes over.
 - `now_spinning/config.py`: `SuggestConfig`, and the validator that refuses
   `[suggest]` without `[history]`.
 - `now_spinning/playback.py`: `SuggestedRelease`, what a sink receives.

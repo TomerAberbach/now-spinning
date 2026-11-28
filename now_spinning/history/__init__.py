@@ -1,7 +1,7 @@
 from .reader import (
-    CurrentPlay,
     History,
     HistoryReader,
+    Play,
     ReleasePlays,
     ToldFacts,
     build_history_reader,
@@ -9,9 +9,9 @@ from .reader import (
 )
 
 __all__ = [
-    "CurrentPlay",
     "History",
     "HistoryReader",
+    "Play",
     "ReleasePlays",
     "ToldFacts",
     "build_history_reader",

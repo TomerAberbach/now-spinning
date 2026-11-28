@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 
 from .collection.release import Release
-from .history import CurrentPlay, History
+from .history import History, Play
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,7 @@ def rank(
     repeat_after: timedelta,
     seed: str | None = None,
     zone: tzinfo | None = None,
-    current_play: CurrentPlay | None = None,
+    current_play: Play | None = None,
 ) -> list[Suggestion]:
     """``at`` is the moment asked about. ``repeat_after`` holds back a record
     suggested more recently than that, other than within ``current_play``, so

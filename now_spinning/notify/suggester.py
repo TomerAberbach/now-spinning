@@ -7,7 +7,7 @@ from .. import journal, suggest, thread
 from ..collection.collection import Collection
 from ..collection.release import Release, by_id
 from ..config import SuggestConfig
-from ..history import CurrentPlay, History
+from ..history import History, Play
 from ..journal import entries
 
 
@@ -64,7 +64,7 @@ class HistorySuggester(Suggester):
         just_played_release: Release | None,
         at: datetime,
         history: History,
-        current_play: CurrentPlay,
+        current_play: Play,
     ) -> suggest.Suggestion | None:
         suggestions = suggest.rank(
             releases,
