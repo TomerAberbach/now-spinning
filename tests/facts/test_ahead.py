@@ -189,9 +189,7 @@ def context_in_window(
         "A",
         history=History(
             began_at=BEGAN,
-            plays={
-                1: ReleasePlays(at=every, sides=dict(sides), last_ended_at=every[-1])
-            },
+            plays={1: ReleasePlays(at=every, sides={**sides}, last_ended_at=every[-1])},
         ),
         now=LONG_AFTER if now is None else now,
     )

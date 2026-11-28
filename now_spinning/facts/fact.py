@@ -76,9 +76,7 @@ class FactContext:
     @property
     def sides_in_window(self) -> int:
         return sum(
-            len(moments)
-            for release_plays in self.history.plays.values()
-            for moments in release_plays.sides.values()
+            release_plays.sides_played for release_plays in self.history.plays.values()
         )
 
     @property

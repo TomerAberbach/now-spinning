@@ -337,6 +337,20 @@ def test_the_sides_of_one_play_are_counted_once(tmp_path: Path) -> None:
     assert release_plays.last_ended_at == datetime(2026, 9, 5, 20, 50, 56, tzinfo=UTC)
 
 
+def test_a_side_with_no_name_is_counted_among_the_sides_played(
+    tmp_path: Path,
+) -> None:
+    written(
+        tmp_path,
+        "2026-09",
+        *heard_side(at="2026-09-05T19:52:01Z", until="2026-09-05T20:05:52Z", side="A"),
+        *heard_side(at="2026-09-05T20:06:29Z", until="2026-09-05T20:20:57Z", side=""),
+        *heard_side(at="2026-09-05T20:24:08Z", until="2026-09-05T20:37:27Z", side=None),
+    )
+
+    assert read(tmp_path).plays[12345].sides_played == 3
+
+
 def test_a_side_put_on_again_hours_later_is_another_play(tmp_path: Path) -> None:
     written(
         tmp_path,

@@ -33,8 +33,8 @@ class ReleasePlays:
     sides went on within SAME_PLAY of each other. Neither a playback (a side) nor a
     listen (a track) is a play. A playback counts only where one of its listens was
     heard."""
-    sides: Mapping[str, tuple[datetime, ...]] = field(default_factory=lambda: {})
-    """A playback nothing identified a side on is in no side."""
+    sides: Mapping[str | None, tuple[datetime, ...]] = field(default_factory=lambda: {})
+    """The sides put on and heard, under None where the side has no name."""
     last_ended_at: datetime | None = None
 
     @property
@@ -44,6 +44,10 @@ class ReleasePlays:
     @property
     def last_at(self) -> datetime:
         return self.at[-1]
+
+    @property
+    def sides_played(self) -> int:
+        return sum(len(moments) for moments in self.sides.values())
 
     def on_side(self, side: str) -> tuple[datetime, ...]:
         return self.sides.get(side, ())
@@ -287,13 +291,12 @@ def _heard(listen: ListenLine, playback: PlaybackLine, *, played_through: bool) 
 
 def _played(heard_playbacks: list[PlaybackLine]) -> ReleasePlays:
     plays: list[datetime] = []
-    sides: dict[str, list[datetime]] = {}
+    sides: dict[str | None, list[datetime]] = {}
     ended_at: datetime | None = None
     for playback in sorted(heard_playbacks, key=lambda playback: playback.started_at):
         if ended_at is None or not _same_play(ended_at, playback.started_at):
             plays.append(playback.started_at)
-        if playback.side:
-            sides.setdefault(playback.side, []).append(playback.started_at)
+        sides.setdefault(playback.side or None, []).append(playback.started_at)
         ended_at = playback.ends_at
     return ReleasePlays(
         at=tuple(plays),
