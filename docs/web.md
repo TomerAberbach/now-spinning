@@ -54,6 +54,15 @@ Each is read from the caches as they are now, with the same durations the
 listening process tracks by. A cover is the Discogs image's address, which the
 phone loads itself.
 
+## The timeline
+
+`GET /api/history` answers the last 14 days with a side on them, newest first:
+each side in the day it went on, with the record and its tracks.
+`?before=YYYY-MM-DD` answers the days before one, and each answer's `before` is
+the next to ask with. Days are the machine's own. A side still playing has no
+end, and a record that has left the collection keeps the name the history gave
+it.
+
 ## Changes
 
 | Request                        | What it does                                           |
@@ -93,15 +102,23 @@ or the `web` extra is missing.
 - `now_spinning/web/install.py`: the history and the collection, as they are now
 - `now_spinning/web/collection.py`: the collection and one release
 - `now_spinning/collection/reader.py`: the collection another process keeps
-  \<<\<<\<<< yzmuyork 319a771c "Build the idle screens over any places" (rebased
-  revision)
+  \<<\<<\<<< uvyrzzkv a1a7659c "Preview the idle screens on the web" (rebased
+  revision) \<<\<<\<<< yzmuyork 319a771c "Build the idle screens over any
+  places" (rebased revision)
 
 > > > > > > > qnvlvtmy 5e8769b9 "Answer the collection on the web" (rebased
 > > > > > > > revision)
 
 - `now_spinning/web/panel.py`: the panel's picture ||||||| yzmuyork 319a771c
   "Build the idle screens over any places" (rebased revision)
-- `now_spinning/web/panel.py`: the panel's picture =======
+- `now_spinning/web/panel.py`: the panel's picture ======= ||||||| uvyrzzkv
+  a1a7659c "Preview the idle screens on the web" (rebased revision) =======
+- `now_spinning/web/history.py` and `now_spinning/stats/timeline.py`: the
+  timeline
+
+> > > > > > > xssvvxrw 2b7752e2 "Answer the listening timeline on the web"
+> > > > > > > (rebased revision)
+
 - `now_spinning/web/panel.py`: the panel's picture and previews
 - `now_spinning/web/previews.py`: the idle screens drawn for a preview
 

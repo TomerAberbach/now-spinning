@@ -154,12 +154,19 @@ class ListenLine(_Timed):
     release_id: int | None
     duration_ms: int | None
     ended_side: bool
+    release: ReleaseInfo | None = None
+    """None where the line names the release without a title."""
+    position: str | None = None
+    title: str | None = None
+    """The track's."""
 
 
 @dataclass(frozen=True)
 class PlaybackLine(_Timed):
     release_id: int | None
     side: str | None
+    release: ReleaseInfo | None = None
+    """None where the line names the release without a title."""
 
 
 @dataclass(frozen=True)
@@ -234,15 +241,25 @@ def _line(document: dict[str, Any], started_at: datetime) -> _Line | None:
     ended_at = moment(document.get("ended_at"))
     kind = document.get("kind")
     if kind == LISTEN:
+        track = as_object(document.get("track"))
         return ListenLine(
             started_at,
             ended_at,
             release_id,
             _duration_ms(document),
             document.get("ended_side") is True,
+            _release_info(document.get("release")),
+            _text(track, "position"),
+            _text(track, "title"),
         )
     if kind == PLAYBACK:
-        return PlaybackLine(started_at, ended_at, release_id, _text(document, "side"))
+        return PlaybackLine(
+            started_at,
+            ended_at,
+            release_id,
+            _text(document, "side"),
+            _release_info(document.get("release")),
+        )
     if release_id is None:
         return None
     if kind == SUGGESTION:

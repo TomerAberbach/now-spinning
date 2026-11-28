@@ -15,6 +15,7 @@ from .answers import Unknown, refused
 from .changes import change_routes
 from .collection import collection_routes
 from .guard import Guard, own_hosts
+from .history import history_routes
 from .install import Install
 from .live import LiveFeed
 from .panel import panel_routes
@@ -40,6 +41,7 @@ def build_app(config: Config) -> ASGIApp:
             Route("/api/live", live),
             *panel_routes(control, Previews(config, install)),
             *collection_routes(install),
+            *history_routes(install),
             *change_routes(control),
         ],
         exception_handlers={Unreachable: _unreachable, Unknown: _unknown},

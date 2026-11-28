@@ -102,6 +102,7 @@ now-spinning
 │   │   ├── changes.py        # The changes, relayed to the listening process
 │   │   ├── install.py        # The history and the collection, as they are now
 │   │   ├── collection.py     # The collection and one release
+│   │   ├── history.py        # The timeline
 │   │   ├── panel.py          # The panel's picture and previews
 │   │   ├── previews.py       # The idle screens drawn for a preview
 │   │   ├── relay.py          # Waiting on the listening process

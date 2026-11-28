@@ -1,0 +1,95 @@
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx2
+
+from now_spinning.collection.cache import JsonReleaseCache, release_cache_path
+from now_spinning.collection.release import Release
+from now_spinning.collection.source import AsPublished
+from now_spinning.history.lines import write_listen, write_playback
+from now_spinning.playback import ReleaseInfo
+from tests.fakes import history_listen, history_playback
+from tests.web.clients import client_of
+
+NOON = datetime(2026, 1, 2, 12, tzinfo=UTC)
+KIND_OF_BLUE = ReleaseInfo(1, "Miles Davis", "Kind of Blue", "https://cover")
+
+
+async def test_the_timeline_names_each_side_and_its_tracks(tmp_path: Path) -> None:
+    own(tmp_path)
+    play_on(tmp_path, NOON)
+
+    answer = await timeline_of(tmp_path)
+
+    [side] = answer["days"][0]["sides"]
+    assert (side["title"], side["side"], side["in_collection"]) == (
+        "Kind of Blue",
+        "A",
+        True,
+    )
+    assert side["cover_image"] == "https://cover"
+    assert [listen["title"] for listen in side["listens"]] == ["Opener"]
+
+
+async def test_a_record_that_left_the_collection_keeps_its_name(
+    tmp_path: Path,
+) -> None:
+    play_on(tmp_path, NOON)
+
+    answer = await timeline_of(tmp_path)
+
+    [side] = answer["days"][0]["sides"]
+    assert (side["title"], side["in_collection"]) == ("Kind of Blue", False)
+
+
+async def test_the_days_before_a_page_are_asked_for_with_its_before(
+    tmp_path: Path,
+) -> None:
+    for day in range(16):
+        play_on(tmp_path, NOON + timedelta(days=day))
+
+    newest = await timeline_of(tmp_path)
+    rest = await timeline_of(tmp_path, before=newest["before"])
+
+    assert [len(newest["days"]), len(rest["days"])] == [14, 2]
+    assert rest["before"] is None
+
+
+async def test_a_before_that_is_no_date_is_refused(tmp_path: Path) -> None:
+    response = await requested(tmp_path, before="yesterday")
+
+    assert response.status_code == 400
+
+
+async def test_the_timeline_says_where_the_history_is_off(tmp_path: Path) -> None:
+    async with client_of(cache_dir=tmp_path) as http:
+        answer = (await http.get("/api/history")).json()
+
+    assert answer["history"] is False
+
+
+def own(directory: Path) -> None:
+    release = Release(
+        1, "Kind of Blue", "Miles Davis", cover_image=KIND_OF_BLUE.cover_image
+    )
+    JsonReleaseCache(release_cache_path(directory), []).save(AsPublished([release]))
+
+
+def play_on(directory: Path, at: datetime) -> None:
+    ended_at = at + timedelta(minutes=20)
+    history = directory / "history"
+    write_listen(history, history_listen(KIND_OF_BLUE, at, ended_at))
+    write_playback(history, history_playback(KIND_OF_BLUE, at, ended_at))
+
+
+async def timeline_of(directory: Path, **params: str) -> Any:
+    return (await requested(directory, **params)).json()
+
+
+async def requested(directory: Path, **params: str) -> httpx2.Response:
+    async with client_of(
+        cache_dir=directory,
+        history={"enabled": True, "dir": directory / "history"},
+    ) as http:
+        return await http.get("/api/history", params=params)
