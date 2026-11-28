@@ -120,6 +120,22 @@ test(`a renewal shows its progress, then its cool-off`, async ({ page }) => {
   await expect(page.getByText(/Available again in/u)).toBeVisible()
 })
 
+for (const path of [`/`, `/panel`, `/data`]) {
+  test(`${path} says where Now Spinning can't be reached`, async ({ page }) => {
+    await page.clock.install()
+    await page.route(`/api/live`, route =>
+      route.fulfill({ contentType: `text/event-stream`, body: `` }),
+    )
+    await page.goto(path)
+    await expect(page.getByText(`Reconnecting`).first()).toBeVisible()
+
+    await page.clock.runFor(11_000)
+
+    await expect(page.getByText(`Can’t reach Now Spinning`)).toBeVisible()
+    await expect(page.getByText(`Connecting`, { exact: true })).toBeHidden()
+  })
+}
+
 test(`a tapped part of a chart shows the records behind it`, async ({
   page,
 }) => {

@@ -12,6 +12,7 @@ import type { ChangeResult } from '../api/post-change.ts'
 import { QUIET_BUTTON } from '../components/classes.ts'
 import { Note, Spinner, Warning } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
+import { WhileHeard } from '../components/while-heard.tsx'
 import { counted, dayOf, timeOfDay, waitText } from '../format/format.ts'
 import { lastHeard } from '../live/connection.ts'
 import { useConnection } from '../live/live-provider.tsx'
@@ -25,10 +26,9 @@ const Data = ({
   loaderData: { releases, fetched_at: fetchedAt },
 }: Route.ComponentProps) => {
   const { connection } = useConnection()
-  const renewals = lastHeard(connection)?.live.renewals
   const revalidator = useRevalidator()
-  const isLive = connection.state === `live`
-  const collectionFinishedAt = renewals?.collection?.last?.at
+  const collectionFinishedAt =
+    lastHeard(connection)?.live.renewals.collection?.last?.at
   const seenFinish = useRef(collectionFinishedAt)
   useEffect(() => {
     if (seenFinish.current !== collectionFinishedAt) {
@@ -38,23 +38,26 @@ const Data = ({
   }, [collectionFinishedAt, revalidator])
   return (
     <Page title='Data'>
-      {RENEWABLES.map(({ name, title, action, off }) => (
-        <Renewal
-          key={name}
-          name={name}
-          title={title}
-          action={action}
-          off={renewals === undefined ? null : off}
-          status={renewals?.[name]}
-          isLive={isLive}
-          isStopped={connection.state === `stopped`}
-          summary={
-            name === `collection`
-              ? `${counted(releases.length, `record`)}${fetchedAt === null ? `` : ` · fetched ${dayOf(fetchedAt)}, ${timeOfDay(fetchedAt)}`}`
-              : null
-          }
-        />
-      ))}
+      <WhileHeard skeleton={[`h-40`, `h-40`, `h-40`]}>
+        {(live, isLive) =>
+          RENEWABLES.map(({ name, title, action, off }) => (
+            <Renewal
+              key={name}
+              name={name}
+              title={title}
+              action={action}
+              off={off}
+              status={live.renewals[name]}
+              isLive={isLive}
+              summary={
+                name === `collection`
+                  ? `${counted(releases.length, `record`)}${fetchedAt === null ? `` : ` · fetched ${dayOf(fetchedAt)}, ${timeOfDay(fetchedAt)}`}`
+                  : null
+              }
+            />
+          ))
+        }
+      </WhileHeard>
       <Note title='Observed lengths'>
         <p className='text-muted'>
           Measured from your playing, so they can’t be fetched again.
@@ -98,17 +101,15 @@ const Renewal = ({
   off,
   status,
   isLive,
-  isStopped,
   summary,
 }: {
   name: Renewable
   title: string
   action: string
-  /** Why there is nothing to renew, or null while that isn't known */
-  off: string | null
+  /** Why there is nothing to renew */
+  off: string
   status: RenewalStatus | undefined
   isLive: boolean
-  isStopped: boolean
   summary: string | null
 }) => {
   const [result, setResult] = useState<ChangeResult | null>(null)
@@ -116,9 +117,7 @@ const Renewal = ({
   if (status === undefined) {
     return (
       <Note title={title}>
-        <p className='text-muted'>
-          {off ?? (isStopped ? `Now Spinning isn’t listening` : `Connecting`)}
-        </p>
+        <p className='text-muted'>{off}</p>
       </Note>
     )
   }

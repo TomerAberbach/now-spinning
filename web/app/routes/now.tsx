@@ -10,63 +10,24 @@ import type {
   TrackPlaying,
 } from '../api/answers.ts'
 import { Audio, AudioSheet } from '../components/audio-sheet.tsx'
-import { BUTTON, CHIP, QUIET_BUTTON } from '../components/classes.ts'
+import { BUTTON, CHIP } from '../components/classes.ts'
 import { Cover } from '../components/cover.tsx'
-import {
-  Empty,
-  Label,
-  Note,
-  Skeleton,
-  Spinner,
-  Warning,
-} from '../components/notices.tsx'
+import { Empty, Label, Note, Spinner } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
 import { ReleaseLink } from '../components/release-link.tsx'
 import { useIsWide } from '../components/use-is-wide.ts'
-import { clock, isoDay, longDay, timeOfDay } from '../format/format.ts'
-import { lastHeard } from '../live/connection.ts'
-import { useConnection } from '../live/live-provider.tsx'
+import { WhileHeard } from '../components/while-heard.tsx'
+import { clock, isoDay, longDay } from '../format/format.ts'
 import { useIdle } from '../live/use-idle.ts'
 import { useNow } from '../live/use-now.ts'
 
-const Now = () => {
-  const { connection, retry } = useConnection()
-  const heard = lastHeard(connection)
-  return (
-    <Page title='Now' isWide>
-      {connection.state === `offline` || connection.state === `stopped` ? (
-        <Warning
-          title={
-            connection.state === `stopped`
-              ? `Now Spinning isn’t listening`
-              : `Can’t reach Now Spinning`
-          }
-        >
-          <p>
-            {heard === null ? `` : `Last updated at ${timeOfDay(heard.at)}. `}
-            Trying again.
-          </p>
-          <button type='button' className={QUIET_BUTTON} onClick={retry}>
-            Try now
-          </button>
-        </Warning>
-      ) : null}
-      {heard === null ? (
-        connection.state === `connecting` ||
-        connection.state === `reconnecting` ? (
-          <Skeleton heights={[`h-72`, `h-8 w-3/4`, `h-6 w-1/2`]} />
-        ) : null
-      ) : (
-        <Playing live={heard.live} isLive={connection.state === `live`} />
-      )}
-      {connection.state === `reconnecting` ? (
-        <p className='flex items-center gap-3 text-muted'>
-          <Spinner /> Reconnecting
-        </p>
-      ) : null}
-    </Page>
-  )
-}
+const Now = () => (
+  <Page title='Now' isWide>
+    <WhileHeard skeleton={[`h-72`, `h-8 w-3/4`, `h-6 w-1/2`]}>
+      {(live, isLive) => <Playing live={live} isLive={isLive} />}
+    </WhileHeard>
+  </Page>
+)
 export default Now
 
 const Playing = ({ live, isLive }: { live: LiveState; isLive: boolean }) => {

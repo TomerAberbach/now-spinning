@@ -4,46 +4,30 @@ import type { IdleSlot, LiveState, PanelStatus } from '../api/answers.ts'
 import { postChange } from '../api/post-change.ts'
 import type { ChangeResult } from '../api/post-change.ts'
 import { QUIET_BUTTON } from '../components/classes.ts'
-import {
-  Empty,
-  Note,
-  Skeleton,
-  Spinner,
-  Warning,
-} from '../components/notices.tsx'
+import { Empty, Note, Spinner, Warning } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
 import { Tag } from '../components/tag.tsx'
+import { WhileHeard } from '../components/while-heard.tsx'
 import { timeOfDay } from '../format/format.ts'
-import { isPlaying, lastHeard } from '../live/connection.ts'
-import { useConnection } from '../live/live-provider.tsx'
+import { isPlaying } from '../live/connection.ts'
 import { PreviewSheet } from '../panel/preview-sheet.tsx'
 import { screenName, SLOTS } from '../panel/slots.ts'
 
-const Panel = () => {
-  const { connection } = useConnection()
-  const heard = lastHeard(connection)
-  return (
-    <Page title='Panel' isWide>
-      {heard === null ? (
-        connection.state === `connecting` ? (
-          <Skeleton heights={[`h-64`, `h-12`, `h-12`]} />
+const Panel = () => (
+  <Page title='Panel' isWide>
+    <WhileHeard skeleton={[`h-64`, `h-12`, `h-12`]}>
+      {(live, isLive) =>
+        live.panel === null ? (
+          <Empty title='The panel is off'>
+            <p className='text-muted'>Turn on [eink] in config.toml.</p>
+          </Empty>
         ) : (
-          <Empty title='Can’t reach Now Spinning' />
+          <PanelControls live={live} panel={live.panel} isLive={isLive} />
         )
-      ) : heard.live.panel === null ? (
-        <Empty title='The panel is off'>
-          <p className='text-muted'>Turn on [eink] in config.toml.</p>
-        </Empty>
-      ) : (
-        <PanelControls
-          live={heard.live}
-          panel={heard.live.panel}
-          isLive={connection.state === `live`}
-        />
-      )}
-    </Page>
-  )
-}
+      }
+    </WhileHeard>
+  </Page>
+)
 export default Panel
 
 type Change = { name: string; result: ChangeResult }
