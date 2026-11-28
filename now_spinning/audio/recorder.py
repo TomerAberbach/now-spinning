@@ -6,15 +6,13 @@ from collections.abc import Coroutine
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Self
+from typing import Any, Self
 
 from .. import journal
+from ..config import AudioConfig
 from ..journal import entries
-from . import Pcm
+from .pcm import Pcm
 from .wav import WavWriter
-
-if TYPE_CHECKING:
-    from ..config import AudioConfig
 
 
 class Recorder:

@@ -23,8 +23,8 @@ from now_spinning.analyze.turntable import (
     TurntableState,
     TurntableTransition,
 )
-from now_spinning.audio import Pcm
 from now_spinning.audio.clips import Clip, ClipMeasurement, build_clip
+from now_spinning.audio.pcm import Pcm
 from now_spinning.audio.source import AudioSource
 from now_spinning.clock import utc_now
 from now_spinning.collection.collection import (

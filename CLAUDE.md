@@ -38,6 +38,7 @@ now-spinning
 │   ├── templates/            # Starting config.toml (documents every setting), .env stub, unit
 │   │
 │   ├── audio/                # AudioSource ABC, device and WAV sources, in-band levels, clips
+│   │   ├── pcm.py            # The samples' type, and how many frames a duration takes
 │   │   ├── source.py         # AudioSource ABC
 │   │   ├── device.py         # The sounddevice source
 │   │   ├── wav.py            # The WAV file source, and the writer a recording goes through

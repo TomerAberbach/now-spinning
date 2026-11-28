@@ -18,8 +18,8 @@ from .analyze.playback_reporter import PlaybackReporter
 from .analyze.playhead import Playhead
 from .analyze.resolve import resolver_over
 from .analyze.turntable import SignalTurntable, Turntable
-from .audio import Pcm
 from .audio.levels import band_rms_dbfs
+from .audio.pcm import Pcm
 from .audio.source import AudioSource, AudioStalledError
 from .clock import utc_now
 from .collection.collection import Collection

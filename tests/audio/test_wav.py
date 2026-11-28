@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from now_spinning.audio import Pcm
+from now_spinning.audio.pcm import Pcm
 from now_spinning.audio.wav import WavAudioSource, WavWriter
 from now_spinning.journal import Recording
 from now_spinning.journal.writer import JournalFile

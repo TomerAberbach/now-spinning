@@ -14,8 +14,8 @@ from now_spinning.analyze.audio_signal import (
     classify,
     coarsen_after_s,
 )
-from now_spinning.audio import Pcm
 from now_spinning.audio.levels import LOWEST_LEVEL_DBFS
+from now_spinning.audio.pcm import Pcm
 from now_spinning.audio.source import AudioSource
 from now_spinning.config import Config, TurntableConfig
 from now_spinning.journal.reader import of_kind

@@ -157,11 +157,11 @@ restarts it. The journal counts the blocks the device drops.
 
 ## Appendix: in the code
 
-- `now_spinning/audio/`: `source.py` (the source and the ring), `device.py` (the
-  USB interface, stall and dropped-block detection), `wav.py` (replay and the
-  recording's file), `recorder.py` (a recording, started and stopped on
-  request), `levels.py` (the in-band measurement and the floor), `clips.py` (the
-  clip)
+- `now_spinning/audio/`: `pcm.py` (the samples' type), `source.py` (the source
+  and the ring), `device.py` (the USB interface, stall and dropped-block
+  detection), `wav.py` (replay and the recording's file), `recorder.py` (a
+  recording, started and stopped on request), `levels.py` (the in-band
+  measurement and the floor), `clips.py` (the clip)
 - `now_spinning/analyze/audio_signal.py`: classification and the level trace
 - `now_spinning/config.py`: `AudioConfig`, `TurntableConfig` and their
   validators

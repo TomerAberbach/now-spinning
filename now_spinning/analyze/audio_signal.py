@@ -6,9 +6,9 @@ from dataclasses import dataclass
 from enum import Enum, auto
 
 from .. import journal
-from ..audio import Pcm, frames_for
 from ..audio.clips import Clip, build_clip
 from ..audio.levels import LOWEST_LEVEL_DBFS, NoiseFloorTracker, band_rms_dbfs
+from ..audio.pcm import Pcm, frames_for
 from ..audio.source import AudioSource
 from ..config import AudioConfig, TurntableConfig
 from ..journal import entries

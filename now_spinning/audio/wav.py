@@ -15,7 +15,7 @@ import numpy as np
 from .. import journal
 from ..journal import Recording, entries
 from ..thread import to_thread
-from . import Pcm
+from .pcm import Pcm
 from .source import AudioSource
 
 

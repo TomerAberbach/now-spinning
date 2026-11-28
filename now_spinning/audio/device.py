@@ -10,7 +10,7 @@ from .. import journal
 from ..config import AudioConfig
 from ..journal import entries
 from ..thread import to_thread
-from . import Pcm, frames_for
+from .pcm import Pcm, frames_for
 from .source import AudioSource, RingBuffer
 
 

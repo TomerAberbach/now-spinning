@@ -7,7 +7,7 @@ from typing import Self
 
 import numpy as np
 
-from . import Pcm, frames_for
+from .pcm import Pcm, frames_for
 
 
 class AudioStalledError(RuntimeError): ...

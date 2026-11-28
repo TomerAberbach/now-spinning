@@ -8,8 +8,8 @@ from typing import Any, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from . import Pcm
 from .levels import dbfs
+from .pcm import Pcm
 from .source import AudioSource
 
 

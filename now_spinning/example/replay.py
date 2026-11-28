@@ -10,7 +10,7 @@ import numpy as np
 
 from .. import journal, thread
 from ..analyze.turntable import TurntableState
-from ..audio import Pcm
+from ..audio.pcm import Pcm
 from ..audio.source import AudioSource
 from ..collection.collection import InMemoryCollection
 from ..collection.durations import DurationCache

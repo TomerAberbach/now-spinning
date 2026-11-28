@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from now_spinning.audio import Pcm
 from now_spinning.audio.device import DeviceAudioSource
+from now_spinning.audio.pcm import Pcm
 from now_spinning.audio.source import RingBuffer
 from now_spinning.config import AudioConfig
 from tests import fakes

@@ -10,7 +10,7 @@ from collections.abc import Callable
 from contextlib import AsyncExitStack, aclosing
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeVar
+from typing import TypeVar
 
 from . import __version__, journal
 from .args import (
@@ -34,6 +34,7 @@ from .args import (
 )
 from .audio import live_source, replay_source
 from .audio.recorder import (
+    Recorder,
     RecordingFailed,
     RecordingRefused,
     RecordingSaved,
@@ -91,9 +92,6 @@ from .renewal import (
 )
 from .service import ServiceNotifier, warn_if_clock_is_unset
 from .stats.origins import making_companies
-
-if TYPE_CHECKING:
-    from .audio.recorder import Recorder
 
 
 def main(argv: list[str] | None = None) -> int:
