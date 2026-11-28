@@ -6,7 +6,7 @@ from dataclasses import replace
 from .. import journal, suggest, thread
 from ..history import History, HistoryReader, ToldFacts
 from ..journal import entries
-from ..playback import Fact, PlaybackEnded, RecordEnded, SideEnded, SuggestedRelease
+from ..playback import Fact, PlaybackEnded, PlayedOut, SuggestedRelease
 from ..suggest import LastPlayed, PlayedInWindow, Undated, UnplayedInWindow
 from .fact_finder import FactFinder
 from .sinks import Enricher
@@ -35,14 +35,12 @@ class EndingEnricher(Enricher):
         # pressings, and a fact or a suggestion about that one would be about
         # a record that may not have played.
         match event.ending:
-            case (SideEnded(settled=True) | RecordEnded(settled=True)) as ending:
+            case PlayedOut(settled=True) as ending:
                 return await self._ended(event, ending)
             case _:
                 return event
 
-    async def _ended(
-        self, event: PlaybackEnded, ending: SideEnded | RecordEnded
-    ) -> PlaybackEnded:
+    async def _ended(self, event: PlaybackEnded, ending: PlayedOut) -> PlaybackEnded:
         history = await self._history()
         ranked_facts, suggestion = await asyncio.gather(
             self._facts(event, ending, history),
@@ -66,7 +64,7 @@ class EndingEnricher(Enricher):
         return await thread.to_thread(self._history_reader.read)
 
     async def _facts(
-        self, event: PlaybackEnded, ending: SideEnded | RecordEnded, history: History
+        self, event: PlaybackEnded, ending: PlayedOut, history: History
     ) -> list[Fact]:
         if self._fact_finder is None:
             return []
@@ -83,7 +81,7 @@ class EndingEnricher(Enricher):
             return []
 
     async def _suggestion(
-        self, event: PlaybackEnded, ending: SideEnded | RecordEnded, history: History
+        self, event: PlaybackEnded, ending: PlayedOut, history: History
     ) -> suggest.Suggestion | None:
         if self._suggester is None:
             return None

@@ -19,14 +19,12 @@ from ..journal import entries
 from ..playback import (
     Ending,
     Fact,
-    Lifted,
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
     PlaybackStarted,
-    RecordEnded,
+    PlayedOut,
     ReleaseInfo,
-    SideEnded,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
@@ -178,7 +176,7 @@ class HistoryTally:
                 return self._ended(event.occurred_at, ended_side=event.side_ended)
             case PlaybackEnded():
                 return self._playback_ended(
-                    event.occurred_at, ended_side=not isinstance(event.ending, Lifted)
+                    event.occurred_at, ended_side=isinstance(event.ending, PlayedOut)
                 ) + _told(event.ending, event.occurred_at)
             case _:
                 return []
@@ -302,19 +300,13 @@ class OpenPlayback:
 def _told(ending: Ending, at: datetime) -> list[Write]:
     """The fact and the suggestion the ending went out with. An ending whose
     enrichment ran out of time went out with neither."""
-    match ending:
-        case (
-            SideEnded(release=release, fact=fact, suggestion=suggestion)
-            | RecordEnded(release=release, fact=fact, suggestion=suggestion)
-        ):
-            pass
-        case _:
-            return []
+    if not isinstance(ending, PlayedOut):
+        return []
     writes: list[Write] = []
-    if fact is not None:
-        writes.append(AppendFact(release, fact, at))
-    if suggestion is not None:
-        writes.append(AppendSuggestion(suggestion.release, release, at))
+    if ending.fact is not None:
+        writes.append(AppendFact(ending.release, ending.fact, at))
+    if ending.suggestion is not None:
+        writes.append(AppendSuggestion(ending.suggestion.release, ending.release, at))
     return writes
 
 

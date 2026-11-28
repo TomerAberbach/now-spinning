@@ -18,8 +18,8 @@ from ..playback import (
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
+    PlayedOut,
     RecordEnded,
-    SideEnded,
     SuggestedRelease,
     TrackEnded,
     TrackIdentified,
@@ -160,13 +160,11 @@ def _ending_object(ending: Ending) -> dict[str, Any]:
     match ending:
         case Lifted():
             return {}
-        case SideEnded(fact=fact, suggestion=suggestion):
-            return {**_fact_field(fact), **_suggestion_field(suggestion)}
-        case RecordEnded(fact=fact, suggestion=suggestion):
+        case PlayedOut():
             return {
-                "record_ended": True,
-                **_fact_field(fact),
-                **_suggestion_field(suggestion),
+                **({"record_ended": True} if isinstance(ending, RecordEnded) else {}),
+                **_fact_field(ending.fact),
+                **_suggestion_field(ending.suggestion),
             }
 
 

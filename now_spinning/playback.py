@@ -113,7 +113,9 @@ class TrackEnded(PlaybackEvent):
 
 
 @dataclass(frozen=True)
-class SideEnded:
+class PlayedOut:
+    """A side that played to its run-out."""
+
     release: ReleaseInfo
     side: str
     fact: Fact | None = None
@@ -125,14 +127,11 @@ class SideEnded:
 
 
 @dataclass(frozen=True)
-class RecordEnded:
-    release: ReleaseInfo
-    side: str
-    fact: Fact | None = None
-    suggestion: SuggestedRelease | None = None
-    settled: bool = True
-    """False where the record named was the likeliest of several the playhead never told
-    apart."""
+class SideEnded(PlayedOut): ...
+
+
+@dataclass(frozen=True)
+class RecordEnded(PlayedOut): ...
 
 
 @dataclass(frozen=True)

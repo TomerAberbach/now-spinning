@@ -16,8 +16,8 @@ from ..playback import (
     Lifted,
     PlaybackEnded,
     PlaybackEvent,
+    PlayedOut,
     RecordEnded,
-    SideEnded,
     TrackEnded,
     TrackIdentified,
 )
@@ -235,7 +235,7 @@ def _ending_dispatched(at: str, ending: Ending) -> entries.EventPlaybackEnded:
     match ending:
         case Lifted():
             return entries.EventPlaybackEnded(at=at, record_ended=False)
-        case SideEnded() | RecordEnded():
+        case PlayedOut():
             fact, suggestion = ending.fact, ending.suggestion
             return entries.EventPlaybackEnded(
                 at=at,
