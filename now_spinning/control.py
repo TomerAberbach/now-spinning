@@ -12,6 +12,7 @@ import socket
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self, TypeVar
@@ -25,7 +26,7 @@ from .audio.recorder import (
     RecordingStarted,
 )
 from .files import as_array, as_object
-from .idle_slot import ROTATION, IdleSlot
+from .idle_slot import IdleSlot
 from .journal import JournalSnapshot, entries
 from .live_state import LiveObserver, encoded
 from .renewal import (
@@ -190,6 +191,7 @@ class ControlServer:
             writer.close()
 
     async def _replies(self, request: bytes) -> AsyncIterator[Reply]:
+        screens = self._screens
         match _parsed(request):
             case None:
                 yield RecordingRefused(
@@ -199,17 +201,15 @@ class ControlServer:
                     '{"queue_screen": <slot>}, {"unqueue_screen": true}, '
                     '{"watch": true}, {"picture": true} or {"renew": <cache>}',
                 ).journaled()
-            case _SnapshotRequest():
+            case _Record(record_s=record_s):
+                async for reply in self._recording(record_s):
+                    yield reply
+            case _Renew(renewable=renewable):
+                yield self._renewals.request(renewable)
+            case _Plain.SNAPSHOT:
                 snapshot = await to_thread(journal.snapshot)
                 yield NoJournal() if snapshot is None else snapshot
-            case Renewable() as renewable:
-                yield self._renewals.request(renewable)
-            case _PictureRequest():
-                screens = self._screens
-                yield _PANEL_OFF if screens is None else await screens.picture()
-            case _ScreenRequest() | _QueueRequest() as panel_request:
-                yield await self._panel_reply(panel_request)
-            case _WatchRequest():
+            case _Plain.WATCH:
                 if self._closing:
                     return
                 # A watch ends only with its client, so it would use up the grace.
@@ -219,25 +219,18 @@ class ControlServer:
                 ) as live_states:
                     async for live_state in live_states:
                         yield LiveUpdate(encoded(live_state))
-            case record_s:
-                async for reply in self._recording(record_s):
-                    yield reply
-
-    async def _panel_reply(
-        self, request: _ScreenRequest | _QueueRequest
-    ) -> ScreenReply | QueueReply:
-        screens = self._screens
-        if screens is None:
-            return _PANEL_OFF
-        match request:
-            case _ScreenRequest(slot=IdleSlot() as slot):
-                return await screens.set_screen(slot)
-            case _ScreenRequest():
-                return await screens.next_screen()
-            case _QueueRequest(slot=IdleSlot() as slot):
-                return screens.queue_screen(slot)
-            case _QueueRequest():
-                return screens.unqueue_screen()
+            case _ if screens is None:
+                yield ScreenRefused("the e-ink panel is off")
+            case _Plain.PICTURE:
+                yield await screens.picture()
+            case _Plain.NEXT_SCREEN:
+                yield await screens.next_screen()
+            case _Plain.UNQUEUE_SCREEN:
+                yield screens.unqueue_screen()
+            case _SetScreen(slot=slot):
+                yield await screens.set_screen(slot)
+            case _QueueScreen(slot=slot):
+                yield screens.queue_screen(slot)
 
     async def _recording(self, record_s: float) -> AsyncIterator[Reply]:
         started = self._recorder.record(record_s)
@@ -275,9 +268,6 @@ class ControlServer:
                 self._path.unlink()
 
 
-_PANEL_OFF = ScreenRefused("the e-ink panel is off")
-
-
 def _keep_while_running(tasks: set[asyncio.Task[None]]) -> None:
     """Adds the current task to ``tasks`` until it ends."""
     task = asyncio.current_task()
@@ -304,70 +294,60 @@ async def _answers(path: Path) -> bool:
     return True
 
 
-@dataclass(frozen=True)
-class _SnapshotRequest: ...
+class _Plain(StrEnum):
+    """A request with no value, by its key."""
+
+    SNAPSHOT = "snapshot"
+    WATCH = "watch"
+    PICTURE = "picture"
+    NEXT_SCREEN = "next_screen"
+    UNQUEUE_SCREEN = "unqueue_screen"
 
 
 @dataclass(frozen=True)
-class _WatchRequest: ...
+class _Record:
+    record_s: float
 
 
 @dataclass(frozen=True)
-class _PictureRequest: ...
+class _Renew:
+    renewable: Renewable
 
 
 @dataclass(frozen=True)
-class _ScreenRequest:
-    slot: IdleSlot | None
-    """None for the idle rotation's next screen."""
+class _SetScreen:
+    slot: IdleSlot
 
 
 @dataclass(frozen=True)
-class _QueueRequest:
-    slot: IdleSlot | None
-    """None to empty the queue."""
+class _QueueScreen:
+    slot: IdleSlot
 
 
-def _parsed(
-    request: bytes,
-) -> (
-    float
-    | _SnapshotRequest
-    | _WatchRequest
-    | _PictureRequest
-    | _ScreenRequest
-    | _QueueRequest
-    | Renewable
-    | None
-):
-    """The seconds a recording is asked for, a snapshot, watch, picture, screen,
-    queue or renewal request, or None for anything else."""
+_Request = _Plain | _Record | _Renew | _SetScreen | _QueueScreen
+
+
+def _parsed(line: bytes) -> _Request | None:
+    """The request ``line`` holds, or None where it holds none."""
     try:
-        raw = as_object(json.loads(request))
-    except (ValueError, RecursionError):
-        return None
-    if raw.get("snapshot") is True:
-        return _SnapshotRequest()
-    if (name := raw.get("renew")) in tuple(Renewable):
-        return Renewable(name)
-    if raw.get("watch") is True:
-        return _WatchRequest()
-    if raw.get("picture") is True:
-        return _PictureRequest()
-    if raw.get("next_screen") is True:
-        return _ScreenRequest(None)
-    if (name := raw.get("set_screen")) in ROTATION:
-        return _ScreenRequest(IdleSlot(name))
-    if (name := raw.get("queue_screen")) in ROTATION:
-        return _QueueRequest(IdleSlot(name))
-    if raw.get("unqueue_screen") is True:
-        return _QueueRequest(None)
-    record_s = raw.get("record_s")
-    if isinstance(record_s, bool) or not isinstance(record_s, int | float):
-        return None
-    try:
-        return float(record_s)
-    except OverflowError:
+        raw = as_object(json.loads(line))
+        for plain in _Plain:
+            if raw.get(plain) is True:
+                return plain
+        match raw:
+            case {"record_s": int() | float() as record_s} if not isinstance(
+                record_s, bool
+            ):
+                return _Record(float(record_s))
+            case {"renew": name}:
+                return _Renew(Renewable(name))
+            case {"set_screen": name}:
+                return _SetScreen(IdleSlot(name))
+            case {"queue_screen": name}:
+                return _QueueScreen(IdleSlot(name))
+            case _:
+                return None
+    except (ValueError, OverflowError, RecursionError):
         return None
 
 
