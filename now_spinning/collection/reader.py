@@ -20,13 +20,18 @@ class CollectionRead:
 
 
 class CollectionReader:
-    """Reads the collection another process keeps, as that process's finds see
-    it. Reads the caches again only where one changed. Blocks."""
+    """Reads the collection another process keeps, with what its caches hold
+    now laid over it. That process's finds can be behind, because it lays them
+    over again only when its collection generation moves. Reads the caches
+    again only where one changed. Blocks."""
 
-    def __init__(self, cache_dir: Path, *, works: bool):
+    def __init__(
+        self, cache_dir: Path, *, works: bool, releases_path: Path | None = None
+    ):
         """``works`` is whether what is filed on MusicBrainz is laid over the
-        tracklists."""
-        self._releases_path = release_cache_path(cache_dir)
+        tracklists. ``releases_path`` is the collection cache, where it is not
+        the one in ``cache_dir``."""
+        self._releases_path = releases_path or release_cache_path(cache_dir)
         self._durations_path = duration_cache_path(cache_dir)
         self._works_path = work_cache_path(cache_dir) if works else None
         self._last: tuple[_Versions, CollectionRead] | None = None

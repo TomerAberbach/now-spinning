@@ -43,11 +43,11 @@ def main() -> int:
     install = read_install(args)
     if install is None:
         return 1
-    config, cache_path, releases, history = install
+    releases, history = install.releases, install.history
 
     just_played_release = by_id(releases, args.after)
     if args.after is not None and just_played_release is None:
-        print(f"No release {args.after} in {cache_path}", file=sys.stderr)
+        print(f"No release {args.after} in {install.releases_path}", file=sys.stderr)
         return 1
 
     played = len(history.plays)
@@ -63,7 +63,7 @@ def main() -> int:
         just_played_release=just_played_release,
         at=utc_now(),
         seed=args.seed,
-        repeat_after=timedelta(days=config.suggest.min_repeat_interval_days),
+        repeat_after=timedelta(days=install.config.suggest.min_repeat_interval_days),
     )
     _print(
         _rows(suggestions[: args.top]),

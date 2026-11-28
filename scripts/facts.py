@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections import Counter
+from collections.abc import Sequence
 from datetime import datetime
 
 from install_args import add_install_arguments, read_install
@@ -40,7 +41,7 @@ def main() -> int:
     install = read_install(args)
     if install is None:
         return 1
-    _, cache_path, releases, history = install
+    releases, history = install.releases, install.history
     now = utc_now()
 
     if args.rates:
@@ -50,7 +51,9 @@ def main() -> int:
     if args.release is not None:
         release = by_id(releases, args.release)
         if release is None:
-            print(f"No release {args.release} in {cache_path}", file=sys.stderr)
+            print(
+                f"No release {args.release} in {install.releases_path}", file=sys.stderr
+            )
             return 1
         _print_release(release, releases, history, now, args.top)
         return 0
@@ -60,7 +63,7 @@ def main() -> int:
     return 0
 
 
-def _rates(releases: list[Release], history: History, now: datetime) -> None:
+def _rates(releases: Sequence[Release], history: History, now: datetime) -> None:
     fired_counts: Counter[str] = Counter()
     endings = 0
     covered = 0
@@ -88,7 +91,7 @@ def _rates(releases: list[Release], history: History, now: datetime) -> None:
 
 def _print_release(
     release: Release,
-    releases: list[Release],
+    releases: Sequence[Release],
     history: History,
     now: datetime,
     top: int,
@@ -110,7 +113,7 @@ def _print_release(
 def _context(
     release: Release,
     side: str,
-    releases: list[Release],
+    releases: Sequence[Release],
     history: History,
     now: datetime,
 ) -> FactContext:

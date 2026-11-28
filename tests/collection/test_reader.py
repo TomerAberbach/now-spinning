@@ -56,6 +56,23 @@ def test_a_cache_of_another_shape_is_no_collection(tmp_path: Path) -> None:
     assert CollectionReader(tmp_path, works=True).read() == CollectionRead()
 
 
+def test_another_collection_cache_is_read_with_durations_from_the_cache_directory(
+    tmp_path: Path,
+) -> None:
+    install = tmp_path / "install"
+    copied = tmp_path / "copied"
+    keep(install, a_release(1))
+    keep(copied, a_release(2, duration_ms=None))
+    DurationCache(duration_cache_path(install)).record(2, "A1", 200_000)
+
+    read = CollectionReader(
+        install, works=False, releases_path=release_cache_path(copied)
+    ).read()
+
+    assert [release.discogs_id for release in read.releases] == [2]
+    assert read.releases[0].tracks[0].duration_ms == 200_000
+
+
 def keep(cache_dir: Path, *releases: Release) -> None:
     JsonReleaseCache(release_cache_path(cache_dir), []).save(fetched(*releases))
 

@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
-from now_spinning.collection.cache import read_cache, release_cache_path
+from now_spinning.collection.cache import release_cache_path
+from now_spinning.collection.reader import CollectionRead, CollectionReader
 from now_spinning.collection.release import Release
 from now_spinning.config import DEFAULT_CONFIG_NAME, Config, load_config
-from now_spinning.history import History, read
+from now_spinning.history import History
+from now_spinning.history import read as read_history
 
 
 def add_install_arguments(parser: argparse.ArgumentParser) -> None:
@@ -16,19 +20,30 @@ def add_install_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--history", type=Path, help="a history directory to read")
 
 
-def read_install(
-    args: argparse.Namespace,
-) -> tuple[Config, Path, list[Release], History] | None:
+@dataclass(frozen=True)
+class OfflineInstall:
+    config: Config
+    releases_path: Path
+    releases: Sequence[Release]
+    history: History
+
+
+def read_install(args: argparse.Namespace) -> OfflineInstall | None:
     config = install_config(args.config)
-    cache_path: Path = args.collection or release_cache_path(config.cache_dir)
-    if not cache_path.exists():
-        print(f"No collection cache at {cache_path}", file=sys.stderr)
+    releases_path: Path = args.collection or release_cache_path(config.cache_dir)
+    read = CollectionReader(
+        config.cache_dir,
+        works=config.musicbrainz.enabled,
+        releases_path=releases_path,
+    ).read()
+    if read == CollectionRead():
+        print(f"No collection cache at {releases_path}", file=sys.stderr)
         return None
-    return (
+    return OfflineInstall(
         config,
-        cache_path,
-        read_cache(cache_path),
-        read(args.history or config.history.dir),
+        releases_path,
+        read.releases,
+        read_history(args.history or config.history.dir),
     )
 
 

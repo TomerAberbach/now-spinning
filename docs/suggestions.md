@@ -120,7 +120,8 @@ earliest the record could have been played rather than a play the history
 recorded. On a young history that is most of them.
 
 `--config`, `--collection` and `--history` point the script at another install,
-another collection cache, or another history directory.
+another collection cache, or another history directory. Durations and works come
+from the install's own caches whichever collection cache is read.
 
 ## Appendix: in the code
 

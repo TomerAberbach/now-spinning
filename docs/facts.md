@@ -247,6 +247,8 @@ the history shapes are measured too. `--rates` reports, for every shape, how
 many side endings it applies to, and what rarity that suggests beside the rarity
 the shape declares. `--config`, `--collection` and `--history` point the script
 at another install, another collection cache, or another history directory.
+Durations and works come from the install's own caches whichever collection
+cache is read.
 
 ## Appendix: in the code
 
