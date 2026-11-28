@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from itertools import accumulate
 from pathlib import Path
 
+from ..config import HistoryConfig
 from ..playback import SAME_PLAY
 from . import lines
 from .files import month_files
@@ -160,6 +161,11 @@ class History:
             else release_plays.joined_play_began_at(side_started_at)
         )
         return CurrentPlay(release_id, began_at or side_started_at)
+
+
+def build_history_reader(config: HistoryConfig) -> HistoryReader | None:
+    """None where the history is off."""
+    return HistoryReader(config.dir) if config.enabled else None
 
 
 def read(directory: Path) -> History:

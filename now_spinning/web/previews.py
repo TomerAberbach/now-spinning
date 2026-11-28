@@ -5,16 +5,18 @@ import importlib.util
 from dataclasses import dataclass
 
 from ..collection.collection import InMemoryCollection
-from ..collection.places import CachedPlaces, PlaceCache, place_cache_path
+from ..collection.places import CachedPlaces
 from ..config import Config
+from ..history import build_history_reader
 from ..idle_slot import IdleSlot
-from ..notify import build_history_reader, build_idle_screens
+from ..notify import build_idle_screens
 from ..notify.eink.idle import is_sparse
 from ..notify.eink.panel import rotated_size
 from ..notify.eink.render import FrameRenderer
 from ..notify.eink.screen import IdleDrawable
 from ..thread import to_thread
 from .install import Install
+from .origins import place_cache
 
 
 @dataclass(frozen=True)
@@ -35,7 +37,7 @@ class Previews:
         self._drawing = asyncio.Lock()
 
         self._drawing_of: dict[IdleSlot, asyncio.Task[Preview | None]] = {}
-        self._history_reader = build_history_reader(config)
+        self._history_reader = build_history_reader(config.history)
 
     @property
     def available(self) -> bool:
@@ -61,7 +63,7 @@ class Previews:
 
     async def _screen(self, slot: IdleSlot) -> IdleDrawable | None:
         read = await self._install.collection()
-        places = await to_thread(PlaceCache, place_cache_path(self._config.cache_dir))
+        places = await to_thread(place_cache, self._config)
         screens = build_idle_screens(
             self._config,
             InMemoryCollection(read.releases),

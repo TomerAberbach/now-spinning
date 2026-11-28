@@ -4,6 +4,7 @@ from .reader import (
     HistoryReader,
     ReleasePlays,
     ToldFacts,
+    build_history_reader,
     read,
 )
 
@@ -13,5 +14,6 @@ __all__ = [
     "HistoryReader",
     "ReleasePlays",
     "ToldFacts",
+    "build_history_reader",
     "read",
 ]

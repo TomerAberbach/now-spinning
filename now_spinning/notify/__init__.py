@@ -12,7 +12,7 @@ from ..collection.geocode import NominatimGeocoder
 from ..collection.places import PlaceCache, PlaceLocator, Places, place_cache_path
 from ..collection.source import ContactSource
 from ..config import Config
-from ..history import HistoryReader
+from ..history import HistoryReader, build_history_reader
 from ..live_state import LiveObserver
 from .endings import EndingEnricher
 from .fact_finder import CollectionFactFinder, FactFinder
@@ -80,14 +80,10 @@ def build_eink_sink(
     return EinkSink(
         config.eink,
         idle_screens=build_idle_screens(
-            config, collection, locator, build_history_reader(config)
+            config, collection, locator, build_history_reader(config.history)
         ),
         show_status=live_observer.show_panel,
     )
-
-
-def build_history_reader(config: Config) -> HistoryReader | None:
-    return HistoryReader(config.history.dir) if config.history.enabled else None
 
 
 def build_idle_screens(

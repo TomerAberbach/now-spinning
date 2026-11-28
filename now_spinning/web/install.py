@@ -4,7 +4,7 @@ import threading
 
 from ..collection.reader import CollectionRead, CollectionReader
 from ..config import Config
-from ..history import History, HistoryReader
+from ..history import History, build_history_reader
 from ..thread import to_thread
 
 
@@ -16,9 +16,7 @@ class Install:
         self._collection = CollectionReader(
             config.cache_dir, works=config.musicbrainz.enabled
         )
-        self._history = (
-            HistoryReader(config.history.dir) if config.history.enabled else None
-        )
+        self._history = build_history_reader(config.history)
         # The readers keep what they read, and requests read on threads.
         self._reading = threading.Lock()
 
