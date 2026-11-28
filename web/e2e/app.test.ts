@@ -66,6 +66,13 @@ test(`a side in the timeline opens to its tracks`, async ({ page }) => {
   await expect(page.getByText(`Kind of Blue A1`).first()).toBeVisible()
 })
 
+test(`suggestions are narrowed to a side's length`, async ({ page }) => {
+  await page.goto(`/pick`)
+  await page.getByRole(`radio`, { name: `A side in 15 min` }).click()
+
+  await expect(page.getByText(`Side A 10:00`).first()).toBeVisible()
+})
+
 test(`suggestions are narrowed by genre`, async ({ page }) => {
   await page.goto(`/pick`)
   await page.getByRole(`radio`, { name: `Disco` }).click()

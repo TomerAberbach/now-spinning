@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from typing import Any
@@ -144,9 +144,11 @@ class Release:
     @property
     def duration_ms(self) -> int | None:
         """The tracklist's, and None where a track's duration is unknown."""
-        durations = [track.duration_ms for track in self.tracks]
-        known = [duration for duration in durations if duration is not None]
-        return sum(known) if known and len(known) == len(durations) else None
+        return _total_ms(self.tracks)
+
+    def side_duration_ms(self, side: str) -> int | None:
+        """None where a track's duration is unknown."""
+        return _total_ms(self.tracks_on_side(side))
 
     def made_by(self, role: str) -> tuple[Company, ...]:
         return tuple(company for company in self.companies if company.role == role)
@@ -200,6 +202,12 @@ class Release:
                 return vinyl_format
             at -= vinyl_format.sides
         return self.formats[-1]
+
+
+def _total_ms(tracks: Sequence[Track]) -> int | None:
+    durations = [track.duration_ms for track in tracks]
+    known = [duration for duration in durations if duration is not None]
+    return sum(known) if known and len(known) == len(durations) else None
 
 
 def releases_in(lines: Iterable[Line]) -> dict[int, Release]:

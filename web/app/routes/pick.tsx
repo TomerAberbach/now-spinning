@@ -1,13 +1,17 @@
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components'
 import { useSearchParams } from 'react-router'
-import type { CollectionAnswer, SuggestionsAnswer } from '../api/answers.ts'
+import type {
+  CollectionAnswer,
+  SuggestionAnswer,
+  SuggestionsAnswer,
+} from '../api/answers.ts'
 import { fetchAnswer } from '../api/fetch-answer.ts'
 import { tagCounts } from '../collection/filters.ts'
 import { CHIP } from '../components/classes.ts'
 import { Empty } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
 import { ReleaseRow } from '../components/release-row.tsx'
-import { dayOf, minutesText } from '../format/format.ts'
+import { clock, counted, dayOf, minutesText } from '../format/format.ts'
 import { useSetParam } from '../routing.ts'
 import type { Route } from './+types/pick.ts'
 
@@ -22,7 +26,7 @@ export const clientLoader = async ({ request }: Route.ClientLoaderArgs) => {
 }
 
 const Pick = ({ loaderData: { answer, tags } }: Route.ComponentProps) => {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const choose = useSetParam()
   return (
     <Page title='Pick a record'>
@@ -35,9 +39,11 @@ const Pick = ({ loaderData: { answer, tags } }: Route.ComponentProps) => {
       </ToggleButton>
       <Choice
         label='Time available'
-        options={MINUTES}
-        chosen={params.get(`minutes`)}
-        onChoose={minutes => choose(`minutes`, minutes)}
+        options={TIMES}
+        chosen={chosenTime(params)}
+        onChoose={time =>
+          setParams(previous => withTime(previous, time), { replace: true })
+        }
       />
       <Choice
         label='Genre or style'
@@ -51,7 +57,36 @@ const Pick = ({ loaderData: { answer, tags } }: Route.ComponentProps) => {
 }
 export default Pick
 
-const MINUTES = [`30`, `45`, `60`].map(id => ({ id, text: `${id} min` }))
+/** A name of the API's parameter and its minutes */
+const TIMES = [
+  { id: `side_minutes=15`, text: `A side in 15 min` },
+  { id: `side_minutes=20`, text: `A side in 20 min` },
+  { id: `side_minutes=25`, text: `A side in 25 min` },
+  { id: `minutes=30`, text: `All of it in 30 min` },
+  { id: `minutes=45`, text: `All of it in 45 min` },
+  { id: `minutes=60`, text: `All of it in 60 min` },
+]
+
+const chosenTime = (params: URLSearchParams): string | null =>
+  TIMES.find(({ id }) => {
+    const [name = ``, minutes] = id.split(`=`)
+    return params.get(name) === minutes
+  })?.id ?? null
+
+const withTime = (
+  params: URLSearchParams,
+  time: string | null,
+): URLSearchParams => {
+  const next = new URLSearchParams(params)
+  for (const name of [`side_minutes`, `minutes`, `unknown`]) {
+    next.delete(name)
+  }
+  if (time !== null) {
+    const [name = ``, minutes = ``] = time.split(`=`)
+    next.set(name, minutes)
+  }
+  return next
+}
 
 const Choice = ({
   label,
@@ -80,6 +115,8 @@ const Choice = ({
 )
 
 const Suggestions = ({ answer }: { answer: SuggestionsAnswer }) => {
+  const [params] = useSearchParams()
+  const isBySide = params.has(`side_minutes`)
   if (!answer.suggest) {
     return (
       <Empty title='Suggestions are off'>
@@ -90,9 +127,8 @@ const Suggestions = ({ answer }: { answer: SuggestionsAnswer }) => {
   if (answer.suggestions.length === 0) {
     return (
       <Empty title='Nothing fits'>
-        <p className='text-muted'>
-          A record with an unknown length fits no time. Try another choice.
-        </p>
+        <p className='text-muted'>Try another choice.</p>
+        <UnknownToggle answer={answer} />
       </Empty>
     )
   }
@@ -101,9 +137,7 @@ const Suggestions = ({ answer }: { answer: SuggestionsAnswer }) => {
       <ul>
         {answer.suggestions.map(suggestion => (
           <ReleaseRow key={suggestion.discogs_id} release={suggestion}>
-            {suggestion.duration_ms === null
-              ? `Length unknown`
-              : minutesText(suggestion.duration_ms / 60_000)}
+            {durationText(suggestion, isBySide)}
             <br />
             {suggestion.last_played_at === null
               ? `No play`
@@ -111,10 +145,44 @@ const Suggestions = ({ answer }: { answer: SuggestionsAnswer }) => {
           </ReleaseRow>
         ))}
       </ul>
+      <UnknownToggle answer={answer} />
       <p className='text-muted'>
         Records unplayed the longest come first, then the ones most like the
         last record.
       </p>
     </>
   )
+}
+
+/** Whether records of unknown length count, shown where they would matter */
+const UnknownToggle = ({ answer }: { answer: SuggestionsAnswer }) => {
+  const [params] = useSearchParams()
+  const setParam = useSetParam()
+  const isOn = params.get(`unknown`) === `true`
+  return answer.unknown === 0 && !isOn ? null : (
+    <ToggleButton
+      className={`${CHIP} self-center`}
+      isSelected={isOn}
+      onChange={isSelected => setParam(`unknown`, isSelected ? `true` : null)}
+    >
+      {isOn
+        ? `Unknown lengths included`
+        : `Include ${counted(answer.unknown, `record`)} of unknown length`}
+    </ToggleButton>
+  )
+}
+
+/** The longest side that fits, or the whole record's length */
+const durationText = (
+  { duration_ms: durationMs, fitting_side: side }: SuggestionAnswer,
+  isBySide: boolean,
+): string => {
+  if (isBySide) {
+    return side === null
+      ? `Length unknown`
+      : `Side ${side.side} ${clock(side.duration_ms)}`
+  }
+  return durationMs === null
+    ? `Length unknown`
+    : minutesText(durationMs / 60_000)
 }

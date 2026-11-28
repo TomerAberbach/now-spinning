@@ -79,12 +79,14 @@ it.
 [the suggestion](suggestions.md) ranks first now. It is advice: nothing is
 written, so asking holds no record back later.
 
-| Parameter        | What it does                                                                  |
-| ---------------- | ----------------------------------------------------------------------------- |
-| `after={id}`     | Ranks against the record that just played, and leaves it out                  |
-| `tag={tag}`      | Keeps the records with a genre or a style                                     |
-| `minutes={n}`    | Keeps the records at most that long. One with an unknown duration is left out |
-| `this_hour=true` | Ranks by what is played within three hours of this time of day first          |
+| Parameter          | What it does                                                                  |
+| ------------------ | ----------------------------------------------------------------------------- |
+| `after={id}`       | Ranks against the record that just played, and leaves it out                  |
+| `tag={tag}`        | Keeps the records with a genre or a style                                     |
+| `minutes={n}`      | Keeps the records at most that long                                           |
+| `side_minutes={n}` | Keeps the records with a side at most that long                               |
+| `unknown=true`     | Keeps a record whose durations are unknown, which a time otherwise leaves out |
+| `this_hour=true`   | Ranks by what is played within three hours of this time of day first          |
 
 ## Stats
 

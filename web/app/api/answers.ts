@@ -500,6 +500,14 @@ export interface Shown {
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "SideDuration".
+ */
+export interface SideDuration {
+  side: string;
+  duration_ms: number;
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
  * via the `definition` "SuggestionAnswer".
  */
 export interface SuggestionAnswer {
@@ -509,6 +517,7 @@ export interface SuggestionAnswer {
   cover_image: string | null;
   tags: string[];
   duration_ms: number | null;
+  fitting_side: SideDuration | null;
   last_played_at: string | null;
   shared: string[];
   held_back: boolean;
@@ -520,6 +529,7 @@ export interface SuggestionAnswer {
 export interface SuggestionsAnswer {
   suggest: boolean;
   suggestions: SuggestionAnswer[];
+  unknown: number;
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema

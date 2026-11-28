@@ -44,6 +44,9 @@ UNTIMED = Release(3, "Big Talk", "Big Talk", (Track("A1", "Katzenjammer"),))
         ({"tag": "Polka"}, set[int]()),
         ({"minutes": "25"}, {1}),
         ({"minutes": "24"}, set[int]()),
+        ({"side_minutes": "15"}, {1}),
+        ({"side_minutes": "9"}, set[int]()),
+        ({"minutes": "25", "unknown": "true"}, {1, 3}),
         ({"after": "1"}, {2, 3}),
         ({"this_hour": "true"}, {1, 2, 3}),
     ],
@@ -92,7 +95,7 @@ async def test_the_answer_says_where_suggestions_are_off(tmp_path: Path) -> None
     async with client_of(cache_dir=tmp_path) as http:
         answer = (await http.get("/api/suggestions")).json()
 
-    assert answer == {"suggest": False, "suggestions": []}
+    assert answer == {"suggest": False, "suggestions": [], "unknown": 0}
 
 
 async def requested(
@@ -123,3 +126,23 @@ async def test_the_record_suggested_after_this_plays_side_is_not_held_back(
 
     assert after_it["suggestions"][0]["held_back"] is False
     assert otherwise["suggestions"][0]["held_back"] is True
+
+
+async def test_the_records_an_unknown_duration_leaves_out_are_counted(
+    tmp_path: Path,
+) -> None:
+    timed = (await requested(tmp_path, {"minutes": "25"})).json()
+    any_time = (await requested(tmp_path, {})).json()
+
+    assert (timed["unknown"], any_time["unknown"]) == (1, 0)
+
+
+async def test_a_suggestion_answers_the_longest_side_that_fits(
+    tmp_path: Path,
+) -> None:
+    answer = (await requested(tmp_path, {"tag": "Bop", "side_minutes": "20"})).json()
+
+    assert answer["suggestions"][0]["fitting_side"] == {
+        "side": "B",
+        "duration_ms": 15 * 60_000,
+    }
