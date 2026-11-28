@@ -41,7 +41,7 @@ export const PreviewSheet = ({
     onChanged(await postChange(`/api/panel/${change}/${slot}`))
   }
   return (
-    <Sheet title={SCREENS[slot].name} isOpen onOpenChange={onClose}>
+    <Sheet title={SCREENS[slot].name} onClose={onClose}>
       <PreviewPicture preview={preview} name={SCREENS[slot].name} />
       {whyNotNow === null ? null : <p>{whyNotNow}</p>}
       <div className='grid grid-cols-2 gap-3'>

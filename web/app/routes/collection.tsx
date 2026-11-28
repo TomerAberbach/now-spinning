@@ -260,7 +260,7 @@ const FacetSheet = ({
     release => facet !== `person` || release.people.length > 0,
   ).length
   return (
-    <Sheet title={FACET_NAMES[facet]} isOpen onOpenChange={onClose}>
+    <Sheet title={FACET_NAMES[facet]} onClose={onClose}>
       {facet === `person` && listed < releases.length ? (
         <Note>
           <p>

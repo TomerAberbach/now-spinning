@@ -1,16 +1,7 @@
 import displayFont from '@fontsource/dm-serif-display/files/dm-serif-display-latin-400-normal.woff2?url'
 import sansFont from '@fontsource/instrument-sans/files/instrument-sans-latin-400-normal.woff2?url'
 import type { ReactNode } from 'react'
-import { RouterProvider } from 'react-aria-components'
-import {
-  Links,
-  Meta,
-  Outlet,
-  Scripts,
-  ScrollRestoration,
-  useHref,
-  useNavigate,
-} from 'react-router'
+import { Links, Meta, Outlet, Scripts, ScrollRestoration } from 'react-router'
 import type { Route } from './+types/root.ts'
 import { isNotFound } from './api/fetch-answer.ts'
 import stylesheet from './app.css?url'
@@ -53,23 +44,10 @@ export const Layout = ({ children }: { children: ReactNode }) => (
   </html>
 )
 
-const Providers = ({ children }: { children: ReactNode }) => {
-  const navigate = useNavigate()
-  return (
-    // React Aria links navigate through the router
-    <RouterProvider
-      navigate={(href, options) => void navigate(href, options)}
-      useHref={useHref}
-    >
-      <LiveProvider>{children}</LiveProvider>
-    </RouterProvider>
-  )
-}
-
 const App = () => (
-  <Providers>
+  <LiveProvider>
     <Outlet />
-  </Providers>
+  </LiveProvider>
 )
 export default App
 
@@ -80,7 +58,7 @@ export const HydrateFallback = () => (
 )
 
 export const ErrorBoundary = ({ error }: Route.ErrorBoundaryProps) => (
-  <Providers>{isNotFound(error) ? <NotFound /> : <Failed />}</Providers>
+  <LiveProvider>{isNotFound(error) ? <NotFound /> : <Failed />}</LiveProvider>
 )
 
 const Failed = () => (

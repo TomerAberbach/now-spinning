@@ -71,7 +71,7 @@ const CustomRange = ({
   const [to, setTo] = useState(last)
   const isBackward = to < from
   return (
-    <Sheet title='Custom days' isOpen onOpenChange={onClose}>
+    <Sheet title='Custom days' onClose={onClose}>
       <DateInput label='From' value={from} onChange={setFrom} />
       <DateInput label='To' value={to} onChange={setTo} />
       {isBackward ? (

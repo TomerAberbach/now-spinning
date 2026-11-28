@@ -4,21 +4,6 @@ import { levelHeight, levelsPath } from '../live/levels.ts'
 import { useLevels } from '../live/live-provider.tsx'
 import { useNow } from '../live/use-now.ts'
 import { ROW } from './classes.ts'
-import { Sheet } from './sheet.tsx'
-
-export const AudioSheet = ({
-  audio,
-  isOpen,
-  onOpenChange,
-}: {
-  audio: AudioState
-  isOpen: boolean
-  onOpenChange: (isOpen: boolean) => void
-}) => (
-  <Sheet title='Audio' isOpen={isOpen} onOpenChange={onOpenChange}>
-    <Audio audio={audio} />
-  </Sheet>
-)
 
 export const Audio = ({ audio }: { audio: AudioState }) => (
   <>

@@ -9,12 +9,13 @@ import type {
   SideOver,
   TrackPlaying,
 } from '../api/answers.ts'
-import { Audio, AudioSheet } from '../components/audio-sheet.tsx'
+import { Audio } from '../components/audio.tsx'
 import { BUTTON, CHIP } from '../components/classes.ts'
 import { Cover } from '../components/cover.tsx'
 import { Empty, Label, Note, Spinner } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
 import { ReleaseLink } from '../components/release-link.tsx'
+import { Sheet } from '../components/sheet.tsx'
 import { useIsWide } from '../components/use-is-wide.ts'
 import { WhileHeard } from '../components/while-heard.tsx'
 import { clock, longDay } from '../format/format.ts'
@@ -51,11 +52,11 @@ const Playing = ({ live, isLive }: { live: LiveState; isLive: boolean }) => {
           >
             Audio
           </Button>
-          <AudioSheet
-            audio={live.audio}
-            isOpen={isAudioOpen}
-            onOpenChange={setIsAudioOpen}
-          />
+          {isAudioOpen ? (
+            <Sheet title='Audio' onClose={() => setIsAudioOpen(false)}>
+              <Audio audio={live.audio} />
+            </Sheet>
+          ) : null}
         </>
       )}
     </div>

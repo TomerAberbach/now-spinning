@@ -12,18 +12,16 @@ import {
 export const Sheet = ({
   title,
   children,
-  isOpen,
-  onOpenChange,
+  onClose,
 }: {
   title: string
   children: ReactNode
-  isOpen: boolean
-  onOpenChange: (isOpen: boolean) => void
+  onClose: () => void
 }) => (
   <ModalOverlay
     isDismissable
-    isOpen={isOpen}
-    onOpenChange={onOpenChange}
+    isOpen
+    onOpenChange={onClose}
     className='fixed inset-0 z-10 flex items-end justify-center bg-ink/45 pt-12 lg:items-stretch lg:justify-end lg:pt-0'
   >
     <Modal className='max-h-full w-full max-w-xl overflow-y-auto border-t-2 border-ink bg-white p-5 lg:max-w-md lg:border-t-0 lg:border-l-2'>

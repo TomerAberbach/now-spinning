@@ -23,7 +23,7 @@ export const JumpSheet = ({
   const [month, setMonth] = useState(() => monthOf(playedDays[0] ?? today))
   const played = new Set(playedDays)
   return (
-    <Sheet title='Jump to a date' isOpen onOpenChange={onClose}>
+    <Sheet title='Jump to a date' onClose={onClose}>
       <div className='flex items-center justify-between gap-3'>
         <Button
           aria-label='Earlier month'
