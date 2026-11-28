@@ -7,7 +7,8 @@ to whatever the identifier named. [The playhead](playhead.md) holds the readings
 a find answers. The collection is cached beside the config, fetched again on a
 schedule, and fetched for additions while a record plays when the collection
 lacks that record. [Durations](durations.md) measured on the platter are laid
-over its tracklists, and each pressing plant's place feeds [facts](facts.md).
+over its tracklists, and where the companies that made a record are feeds
+[facts](facts.md) and the panel.
 
 ## What is fetched
 
@@ -98,15 +99,15 @@ crash-safely, because a Pi loses power when its plug is pulled.
 | `discogs.json`     | The releases, as fetched, with when the last full fetch was and for whom |
 | `durations.json`   | Observed durations                                                       |
 | `musicbrainz.json` | What was learned about works and durations                               |
-| `places.json`      | Where each pressing plant is                                             |
+| `places.json`      | Where the companies that made the records are                            |
 
 ## Rate limits
 
 Discogs allows sixty requests a minute per token. Every request under your
-token, including a pressing plant's page looked up for a fact, is spaced a
-second from the last, and a refusal is waited out before the fetch fails. A
-request that exceeds `timeout_s` fails the fetch, which retries after fifteen
-minutes, or after the TTL where that is shorter.
+token, including a company's page looked up for a place, is spaced a second from
+the last, and a refusal is waited out before the fetch fails. A request that
+exceeds `timeout_s` fails the fetch, which retries after fifteen minutes, or
+after the TTL where that is shorter.
 
 ## Finding
 
@@ -202,9 +203,13 @@ tracklist lists none.
 
 ## Places
 
-A release's pressing plant is looked up on Discogs and turned into a point on
-the map once per plant, so a fact can state how far away the record was pressed.
-The points are kept in `places.json` for good.
+A company that made a record is looked up on Discogs and turned into a point on
+the map once. A fact about where a record was pressed or recorded looks up that
+plant or studio, and the panel's origins screen looks up the companies of every
+stage of a record's making. The points are kept in `places.json` until they are
+renewed. A look-up that fails is not remembered. After three failures in a row
+the rest are left unasked, because they would fail the same way, and the next
+fact or screen asks about them again.
 
 ## Reading what Discogs serves
 
@@ -240,7 +245,7 @@ produces no reading and you suspect the tracklist rather than the identifier.
 - `now_spinning/collection/works.py`, `WorkLearning` and `WorkCache`: learning
   and the work overlay. `work.py` holds the types.
 - `now_spinning/collection/places.py` and `geocode.py`: the place cache and the
-  geocoder the fact finder uses.
+  geocoder that the fact finder and the origins screen use.
 - `now_spinning/analyze/resolve.py`: where identifications are turned into
   queries and the best resolution is picked.
 - `now_spinning/config.py`: `DiscogsConfig` and `MusicBrainzConfig`.

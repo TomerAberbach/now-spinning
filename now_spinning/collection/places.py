@@ -12,7 +12,7 @@ from .. import journal, thread
 from ..files import CacheFile, as_object
 from ..journal import entries
 from ..place import Place
-from ..progress import Report
+from ..progress import Report, unreported
 
 if TYPE_CHECKING:
     from .geocode import Geocoder
@@ -90,8 +90,8 @@ class Places(ABC):
         """Where the companies are, by company ID, looking up those not yet in
         the cache, for a limited time where ``bounded``. A lookup that
         failed is left out, so it is asked again next time rather than
-        remembered as unplaceable, and so is a company that time left
-        unasked."""
+        remembered as unplaceable, and so is a company left unasked by that
+        time or by failures in a row."""
         ...
 
 
@@ -118,14 +118,22 @@ class PlaceLocator(Places):
         self._contact_source = contact_source
         self._geocoder = geocoder
         self._deadline_s = deadline_s
+        self._failed: set[int] = set()
 
     async def places(
         self, companies: Iterable[Company], *, bounded: bool = True
     ) -> dict[int, Place]:
         companies = list(companies)
+        # Last the ones that failed, so they never end a pass before the rest
+        # are asked about.
+        ordered = sorted(
+            _each_once(companies),
+            key=lambda company: company.discogs_id in self._failed,
+        )
         try:
             await asyncio.wait_for(
-                self._look_up(companies), self._deadline_s if bounded else None
+                self._look_up(ordered, unreported, again=False),
+                self._deadline_s if bounded else None,
             )
         except TimeoutError:
             journal.write(
@@ -133,28 +141,31 @@ class PlaceLocator(Places):
             )
         return self.known(companies)
 
-    async def _look_up(self, companies: list[Company]) -> None:
-        """Remembers each lookup as it finishes, so a deadline, a
-        cancellation or another caller asking meanwhile finds those that
-        did."""
-        for company in _each_once(companies):
-            if not self._place_cache.asked(company.discogs_id):
-                await self._look_up_one(company)
-
     async def look_up_again(
         self, companies: Iterable[Company], report: Report
     ) -> str | None:
         """Looks every company up, asked about before or not. Answers why
         lookups kept failing, which ends it, or None. ``report`` is told how
         many companies of how many are looked up."""
-        each = _each_once(list(companies))
+        return await self._look_up(_each_once(companies), report, again=True)
+
+    async def _look_up(
+        self, companies: list[Company], report: Report, *, again: bool
+    ) -> str | None:
+        """Remembers each lookup as it finishes, so a deadline, a
+        cancellation or another caller asking meanwhile finds those that
+        did. Answers why lookups kept failing, or None."""
         failures = 0
-        for done, company in enumerate(each, start=1):
+        for done, company in enumerate(companies, start=1):
+            # Asked as each comes up, because another caller may have looked it
+            # up since.
+            if not again and self._place_cache.asked(company.discogs_id):
+                continue
             error = await self._look_up_one(company)
             failures = 0 if error is None else failures + 1
             if error is not None and failures == FAILURES_ENDING_A_PASS:
                 return error
-            report(done, len(each))
+            report(done, len(companies))
         return None
 
     async def _look_up_one(self, company: Company) -> str | None:
@@ -167,8 +178,10 @@ class PlaceLocator(Places):
                     self._place_cache.remember, {company.discogs_id: place}
                 )
         except Exception as error:
+            self._failed.add(company.discogs_id)
             journal.write(entries.PlaceLookupFailed.of(error, company=company.name))
             return type(error).__name__
+        self._failed.discard(company.discogs_id)
         return None
 
     async def _locate(self, company: Company) -> Place | None:
@@ -179,7 +192,7 @@ class PlaceLocator(Places):
         return place
 
 
-def _each_once(companies: list[Company]) -> list[Company]:
+def _each_once(companies: Iterable[Company]) -> list[Company]:
     """A company credited under two roles is one place."""
     seen: set[int] = set()
     return [

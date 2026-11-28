@@ -181,6 +181,92 @@ async def test_looking_up_again_ends_when_lookups_keep_failing(tmp_path: Path) -
     assert contact_source.asked == 3
 
 
+async def test_failing_lookups_end_with_the_companies_left_unasked(
+    tmp_path: Path,
+) -> None:
+    contact_source = _Unreachable()
+    place_cache = PlaceCache(tmp_path / "places.json")
+    locator = PlaceLocator(
+        place_cache,
+        contact_source=contact_source,
+        geocoder=fakes.ScriptedGeocoder({}),
+    )
+    companies = [
+        Company(discogs_id=n, name=f"Plant {n}", role="Pressed By") for n in range(9)
+    ]
+
+    places = await locator.places(companies)
+
+    assert places == {}
+    assert contact_source.asked == 3
+    assert not any(place_cache.asked(company.discogs_id) for company in companies)
+
+
+async def test_a_lookup_that_succeeds_starts_the_count_of_failures_over(
+    tmp_path: Path,
+) -> None:
+    contact_source = _FailsFor({1, 2, 4, 5})
+    locator = PlaceLocator(
+        PlaceCache(tmp_path / "places.json"),
+        contact_source=contact_source,
+        geocoder=fakes.ScriptedGeocoder({"Haarlem": HAARLEM}),
+    )
+    companies = [
+        Company(discogs_id=n, name=f"Plant {n}", role="Pressed By") for n in range(1, 7)
+    ]
+
+    places = await locator.places(companies)
+
+    assert places == {3: HAARLEM, 6: HAARLEM}
+
+
+async def test_companies_that_keep_failing_leave_the_rest_to_be_looked_up(
+    tmp_path: Path,
+) -> None:
+    locator = PlaceLocator(
+        PlaceCache(tmp_path / "places.json"),
+        contact_source=_FailsFor({1, 2, 3}),
+        geocoder=fakes.ScriptedGeocoder({"Haarlem": HAARLEM}),
+    )
+    companies = [
+        Company(discogs_id=n, name=f"Plant {n}", role="Pressed By") for n in range(1, 6)
+    ]
+    await locator.places(companies)
+
+    places = await locator.places(companies)
+
+    assert places == {4: HAARLEM, 5: HAARLEM}
+
+
+async def test_the_next_call_looks_up_what_failing_lookups_left(
+    tmp_path: Path,
+) -> None:
+    place_cache = PlaceCache(tmp_path / "places.json")
+    geocoder = fakes.ScriptedGeocoder({"Haarlem": HAARLEM})
+    companies = [
+        Company(discogs_id=n, name=f"Plant {n}", role="Pressed By") for n in range(4)
+    ]
+    await PlaceLocator(
+        place_cache, contact_source=_Unreachable(), geocoder=geocoder
+    ).places(companies)
+
+    places = await PlaceLocator(
+        place_cache, contact_source=_SameContact("Haarlem"), geocoder=geocoder
+    ).places(companies)
+
+    assert places == dict.fromkeys(range(4), HAARLEM)
+
+
+class _FailsFor(ContactSource):
+    def __init__(self, company_ids: set[int]) -> None:
+        self._company_ids = company_ids
+
+    async def contact(self, company_id: int) -> str | None:
+        if company_id in self._company_ids:
+            raise OSError("unreachable")
+        return "Haarlem"
+
+
 class _Unreachable(ContactSource):
     def __init__(self) -> None:
         self.asked = 0
