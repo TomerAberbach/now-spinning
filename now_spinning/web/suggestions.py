@@ -111,9 +111,7 @@ def _suggestions(
         repeat_after=repeat_after,
         # So the record the panel suggested after this one's last side is not
         # held back as one suggested before.
-        current_play=None
-        if query.after is None
-        else history.current_play(query.after, at),
+        current_play=None if query.after is None else history.last_play(query.after),
     )
     tagged = [
         one for one in ranked if query.tag is None or query.tag in one.release.tags

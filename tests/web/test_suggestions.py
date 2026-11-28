@@ -111,10 +111,11 @@ async def requested(
         return await http.get("/api/suggestions", params=params)
 
 
+@pytest.mark.parametrize("since_it_ended", [timedelta(minutes=5), timedelta(hours=2)])
 async def test_the_record_suggested_after_this_plays_side_is_not_held_back(
-    tmp_path: Path,
+    tmp_path: Path, since_it_ended: timedelta
 ) -> None:
-    ended = datetime.now(UTC) - timedelta(minutes=5)
+    ended = datetime.now(UTC) - since_it_ended
     began = ended - timedelta(minutes=20)
     history = tmp_path / "history"
     write_listen(history, history_listen(BEBOP.info(), began, ended))

@@ -148,6 +148,11 @@ class History:
                 latest[release_id] = suggestion_line.started_at
         return latest
 
+    def last_play(self, release_id: int) -> Play | None:
+        """The last play of ``release_id``, however long ago it ended."""
+        began_at = self.last_played(release_id)
+        return None if began_at is None else Play(release_id, began_at)
+
     def current_play(self, release_id: int, side_started_at: datetime) -> Play:
         """The play of ``release_id`` that a side going on at
         ``side_started_at`` joins: the last play, where its last side ended
