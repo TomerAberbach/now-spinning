@@ -130,7 +130,7 @@ def elapsed(monotonic: float) -> Elapsed:
 
 def snapshot() -> JournalSnapshot | None:
     """The open file with its held entries, which stay held. None while no
-    journal files are written. Reads the file, so it blocks."""
+    journal file is open. Reads the file, so it blocks."""
     return _journal.snapshot()
 
 
@@ -159,7 +159,7 @@ def playback_ended(*, played: bool) -> None:
 
 def open_recording() -> Recording | None:
     """A new file named after the open journal and renamed along with it, or
-    None while no journal files are written."""
+    None while no journal file is open."""
     if _segmenter is None:
         return None
     return _segmenter.open_recording()

@@ -277,8 +277,7 @@ def test_a_rotate_that_cannot_open_its_file_leaves_no_file_open(
     not_a_directory = tmp_path / "f"
     not_a_directory.write_text("")
 
-    with pytest.raises(OSError):
-        journal_file.rotate(not_a_directory / "t.jsonl", first_entry=HEADER)
+    journal_file.rotate(not_a_directory / "t.jsonl", first_entry=HEADER)
 
     journal_file.write(entries.SourceExhausted())
     journal_file.close()

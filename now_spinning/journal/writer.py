@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -10,7 +11,7 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any, TextIO
 
-from .entries import Elapsed, Entry
+from .entries import Elapsed, Entry, detail
 
 logger = logging.getLogger("now_spinning")
 RESERVED = frozenset({"seq", "t", "kind"})
@@ -35,6 +36,7 @@ class JournalFile:
         self._lock = threading.Lock()
         self._seq = 0
         self._open_file: _OpenFile | None = None
+        self._unwritable = False
         self._held: list[_HeldEntry] | None = None
         self._once_keys: set[Hashable] = set()
 
@@ -62,7 +64,7 @@ class JournalFile:
 
     def _write(self, entry: Entry, *, once_key: Hashable | None) -> None:
         _log(entry)
-        if self._open_file is None:
+        if self._open_file is None and self._held is None:
             return
         with self._lock:
             t = self._now()
@@ -76,8 +78,10 @@ class JournalFile:
             self._emit(entry, t)
 
     def hold(self) -> None:
+        """Holds what is written from here on, also with no file open, because a
+        rotate may open the file it goes to."""
         with self._lock:
-            if self._open_file is not None and self._held is None:
+            if self._held is None:
                 self._held = []
             self._sync()
 
@@ -115,6 +119,7 @@ class JournalFile:
         first_entry: Entry,
         last_entry: Entry | None = None,
     ) -> None:
+        """Leaves no file open where ``path`` cannot be written."""
         with self._lock:
             # last_entry and first_entry go past the hold, so they bracket the
             # held entries rather than following them.
@@ -127,6 +132,8 @@ class JournalFile:
             self._record(first_entry)
             self._write_held()
             self._sync()
+            if self._open_file is not None:
+                self._unwritable = False
 
     def _record(self, entry: Entry) -> None:
         _log(entry)
@@ -136,8 +143,21 @@ class JournalFile:
         return self._clock() - self._origin
 
     def _open(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._open_file = _OpenFile(path, path.open("a", encoding="utf-8"))
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self._open_file = _OpenFile(path, path.open("a", encoding="utf-8"))
+        except OSError as error:
+            self._go_on_without_a_file(path, error)
+
+    def _go_on_without_a_file(self, path: Path, error: OSError) -> None:
+        self._close_file()
+        if not self._unwritable:
+            # Logged alone, because an entry would go to the file that failed.
+            logger.error(
+                "Cannot write the journal; the process goes on without one%s",
+                detail(path=path, error=repr(error)),
+            )
+        self._unwritable = True
 
     def rename(self, path: Path) -> None:
         with self._lock:
@@ -154,8 +174,10 @@ class JournalFile:
     def _close_file(self) -> None:
         if (open_file := self._open_file) is not None:
             self._sync()
-            open_file.file.close()
             self._open_file = None
+            # Closing flushes again what a failed write left unflushed.
+            with contextlib.suppress(OSError):
+                open_file.file.close()
 
     def _write_held(self) -> None:
         held_entries, self._held = self._held, None
@@ -166,8 +188,12 @@ class JournalFile:
         if (open_file := self._open_file) is None:
             return
         self._seq += 1
-        open_file.file.write(dumps(line(entry, seq=self._seq, t=t)) + "\n")
-        open_file.file.flush()
+        try:
+            open_file.file.write(dumps(line(entry, seq=self._seq, t=t)) + "\n")
+            open_file.file.flush()
+        except OSError as error:
+            self._go_on_without_a_file(open_file.path, error)
+            return
         self._sync_if_due()
 
     def _sync_if_due(self) -> None:

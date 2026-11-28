@@ -74,6 +74,7 @@ go:
 | The same side again, behind the track the file had reached         | A new file           | `restarted`         |
 | The next side or the same side again, after more than an hour idle | A new file           | `another_play`      |
 | A side nothing could identify                                      | A new file           | `unidentified`      |
+| Any other side, where no file could be opened or written           | A new file           | `reopened`          |
 
 The reason is recorded on `journal.continued` or `journal.split`. The hold
 begins before the needle drop is written, so a file opens on its own drop. A
@@ -93,6 +94,11 @@ Each file stands alone. It opens with its own `process.started`, holding the
 config in force and, on every file but a process's first, `previous`, the name
 of the file before it. The file being left ends with `journal.split` recording
 the file taking over, so the chain reads in either direction.
+
+A file that cannot be opened or written ends there, and listening goes on with
+no file open until the next one divides off. Entries still reach the terminal.
+The failure is logged once until a file opens again, and is the only message
+that is no entry's.
 
 ## Levels
 
@@ -216,10 +222,11 @@ can go unseen.
 listening on the socket or it could not be opened. `control.malformed` records a
 request the process has no meaning for, which a client of another version can
 send. `recording.refused`'s `reason` is `recording` (one is already running),
-`duration` (out of bounds), `journal_off`, `unwritable` or `stopping`. A
-recording is renamed with its journal, so each `wav.*` entry contains the name
-at the time it was written. A connection that fails in a way the client did not
-cause is journaled as `offload.failed` with `task` set to `control`.
+`duration` (out of bounds), `journal_off` (no journal file is open),
+`unwritable` or `stopping`. A recording is renamed with its journal, so each
+`wav.*` entry contains the name at the time it was written. A connection that
+fails in a way the client did not cause is journaled as `offload.failed` with
+`task` set to `control`.
 
 `wav.first_block` records the `t` of the first block written to the WAV. A
 recording starts partway through the process, so the WAV's first sample is not

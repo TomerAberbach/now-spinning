@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import json
+import logging
+import resource
+import signal
 import time
 from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+import pytest
 
 from now_spinning import journal
 from now_spinning.collection.release import Release, Track
@@ -517,6 +522,173 @@ async def test_a_whole_record_replays_into_one_journal(tmp_path: Path) -> None:
     assert written_kinds.count("journal.held") == 4
     assert written_kinds.count("journal.split") == 0
     assert "identify.accepted" in written_kinds
+
+
+def test_a_write_that_fails_ends_the_file_and_is_logged_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+
+    with caplog.at_level(logging.ERROR, logger="now_spinning"):
+        with no_space():
+            journal.write(entries.GapHeld())
+            journal.write(entries.GapHeld())
+        journal.write(entries.GapHeld())
+
+    [message] = caplog.messages
+    assert message.startswith("Cannot write the journal")
+    assert journal.path() is None
+    assert journal.snapshot() is None
+    assert journal.open_recording() is None
+    [path] = tmp_path.glob("*.jsonl")
+    assert "gap.held" not in kinds(path)
+
+
+def test_the_next_split_after_a_failed_write_opens_a_file_with_its_own_drop(
+    tmp_path: Path,
+) -> None:
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    [failed] = tmp_path.glob("*.jsonl")
+    with no_space():
+        journal.write(entries.SourceExhausted())
+    journal.playback_ended(played=True)
+
+    journal.playback_began()
+    journal.write(entries.GapHeld())
+    journal.identified(named_release(LONG_SIDE, "A1"))
+
+    path = journal.path()
+    assert path is not None
+    assert kinds(path)[:3] == ["process.started", "journal.held", "gap.held"]
+    assert previous_of(path) == failed.name
+
+
+def test_a_split_that_cannot_open_its_file_goes_on_and_the_next_one_recovers(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
+    [left] = tmp_path.glob("*.jsonl")
+
+    with unwritable(tmp_path), caplog.at_level(logging.ERROR, logger="now_spinning"):
+        plays(LONG_SIDE, "A1")
+        path_after_the_failed_split = journal.path()
+        journal.playback_ended(played=True)
+        journal.playback_began()
+        journal.unidentified()
+        journal.playback_ended(played=True)
+    plays(MARBLED, "A1")
+
+    path = journal.path()
+    assert path_after_the_failed_split is None
+    assert len(caplog.messages) == 1
+    assert path is not None
+    assert previous_of(path) == left.name
+    assert sorted(tmp_path.glob("*.jsonl")) == sorted([left, path])
+
+
+def test_a_failure_after_a_recovery_is_logged_again(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    with caplog.at_level(logging.ERROR, logger="now_spinning"):
+        with no_space():
+            journal.write(entries.GapHeld())
+        plays(LONG_SIDE, "A1")
+
+        with no_space():
+            journal.write(entries.GapHeld())
+
+    assert len(caplog.messages) == 2
+
+
+@pytest.mark.parametrize("sides_before", [0, 1])
+def test_a_process_starts_without_a_file_it_cannot_open_and_opens_one_at_the_next_side(
+    tmp_path: Path, sides_before: int
+) -> None:
+    with unwritable(tmp_path):
+        a_journal(tmp_path)
+        for _ in range(sides_before):
+            plays(MARBLED, "A1")
+            journal.playback_ended(played=True)
+    path_at_start = journal.path()
+
+    plays(MARBLED, "B1")
+
+    path = journal.path()
+    assert path_at_start is None
+    assert path is not None
+    assert list(tmp_path.glob("*.jsonl")) == [path]
+    assert previous_of(path) is None
+
+
+def test_a_directory_that_cannot_be_read_leaves_the_process_starting(
+    tmp_path: Path,
+) -> None:
+    with unwritable(tmp_path, mode=0):
+        a_journal(tmp_path)
+
+    assert journal.path() is None
+
+
+def test_a_journal_that_cannot_be_written_still_stops(tmp_path: Path) -> None:
+    a_journal(tmp_path)
+
+    with no_space():
+        journal.stop("crashed", error="RuntimeError('boom')")
+
+    assert journal.path() is None
+
+
+def test_a_recording_outlives_its_journal_and_moves_to_the_next(
+    tmp_path: Path,
+) -> None:
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    with opened_recording() as recording:
+        began_as = recording.path
+        with no_space():
+            journal.write(entries.GapHeld())
+        journal.playback_ended(played=True)
+        path_while_failed = recording.path
+
+        plays(LONG_SIDE, "A1")
+
+        path = journal.path()
+        assert path is not None
+        assert path_while_failed == began_as
+        assert recording.path == path.with_suffix(".wav")
+
+
+@contextmanager
+def no_space() -> Generator[None]:
+    """Every write to a file past its current size fails, as on a full card."""
+    limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+    ignored = signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, limits[1]))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+        signal.signal(signal.SIGXFSZ, ignored)
+
+
+@contextmanager
+def unwritable(directory: Path, *, mode: int = 0o500) -> Generator[None]:
+    directory.chmod(mode)
+    try:
+        yield
+    finally:
+        directory.chmod(0o700)
+
+
+def previous_of(path: Path) -> str | None:
+    header = json.loads(path.read_text().splitlines()[0])
+    return header.get("previous")
 
 
 def kinds(path: Path) -> list[str]:

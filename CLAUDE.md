@@ -346,11 +346,12 @@ scripts/replay-on-pi recordings/<name>.wav      # Replay it on the Pi with real 
 
 ### Journal and history
 
-- Everything logged is journaled. Only `journal/writer.py` emits log lines: to
-  log, add an entry type in `journal/entries.py` and `journal.write(...)` it.
-  `-v` filters the terminal alone, never the files. `[journal] enabled` is about
-  the files alone, so a feature must never journal to get a log line, nor stay
-  quiet because files are off. Messages follow the shape in docs/journal.md, and
+- Everything logged is journaled, except that a journal file cannot be written.
+  Only `journal/writer.py` emits log lines: to log, add an entry type in
+  `journal/entries.py` and `journal.write(...)` it. `-v` filters the terminal
+  alone, never the files. `[journal] enabled` is about the files alone, so a
+  feature must never journal to get a log line, nor stay quiet because files are
+  off. Messages follow the shape in docs/journal.md, and
   `tests/journal/test_journal.py` checks it
 - Where the journal files divide arrives through `journal.*` (`playback_began`,
   `identified`, `unidentified`, `playback_ended`), the same ambient way as

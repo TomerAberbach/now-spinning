@@ -66,7 +66,7 @@ class Recorder:
         except OSError as error:
             return RecordingRefused("unwritable", str(error))
         if recording is None:
-            return RecordingRefused("journal_off", "[journal] enabled is off")
+            return RecordingRefused("journal_off", "no journal file is open")
         return self._start(self._device, recording, record_s)
 
     def _start(
