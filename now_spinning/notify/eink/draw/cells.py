@@ -43,7 +43,6 @@ def draw_cell(
     shade: int,
     *,
     bilevel: bool,
-    grayscale: bool,
 ) -> None:
     """Shade 0 as an outline, so an empty cell still shows.
 
@@ -56,11 +55,13 @@ def draw_cell(
     sheet = FillSheet.blank(size, size)
     box = (0, 0, size - 1, size - 1)
     if shade == 0:
-        sheet.rectangle(box, outline=SHADES[2] if grayscale else SHADES[-1], width=1)
-        sheet.paste(onto, xy, grayscale=grayscale)
+        sheet.rectangle(
+            box, outline=SHADES[2] if onto.mode == "L" else SHADES[-1], width=1
+        )
+        sheet.paste(onto, xy)
     else:
         sheet.rectangle(box, fill=SHADES[shade])
-        sheet.paste(onto, xy, grayscale=grayscale and not bilevel)
+        sheet.paste(onto, xy, bilevel=bilevel)
 
 
 class Legend(NamedTuple):
@@ -89,8 +90,6 @@ class Legend(NamedTuple):
         font: FreeTypeFont,
         right: float,
         y: int,
-        *,
-        grayscale: bool,
     ) -> None:
         """ "LESS", a cell of each shade, and "MORE" ending at ``right``, the
         cells' top at ``y``."""
@@ -102,9 +101,7 @@ class Legend(NamedTuple):
         draw_beside(typesetter, draw, more_x, middle, MORE, font)
         for shade in range(len(SHADES)):
             xy = (cells_x + shade * self.pitch, y)
-            draw_cell(
-                image, xy, self.cell, shade, bilevel=self.bilevel, grayscale=grayscale
-            )
+            draw_cell(image, xy, self.cell, shade, bilevel=self.bilevel)
 
 
 LEGEND_PITCH = 0.026

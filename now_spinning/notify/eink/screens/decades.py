@@ -23,8 +23,6 @@ def draw_decades(
     image: Image,
     draw: ImageDraw,
     decades_screen: DecadesScreen,
-    *,
-    grayscale: bool,
 ) -> None:
     """The heading and the subheading above, and the bars filling what they
     leave, each with its amount above it and its decade below."""
@@ -39,7 +37,7 @@ def draw_decades(
     bars = _bars(chart, decades_screen)
     pitch = chart.w / len(bars)
     bar_w = round(min(pitch * BAR_SHARE, typesetter.height * MAX_BAR_W))
-    _bar_sheet(chart, bars, bar_w).paste(image, (chart.x, chart.y), grayscale=grayscale)
+    _bar_sheet(chart, bars, bar_w).paste(image, (chart.x, chart.y))
     gap = typesetter.sp(1)
     for bar, (middle, bar_top) in zip(decades_screen.bars, bars, strict=True):
         draw_ink_hanging(draw, bar.amount, label_font, middle, bar_top - gap - label_h)

@@ -24,8 +24,6 @@ def draw_most_played(
     image: Image,
     draw: ImageDraw,
     most_played_screen: MostPlayedScreen,
-    *,
-    grayscale: bool,
 ) -> None:
     """The heading and the subheading above, and the rows down what they
     leave: the rank, the title over the artist, and a bar as long as the
@@ -42,9 +40,7 @@ def draw_most_played(
     layout = _Layout.of(typesetter, draw, fonts, top, len(rows))
     most = max(row.plays for row in rows)
     bars = [max(_MIN_BAR_W, round(layout.bar_room * row.plays / most)) for row in rows]
-    _bar_sheet(typesetter, layout, fonts, bars).paste(
-        image, (layout.bar_x, layout.top), grayscale=grayscale
-    )
+    _bar_sheet(typesetter, layout, fonts, bars).paste(image, (layout.bar_x, layout.top))
     for at, (row, bar_w) in enumerate(zip(rows, bars, strict=True)):
         middle = layout.middle(at)
         draw_beside(

@@ -27,8 +27,6 @@ def draw_trace(
     image: Image,
     draw: ImageDraw,
     trace_screen: TraceScreen,
-    *,
-    grayscale: bool,
 ) -> None:
     """The heading and the subheading above, and the lines below, the first
     track at the top. Each track heard to its end spans the width whatever its
@@ -38,7 +36,7 @@ def draw_trace(
     ) + typesetter.sp(2)
     bottom = typesetter.height - typesetter.sp(4)
     _lines(trace_screen, typesetter.inner_w, bottom - top).paste(
-        image, (typesetter.margin, top), grayscale=grayscale
+        image, (typesetter.margin, top)
     )
 
 

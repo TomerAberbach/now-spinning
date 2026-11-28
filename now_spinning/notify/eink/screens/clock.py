@@ -28,8 +28,6 @@ def draw_clock(
     image: Image,
     draw: ImageDraw,
     clock_screen: ClockScreen,
-    *,
-    grayscale: bool,
 ) -> None:
     """The heading and the subheading above, the face filling what they
     leave, and under it which ring is which and the legend."""
@@ -41,7 +39,7 @@ def draw_clock(
     bottom = typesetter.height - typesetter.sp(4) - legend.cell - typesetter.sp(2)
     face = _Face(typesetter.width // 2, (top + bottom) // 2, (bottom - top) // 2)
     FillSheet(_face_image(face.r, clock_screen)).paste(
-        image, (face.cx - face.r, face.cy - face.r), grayscale=grayscale
+        image, (face.cx - face.r, face.cy - face.r)
     )
     _draw_numbers(typesetter, draw, face)
     legend_y = bottom + typesetter.sp(2)
@@ -60,7 +58,6 @@ def draw_clock(
         label_font,
         typesetter.margin + typesetter.inner_w,
         legend_y,
-        grayscale=grayscale,
     )
 
 

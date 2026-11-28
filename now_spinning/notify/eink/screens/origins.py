@@ -31,8 +31,6 @@ def draw_origins(
     image: Image,
     draw: ImageDraw,
     origins_screen: OriginsScreen,
-    *,
-    grayscale: bool,
 ) -> None:
     """The record above, the map below it filling what the text leaves, and
     the companies under the map. Where the text leaves too little, the map is
@@ -54,9 +52,7 @@ def draw_origins(
     bottom = typesetter.height - typesetter.sp(4) - caption_h - typesetter.sp(3)
     map_box = _MapBox(typesetter.margin, y, room, bottom - y)
     if map_box.h >= typesetter.height * MIN_MAP_HEIGHT:
-        _draw_map(
-            image, draw, map_box, origins_screen, caption_font, typesetter, grayscale
-        )
+        _draw_map(image, draw, map_box, origins_screen, caption_font, typesetter)
     draw_centered(
         typesetter, draw, caption, caption_font, cx, bottom + typesetter.sp(3)
     )
@@ -106,7 +102,6 @@ def _draw_map(
     origins_screen: OriginsScreen,
     label_font: FreeTypeFont,
     typesetter: Typesetter,
-    grayscale: bool,
 ) -> None:
     """The land first, then the points, then each point's label where it
     fits clear of the points and the labels already placed."""
@@ -115,7 +110,7 @@ def _draw_map(
     projection = _Projection.around(
         [*places, *([] if home is None else [home])], map_box.w, map_box.h
     )
-    _land(projection, map_box).paste(image, (map_box.x, map_box.y), grayscale=grayscale)
+    _land(projection, map_box).paste(image, (map_box.x, map_box.y))
     dot = max(3, round(typesetter.height * DOT_R))
     marks = [
         (map_box.at(projection.xy(origin.place)), stage_label(origin), dot)

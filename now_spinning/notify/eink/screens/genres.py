@@ -38,8 +38,6 @@ def draw_genres(
     image: Image,
     draw: ImageDraw,
     genres_screen: GenresScreen,
-    *,
-    grayscale: bool,
 ) -> None:
     """The heading and the subheading above, the bands below them, each
     named on a label where it has room for one, and the months under them."""
@@ -51,7 +49,7 @@ def draw_genres(
     month_h = typesetter.text_h(label_font) + typesetter.sp(2)
     bottom = typesetter.height - typesetter.sp(4) - month_h
     stream = _Stream.of(genres_screen, typesetter.inner_w, bottom - top)
-    stream.sheet().paste(image, (typesetter.margin, top), grayscale=grayscale)
+    stream.sheet().paste(image, (typesetter.margin, top))
     for band in stream.bands:
         _name(draw, name_font, band, typesetter.margin, top)
     _draw_months(typesetter, draw, genres_screen, label_font, bottom + typesetter.sp(2))

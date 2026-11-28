@@ -50,7 +50,10 @@ class FillSheet:
     def line(self, points: Sequence[_Point], *, fill: int, width: int) -> None:
         self._draw.line(points, fill=fill, width=width)
 
-    def paste(self, onto: Image, xy: tuple[int, int], *, grayscale: bool) -> None:
+    def paste(self, onto: Image, xy: tuple[int, int], *, bilevel: bool = False) -> None:
+        """``bilevel`` dithers in black and white alone, even onto a gray
+        frame."""
+        grayscale = onto.mode == "L" and not bilevel
         onto.paste(ordered(self._image, grayscale=grayscale), xy)
 
 
@@ -100,11 +103,11 @@ class LineSheet:
             width=self._px(width),
         )
 
-    def paste(self, onto: Image, xy: tuple[int, int], *, grayscale: bool) -> None:
+    def paste(self, onto: Image, xy: tuple[int, int]) -> None:
         from PIL import Image
 
         shrunk = self._image.resize((self.w, self.h), Image.Resampling.BOX)
-        onto.paste(nearest(shrunk, grayscale=grayscale), xy)
+        onto.paste(nearest(shrunk, grayscale=onto.mode == "L"), xy)
 
     def _scaled(self, points: Sequence[_Point]) -> list[_Point]:
         return [(x * self._SUPERSAMPLE, y * self._SUPERSAMPLE) for x, y in points]

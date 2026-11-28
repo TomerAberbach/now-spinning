@@ -28,8 +28,6 @@ def draw_connections(
     image: Image,
     draw: ImageDraw,
     connections_screen: ConnectionsScreen,
-    *,
-    grayscale: bool,
 ) -> None:
     """The heading and the subheading above, the arcs rising from the line,
     and each decade named under the record it begins at."""
@@ -41,7 +39,7 @@ def draw_connections(
     baseline = typesetter.height - typesetter.sp(4) - label_h - typesetter.sp(2)
     line = _Line(typesetter.inner_w, connections_screen.releases)
     _arcs(line, connections_screen, baseline - top).paste(
-        image, (typesetter.margin, top), grayscale=grayscale
+        image, (typesetter.margin, top)
     )
     draw_spaced(
         typesetter,

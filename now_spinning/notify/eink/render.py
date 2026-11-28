@@ -83,25 +83,25 @@ class FrameRenderer:
             case StatusScreen():
                 draw_status(self._typesetter, image, draw, screen, self._rng)
             case ListeningScreen():
-                draw_listening(self._typesetter, image, draw, screen, grayscale=gray)
+                draw_listening(self._typesetter, image, draw, screen)
             case DistanceScreen():
                 draw_distance(self._typesetter, image, draw, screen)
             case TraceScreen():
-                draw_trace(self._typesetter, image, draw, screen, grayscale=gray)
+                draw_trace(self._typesetter, image, draw, screen)
             case ClockScreen():
-                draw_clock(self._typesetter, image, draw, screen, grayscale=gray)
+                draw_clock(self._typesetter, image, draw, screen)
             case GenresScreen():
-                draw_genres(self._typesetter, image, draw, screen, grayscale=gray)
+                draw_genres(self._typesetter, image, draw, screen)
             case MostPlayedScreen():
-                draw_most_played(self._typesetter, image, draw, screen, grayscale=gray)
+                draw_most_played(self._typesetter, image, draw, screen)
             case ConnectionsScreen():
-                draw_connections(self._typesetter, image, draw, screen, grayscale=gray)
+                draw_connections(self._typesetter, image, draw, screen)
             case CollectionScreen():
-                draw_collection(self._typesetter, image, draw, screen, grayscale=gray)
+                draw_collection(self._typesetter, image, draw, screen)
             case DecadesScreen():
-                draw_decades(self._typesetter, image, draw, screen, grayscale=gray)
+                draw_decades(self._typesetter, image, draw, screen)
             case OriginsScreen():
-                draw_origins(self._typesetter, image, draw, screen, grayscale=gray)
+                draw_origins(self._typesetter, image, draw, screen)
             case BlankScreen():
                 pass
         if gray:

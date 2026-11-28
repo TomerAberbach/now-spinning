@@ -22,8 +22,6 @@ def draw_collection(
     image: Image,
     draw: ImageDraw,
     collection_screen: CollectionScreen,
-    *,
-    grayscale: bool,
 ) -> None:
     """The heading and the subheading above, the cells filling what they
     leave, and the legend under the cells."""
@@ -35,7 +33,7 @@ def draw_collection(
     bottom = typesetter.height - typesetter.sp(4) - legend.cell - typesetter.sp(3)
     grid = _grid(typesetter, len(collection_screen.plays), bottom - top)
     y = top + (bottom - top - grid.h) // 2
-    _draw_cells(image, grid, collection_screen, y, grayscale=grayscale)
+    _draw_cells(image, grid, collection_screen, y)
     legend.draw_ending_at(
         typesetter,
         image,
@@ -43,7 +41,6 @@ def draw_collection(
         label_font,
         grid.x + grid.w,
         y + grid.h + typesetter.sp(3),
-        grayscale=grayscale,
     )
 
 
@@ -103,8 +100,6 @@ def _draw_cells(
     grid: _Grid,
     collection_screen: CollectionScreen,
     y: int,
-    *,
-    grayscale: bool,
 ) -> None:
     for at, plays in enumerate(collection_screen.plays):
         row, column = divmod(at, grid.columns)
@@ -114,5 +109,4 @@ def _draw_cells(
             grid.cell,
             shade_of(plays, PLAY_BOUNDS),
             bilevel=BILEVEL,
-            grayscale=grayscale,
         )

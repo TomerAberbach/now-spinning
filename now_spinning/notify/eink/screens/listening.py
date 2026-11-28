@@ -24,8 +24,6 @@ def draw_listening(
     image: Image,
     draw: ImageDraw,
     listening_screen: ListeningScreen,
-    *,
-    grayscale: bool,
 ) -> None:
     label_font = typesetter.font(MONO, LABEL_SIZE)
     texts = _texts(typesetter, draw, listening_screen)
@@ -39,9 +37,7 @@ def draw_listening(
         draw_centered(typesetter, draw, lines, font, typesetter.width // 2, y)
         y += typesetter.block_h(lines, font) + text_gap
     y += typesetter.sp(5) - text_gap
-    _draw_grid(
-        typesetter, image, draw, grid, listening_screen, label_font, y, grayscale
-    )
+    _draw_grid(typesetter, image, draw, grid, listening_screen, label_font, y)
 
 
 def _texts(
@@ -110,7 +106,6 @@ def _draw_grid(
     listening_screen: ListeningScreen,
     label_font: FreeTypeFont,
     y: int,
-    grayscale: bool,
 ) -> None:
     first_day = listening_screen.first_day
     last_day = first_day + timedelta(days=len(listening_screen.minutes) - 1)
@@ -118,9 +113,7 @@ def _draw_grid(
     cells_y = y + grid.month_h
     _draw_month_labels(draw, grid, first_day, last_monday, label_font, y)
     _draw_day_labels(typesetter, draw, grid, label_font, cells_y)
-    _draw_cells(
-        image, grid, listening_screen, last_monday, cells_y, grayscale=grayscale
-    )
+    _draw_cells(image, grid, listening_screen, last_monday, cells_y)
     Legend(grid.pitch, grid.cell, bilevel=BILEVEL).draw_ending_at(
         typesetter,
         image,
@@ -128,7 +121,6 @@ def _draw_grid(
         label_font,
         grid.x + grid.w,
         cells_y + grid.legend_y,
-        grayscale=grayscale,
     )
 
 
@@ -169,16 +161,12 @@ def _draw_cells(
     listening_screen: ListeningScreen,
     last_monday: date,
     y: int,
-    *,
-    grayscale: bool,
 ) -> None:
     for offset, minutes in enumerate(listening_screen.minutes):
         day = listening_screen.first_day + timedelta(days=offset)
         column = _COLUMNS - 1 - (last_monday - _monday(day)).days // 7
         xy = (grid.x + column * grid.pitch, y + day.weekday() * grid.pitch)
-        draw_cell(
-            image, xy, grid.cell, shade(minutes), bilevel=BILEVEL, grayscale=grayscale
-        )
+        draw_cell(image, xy, grid.cell, shade(minutes), bilevel=BILEVEL)
 
 
 _COLUMNS = WEEKS + 1
