@@ -7,10 +7,11 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, NamedTuple
 
 from ..draw.cells import Legend, cell_of, draw_cell, shade_of
-from ..draw.text import draw_beside, draw_centered
-from ..draw.typeset import MONO, SERIF_DISPLAY, SERIF_TEXT, Typesetter
+from ..draw.text import draw_beside
+from ..draw.typeset import MONO, Typesetter
 from ..screen import WEEKS, ListeningScreen
-from .scale import HEADING_SIZE, LABEL_SIZE
+from .heading import Headings
+from .scale import LABEL_SIZE
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -25,36 +26,18 @@ def draw_listening(
     listening_screen: ListeningScreen,
 ) -> None:
     label_font = typesetter.font(MONO, LABEL_SIZE)
-    texts = _texts(typesetter, listening_screen)
+    headings = Headings.of(
+        typesetter,
+        listening_screen.heading,
+        listening_screen.subheading,
+        gap=typesetter.sp(2),
+    )
     grid = _grid(typesetter, label_font)
-
-    text_gap = typesetter.sp(2)
-    texts_h = sum(typesetter.block_h(lines, font) for lines, font in texts)
-    texts_h += text_gap * (len(texts) - 1)
-    y = max(0, (typesetter.height - texts_h - typesetter.sp(5) - grid.h) // 2)
-    for lines, font in texts:
-        draw_centered(typesetter, draw, lines, font, typesetter.width // 2, y)
-        y += typesetter.block_h(lines, font) + text_gap
-    y += typesetter.sp(5) - text_gap
+    grid_gap = typesetter.sp(5)
+    y = max(0, (typesetter.height - headings.h - grid_gap - grid.h) // 2)
+    headings.draw(typesetter, draw, y)
+    y += headings.h + grid_gap
     _draw_grid(typesetter, image, draw, grid, listening_screen, label_font, y)
-
-
-def _texts(
-    typesetter: Typesetter, listening_screen: ListeningScreen
-) -> list[tuple[list[str], FreeTypeFont]]:
-    """The heading and the subheading, each wrapped to the margins with its
-    font."""
-    texts = [(listening_screen.heading, typesetter.font(SERIF_DISPLAY, HEADING_SIZE))]
-    if listening_screen.subheading is not None:
-        texts.append(
-            (listening_screen.subheading, typesetter.font(SERIF_TEXT, SUBHEADING_SIZE))
-        )
-    return [
-        (typesetter.wrap(text, font, typesetter.inner_w), font) for text, font in texts
-    ]
-
-
-SUBHEADING_SIZE = 0.042
 
 
 class _Grid(NamedTuple):
