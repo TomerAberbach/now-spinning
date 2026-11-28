@@ -2,6 +2,7 @@
 Description=Now Spinning web app
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=exec
@@ -14,7 +15,6 @@ Nice=10
 RestartPreventExitStatus=78
 Restart=always
 RestartSec=5
-StartLimitIntervalSec=0
 User=@USER@
 WorkingDirectory=@WORKDIR@
 ExecStart=@EXECUTABLE@ --config @CONFIG@ web

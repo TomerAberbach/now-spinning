@@ -5,6 +5,9 @@ Description=Now Spinning
 # boot are stamped from whatever fake-hwclock restored.
 After=network-online.target sound.target time-sync.target
 Wants=network-online.target time-sync.target
+# An appliance keeps trying: a device left unplugged for a week must still come
+# back when it is plugged in, rather than leaving the unit failed.
+StartLimitIntervalSec=0
 
 [Service]
 # The app reports readiness and pings the watchdog; a loop that stops turning
@@ -34,9 +37,6 @@ WorkingDirectory=@WORKDIR@
 ExecStart=@EXECUTABLE@ --config @CONFIG@
 Restart=always
 RestartSec=5
-# An appliance keeps trying: a device left unplugged for a week must still come
-# back when it is plugged in, rather than leaving the unit failed.
-StartLimitIntervalSec=0
 # Secrets are read from the .env beside the config file; no need to duplicate
 # them here.
 

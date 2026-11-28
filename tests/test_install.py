@@ -1,5 +1,6 @@
 import shlex
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -95,6 +96,16 @@ def test_the_web_unit_serves_the_config_it_was_given(tmp_path: Path) -> None:
 
     assert _exec_start(unit)[-3:] == ["--config", str(tmp_path / "config.toml"), "web"]
     assert "@" not in unit
+
+
+@pytest.mark.parametrize("unit_for", [service_unit, web_unit])
+def test_a_units_start_limit_is_in_the_section_systemd_reads_it_from(
+    tmp_path: Path, unit_for: Callable[[Path], str]
+) -> None:
+    unit = unit_for(_config_at(tmp_path / "config.toml"))
+
+    [unit_section, _] = unit.split("[Service]")
+    assert "StartLimitIntervalSec=0" in unit_section
 
 
 def test_the_unit_names_an_executable_by_absolute_path(tmp_path: Path) -> None:
