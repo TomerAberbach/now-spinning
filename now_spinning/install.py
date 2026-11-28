@@ -33,7 +33,7 @@ def web_unit(config_path: Path) -> str:
 
 def _unit(name: str, config_path: Path) -> str:
     if not config_path.exists():
-        raise NoInstall(config_path)
+        raise NoInstall(f"No config at {config_path.resolve()}")
     template = (_TEMPLATE_DIR / name).read_text(encoding="utf-8")
     resolved = config_path.resolve()
     # systemd splits ExecStart on whitespace but takes the rest of a
@@ -51,10 +51,6 @@ _TEMPLATE_DIR = Path(__file__).parent / "templates"
 
 class NoInstall(Exception):
     """No config at the path, so there is no install to write a unit for."""
-
-    def __init__(self, config_path: Path) -> None:
-        super().__init__(f"No config at {config_path.resolve()}")
-        self.config_path = config_path
 
 
 def _console_script() -> str:
