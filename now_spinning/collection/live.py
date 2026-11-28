@@ -112,6 +112,8 @@ class LiveCollection(Collection):
         self._wake.set()
 
     async def fetch_again(self, report: Report) -> str | None:
+        """A full fetch, waited for. Answers why it failed, or None. ``report``
+        is told how many releases of how many are fetched."""
         if self._worker is None or self._worker.done():
             return "nothing is fetching"
         self._fetch_asked = asked = _Asked(report)
@@ -119,6 +121,9 @@ class LiveCollection(Collection):
         return await asked.answered_by(self._worker)
 
     async def learn_again(self, report: Report) -> str | None:
+        """A learn pass over every title, however lately learned, waited for.
+        Answers why the source stopped it, or None. ``report`` is told how many
+        titles and tracklists of how many are asked about."""
         if self._learner is None or self._learner.done():
             return "nothing is learning"
         self._pass_asked = asked = _Asked(report)

@@ -18,6 +18,8 @@ from now_spinning.__main__ import main
 from now_spinning.audio.recorder import Recorder
 from now_spinning.collection.cache import JsonReleaseCache
 from now_spinning.collection.discogs import DiscogsSource
+from now_spinning.collection.durations import DurationCache
+from now_spinning.collection.live import LiveCollection
 from now_spinning.collection.source import AsPublished
 from now_spinning.config import AudioConfig, DiscogsConfig, load_config
 from now_spinning.control import ControlServer
@@ -25,7 +27,8 @@ from now_spinning.live_state import LiveObserver
 from now_spinning.process import Process
 from now_spinning.service import warn_if_clock_is_unset
 from now_spinning.thread import to_thread
-from tests.fakes import FakeCollection, no_renewals
+from tests.collection.fakes import FakeReleaseSource, fetched
+from tests.fakes import no_renewals
 
 
 def test_a_clock_predating_the_config_is_reported(
@@ -139,11 +142,11 @@ def test_a_full_fetch_asked_for_while_starting_reaches_the_collection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_path = an_install(tmp_path)
-    collection = FakeCollection(None)
+    collection = RequestCountingCollection(tmp_path)
 
     async def build_after_a_sighup(
         *args: object, **kwargs: object
-    ) -> tuple[FakeCollection, DiscogsSource]:
+    ) -> tuple[LiveCollection, DiscogsSource]:
         os.kill(os.getpid(), signal.SIGHUP)
         await asyncio.sleep(0.1)
         return collection, DiscogsSource(DiscogsConfig(), "")
@@ -154,6 +157,21 @@ def test_a_full_fetch_asked_for_while_starting_reaches_the_collection(
 
     assert status == 0
     assert collection.full_fetches == 1
+
+
+class RequestCountingCollection(LiveCollection):
+    def __init__(self, cache_dir: Path) -> None:
+        super().__init__(
+            fetched(),
+            source=FakeReleaseSource(),
+            release_cache=JsonReleaseCache(cache_dir / "discogs.json", []),
+            duration_cache=DurationCache(cache_dir / "durations.json"),
+            config=DiscogsConfig(),
+        )
+        self.full_fetches = 0
+
+    def request_full_fetch(self) -> None:
+        self.full_fetches += 1
 
 
 def test_record_with_no_process_running_says_so(

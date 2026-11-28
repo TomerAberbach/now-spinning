@@ -43,6 +43,7 @@ from .audio.source import AudioSource, AudioStalledError
 from .clock import utc_now
 from .collection import build_collection, durations_report, musicbrainz
 from .collection.collection import Collection
+from .collection.live import LiveCollection
 from .collection.places import PlaceLocator
 from .config import Config, load_config
 from .control import (
@@ -400,7 +401,7 @@ async def _fetch_and_run(
     if built is None:
         return
     collection, contact_source = built
-    fetch_request.attach(collection)
+    fetch_request.attach(collection.request_full_fetch)
 
     locator = build_locator(config, contact_source)
     live_observer = LiveObserver()
@@ -436,7 +437,7 @@ async def _fetch_and_run(
 
 
 def _renewals(
-    config: Config, collection: Collection, locator: PlaceLocator | None
+    config: Config, collection: LiveCollection, locator: PlaceLocator | None
 ) -> dict[Renewable, Renewal]:
     renewals: dict[Renewable, Renewal] = {Renewable.COLLECTION: collection.fetch_again}
     if config.musicbrainz.enabled:
@@ -510,17 +511,17 @@ class _FullFetchRequest:
 
     def __init__(self) -> None:
         self._requested = False
-        self._collection: Collection | None = None
+        self._request_full_fetch: Callable[[], None] | None = None
 
     def request(self) -> None:
         self._requested = True
-        if self._collection is not None:
-            self._collection.request_full_fetch()
+        if self._request_full_fetch is not None:
+            self._request_full_fetch()
 
-    def attach(self, collection: Collection) -> None:
-        self._collection = collection
+    def attach(self, request_full_fetch: Callable[[], None]) -> None:
+        self._request_full_fetch = request_full_fetch
         if self._requested:
-            collection.request_full_fetch()
+            request_full_fetch()
 
 
 def _audio_source(

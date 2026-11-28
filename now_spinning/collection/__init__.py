@@ -14,7 +14,6 @@ from .cache import (
     load_or_fetch_collection,
     release_cache_path,
 )
-from .collection import Collection
 from .discogs import DiscogsSource
 from .durations import DurationCache, build_report, duration_cache_path, format_report
 from .live import LiveCollection
@@ -30,7 +29,7 @@ async def build_collection(
     secrets: Secrets,
     *,
     musicbrainz_pacer: Pacer,
-) -> tuple[Collection, DiscogsSource]:
+) -> tuple[LiveCollection, DiscogsSource]:
     """The collection and the source it was fetched from. The source paces
     every request under the one token, so anything else fetched from Discogs
     goes through it. The works behind the tracklists are learned only where

@@ -5,7 +5,6 @@ from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import TYPE_CHECKING, Self
 
-from ..progress import Report
 from .durations import DurationCache
 from .matching import Query, Reading, Readings, find
 from .release import Release, TrackRef
@@ -55,20 +54,6 @@ class Collection(AbstractAsyncContextManager["Collection"], ABC):
         ...
 
     @abstractmethod
-    def request_full_fetch(self) -> None: ...
-
-    async def fetch_again(self, report: Report) -> str | None:
-        """A full fetch, waited for. Answers why it failed, or None. ``report``
-        is told how many releases of how many are fetched."""
-        return "nothing to renew from"
-
-    async def learn_again(self, report: Report) -> str | None:
-        """A learn pass over every title, however lately learned, waited for.
-        Answers why the source stopped it, or None. ``report`` is told how many
-        titles and tracklists of how many are asked about."""
-        return "nothing to renew from"
-
-    @abstractmethod
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int
     ) -> None:
@@ -111,9 +96,6 @@ class InMemoryCollection(Collection):
 
     def request_additions(self) -> int | None:
         return None
-
-    def request_full_fetch(self) -> None:
-        pass
 
     def observe_duration(
         self, release_id: int, position: str, observed_ms: int
