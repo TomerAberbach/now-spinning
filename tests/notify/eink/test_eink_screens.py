@@ -11,9 +11,12 @@ import pytest
 pytest.importorskip("PIL")
 
 from PIL.Image import Image
+from PIL.Image import new as new_image
+from PIL.ImageDraw import Draw
 
 from now_spinning.config import EinkConfig
 from now_spinning.history import History
+from now_spinning.notify.eink.draw.typeset import Typesetter
 from now_spinning.notify.eink.idle import listening_screen
 from now_spinning.notify.eink.render import FrameRenderer
 from now_spinning.notify.eink.screen import (
@@ -38,6 +41,7 @@ from now_spinning.notify.eink.screen import (
     last_played_after,
     screen_for,
 )
+from now_spinning.notify.eink.screens.heading import draw_headings
 from now_spinning.place import Place
 from now_spinning.playback import (
     Fact,
@@ -133,6 +137,32 @@ def test_a_very_long_title_stays_off_the_foot_of_the_panel(
 
     foot = image.crop((0, round(h * 0.96), w, h))
     assert foot.getextrema() == (255, 255)
+
+
+@pytest.mark.parametrize(
+    "size", [(960, 680), (680, 960)], ids=["landscape", "portrait"]
+)
+def test_the_companies_stay_below_a_very_long_title_and_artist(
+    size: tuple[int, int],
+) -> None:
+    w, h = size
+    renderer = FrameRenderer(w, h, config=EinkConfig())
+    screen = next(
+        screen
+        for label, screen in _idle_screens()
+        if label.startswith("33d") and isinstance(screen, OriginsScreen)
+    )
+    titled = replace(screen, title=_LONG_TITLE, artist=_LONG_TITLE)
+
+    headings_end = draw_headings(
+        Typesetter(w, h), Draw(new_image("L", size)), _LONG_TITLE, _LONG_TITLE
+    )
+
+    image = renderer.frame(titled).image
+    with_one_company = renderer.frame(replace(titled, origins=titled.origins[:1])).image
+
+    headings = (0, 0, w, headings_end)
+    assert image.crop(headings).tobytes() == with_one_company.crop(headings).tobytes()
 
 
 def test_labels_are_unique() -> None:

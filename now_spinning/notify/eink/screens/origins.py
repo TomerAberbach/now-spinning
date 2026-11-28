@@ -37,18 +37,22 @@ def draw_origins(
     left out."""
     caption_font = typesetter.font(SERIF_TEXT, CAPTION_SIZE)
     room = typesetter.inner_w
-    caption = _caption_lines(
-        typesetter,
-        origin_texts(origins_screen.origins),
-        caption_font,
-        room,
-    )
     cx = typesetter.width // 2
     y = draw_headings(
         typesetter, draw, origins_screen.title, origins_screen.artist
     ) + typesetter.sp(2)
+    foot = typesetter.height - typesetter.sp(4)
+    caption = _lines_within(
+        typesetter,
+        _caption_lines(
+            typesetter, origin_texts(origins_screen.origins), caption_font, room
+        ),
+        caption_font,
+        room,
+        foot - y - typesetter.sp(3),
+    )
     caption_h = typesetter.block_h(caption, caption_font)
-    bottom = typesetter.height - typesetter.sp(4) - caption_h - typesetter.sp(3)
+    bottom = foot - caption_h - typesetter.sp(3)
     map_box = _MapBox(typesetter.margin, y, room, bottom - y)
     if map_box.h >= typesetter.height * MIN_MAP_HEIGHT:
         _draw_map(image, draw, map_box, origins_screen, caption_font, typesetter)
@@ -79,6 +83,24 @@ def _caption_lines(
 
 
 _SEPARATOR = " · "
+
+
+def _lines_within(
+    typesetter: Typesetter,
+    lines: list[str],
+    font: FreeTypeFont,
+    max_w: int,
+    max_h: int,
+) -> list[str]:
+    """The lines as tall as ``max_h`` holds, the last elided where one is left
+    out."""
+    kept = lines
+    while len(kept) > 1 and typesetter.block_h(kept, font) > max_h:
+        kept = kept[:-1]
+    if len(kept) == len(lines):
+        return lines
+    return [*kept[:-1], typesetter.truncate(kept[-1], font, max_w)]
+
 
 DOT_R = 0.012
 """A fraction of the panel's height."""
