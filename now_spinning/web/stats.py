@@ -340,11 +340,7 @@ class _Traces:
     has not changed is read once, and one at a time."""
 
     def __init__(self, config: Config):
-        self._dir: Path | None = (
-            config.journal.dir
-            if config.journal.enabled and config.journal.levels
-            else None
-        )
+        self._dir = config.journal.trace_dir
         self._reading = asyncio.Lock()
         self._kept: dict[tuple[Path, int, int], Traced | None] = {}
 

@@ -104,11 +104,7 @@ def build_idle_screens(
         places=places,
         home=config.home.location,
         units=config.units,
-        journal_dir=(
-            config.journal.dir
-            if config.journal.enabled and config.journal.levels
-            else None
-        ),
+        journal_dir=config.journal.trace_dir,
     )
 
 

@@ -208,6 +208,11 @@ class JournalConfig(_Strict):
     levels: bool = True
     idle_level_period_s: float = Field(default=1.0, gt=0)
 
+    @property
+    def trace_dir(self) -> Path | None:
+        """Where level traces are written, or None where none are."""
+        return self.dir if self.enabled and self.levels else None
+
 
 class Secrets(BaseSettings):
     model_config = SettingsConfigDict(env_file_encoding="utf-8", extra="ignore")
