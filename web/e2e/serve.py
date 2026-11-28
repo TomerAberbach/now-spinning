@@ -94,9 +94,7 @@ def collection() -> list[Release]:
                     f"{side}{number}",
                     f"{title} {side}{number}",
                     300_000,
-                    personnel=(Personnel("Bill Evans", "Piano"),)
-                    if genre == "Jazz"
-                    else (),
+                    personnel=PERSONNEL.get(genre, ()),
                 )
                 for side in "AB"
                 for number in (1, 2)
@@ -105,6 +103,12 @@ def collection() -> list[Release]:
         )
         for at, (title, artist, year, genre, style) in enumerate(names, start=1)
     ]
+
+
+PERSONNEL = {
+    "Jazz": (Personnel("Bill Evans", "Piano"),),
+    "Electronic": (Personnel("Björk", "Vocals"),),
+}
 
 
 def put_on(history: Path, release: Release, at: datetime) -> None:

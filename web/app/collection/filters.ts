@@ -102,7 +102,7 @@ export const searched = (
 }
 
 /** Without case or accents, so "bjork" finds Björk */
-const folded = (text: string): string =>
+export const folded = (text: string): string =>
   text
     .normalize(`NFD`)
     .replaceAll(/\p{Diacritic}/gu, ``)

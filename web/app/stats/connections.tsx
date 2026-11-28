@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Button, Input, SearchField } from 'react-aria-components'
 import { Link } from 'react-router'
 import type { ConnectionsAnswer } from '../api/answers.ts'
+import { folded } from '../collection/filters.ts'
 import { INPUT, ROW } from '../components/classes.ts'
 import { Empty, Note } from '../components/notices.tsx'
 import { counted } from '../format/format.ts'
@@ -24,7 +25,7 @@ export const Connections = ({
   const followed = credits.find(credit => credit.name === name) ?? credits[0]
   const step = WIDTH / releases.length
   const found = credits.filter(credit =>
-    credit.name.toLowerCase().includes(query.trim().toLowerCase()),
+    folded(credit.name).includes(folded(query.trim())),
   )
   return (
     <>

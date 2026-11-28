@@ -129,6 +129,15 @@ test(`a tapped part of a chart shows the records behind it`, async ({
   await expect(page.getByRole(`link`, { name: `Kind of Blue` })).toBeVisible()
 })
 
+test(`a name is found in the connections without its accents`, async ({
+  page,
+}) => {
+  await page.goto(`/history/stats/connections`)
+  await page.getByRole(`searchbox`).fill(`bjork`)
+
+  await expect(page.getByRole(`button`, { name: `Björk` })).toBeVisible()
+})
+
 test(`the days a chart counts over are chosen`, async ({ page }) => {
   await page.goto(`/history/stats/listening`)
   await page.getByRole(`radio`, { name: `Custom` }).click()
