@@ -105,6 +105,7 @@ export const OriginsMap = ({
           </li>
         ))}
       </ul>
+      <p className='text-muted'>Map data from Natural Earth.</p>
     </>
   )
 }

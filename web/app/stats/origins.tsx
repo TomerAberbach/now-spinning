@@ -40,7 +40,6 @@ export const Origins = ({
         home={home}
         land={land}
       />
-      <p className='text-muted'>Map data from Natural Earth.</p>
     </>
   )
 }

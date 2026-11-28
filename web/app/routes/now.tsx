@@ -139,7 +139,7 @@ const Track = ({
           </Link>
           {settled ? null : (
             <>
-              <Tag>Record in doubt</Tag>
+              <AccentTag>Record in doubt</AccentTag>
               <p className='text-muted'>
                 Another record has this performance too. This is the likelier
                 one, until a track settles it.
@@ -206,7 +206,7 @@ const Unnamed = ({ live: { audio } }: { live: LiveState }) => {
       <div className='flex flex-col items-start gap-1'>
         <h2 className='font-display text-3xl'>{unowned.title}</h2>
         <p className='font-serif text-2xl'>{unowned.artist}</p>
-        <Tag>Not in your collection</Tag>
+        <AccentTag>Not in your collection</AccentTag>
         <p className='text-muted'>
           If you add this record on Discogs, it is matched without another
           identification.
@@ -290,7 +290,7 @@ const Art = ({ release }: { release: ReleaseInfo }) => (
   />
 )
 
-const Tag = ({ children }: { children: string }) => (
+const AccentTag = ({ children }: { children: string }) => (
   <span className='self-start border border-accent px-1.5 py-1 font-mono text-xs text-accent'>
     {children}
   </span>

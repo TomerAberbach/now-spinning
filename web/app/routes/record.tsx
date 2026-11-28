@@ -134,14 +134,11 @@ const Record = ({ loaderData: { release, land } }: Route.ComponentProps) => {
                   : `The map couldn’t be loaded.`}
               </p>
             ) : (
-              <>
-                <OriginsMap
-                  origins={release.origins}
-                  home={release.home}
-                  land={land}
-                />
-                <p className='text-muted'>Map data from Natural Earth.</p>
-              </>
+              <OriginsMap
+                origins={release.origins}
+                home={release.home}
+                land={land}
+              />
             )}
           </section>
         </>
