@@ -18,10 +18,9 @@ from ..journal import entries
 from ..progress import Report, unreported
 from ..thread import to_thread
 from .cache import Fetched, JsonReleaseCache
-from .collection import Collection, Query
+from .collection import Collection
 from .durations import DurationCache
-from .matching import Reading, find
-from .release import Release, TrackRef
+from .release import Release
 from .source import AsPublished, ReleaseSource
 from .works import WorkCache, WorkLearning
 
@@ -65,27 +64,6 @@ class LiveCollection(Collection):
 
     @property
     def releases(self) -> Sequence[Release]:
-        return self._current()
-
-    @property
-    def generation(self) -> int:
-        return self._generation
-
-    def find(
-        self,
-        query: Query,
-        threshold: float,
-        *,
-        preferred_track_ref: TrackRef | None = None,
-    ) -> tuple[Reading, ...]:
-        return find(
-            self._current(),
-            query,
-            threshold,
-            preferred_track_ref=preferred_track_ref,
-        )
-
-    def _current(self) -> tuple[Release, ...]:
         view_generation, view = self._view
         # Read before the overlay is built, so a bump while it builds tags the
         # view as stale rather than current.
@@ -94,6 +72,10 @@ class LiveCollection(Collection):
             view = self._overlaid()
             self._view = (generation, view)
         return view
+
+    @property
+    def generation(self) -> int:
+        return self._generation
 
     def _overlaid(self) -> tuple[Release, ...]:
         return overlaid(

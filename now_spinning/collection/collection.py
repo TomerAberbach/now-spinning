@@ -33,14 +33,19 @@ class Collection(AbstractAsyncContextManager["Collection"], ABC):
         """Moves whenever ``releases`` is replaced."""
         ...
 
-    @abstractmethod
     def find(
         self,
         query: Query,
         threshold: float,
         *,
         preferred_track_ref: TrackRef | None = None,
-    ) -> tuple[Reading, ...]: ...
+    ) -> tuple[Reading, ...]:
+        return find(
+            self.releases,
+            query,
+            threshold,
+            preferred_track_ref=preferred_track_ref,
+        )
 
     @abstractmethod
     def request_additions(self) -> int | None:
@@ -115,17 +120,3 @@ class InMemoryCollection(Collection):
     ) -> None:
         if self._duration_cache is not None:
             self._duration_cache.record(release_id, position, observed_ms)
-
-    def find(
-        self,
-        query: Query,
-        threshold: float,
-        *,
-        preferred_track_ref: TrackRef | None = None,
-    ) -> tuple[Reading, ...]:
-        return find(
-            self._releases,
-            query,
-            threshold,
-            preferred_track_ref=preferred_track_ref,
-        )
