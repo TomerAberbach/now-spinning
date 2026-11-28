@@ -83,6 +83,19 @@ def read_json(path: Path) -> object | None:
         return None
 
 
+Version = tuple[int, int, int]
+
+
+def version(path: Path) -> Version | None:
+    """Moves whenever the file at ``path`` is replaced or written to. None where
+    there is no file."""
+    try:
+        status = path.stat()
+    except OSError:
+        return None
+    return (status.st_ino, status.st_size, status.st_mtime_ns)
+
+
 def write_json(path: Path, payload: object) -> None:
     replace_durably(path, json.dumps(payload, indent=2))
 

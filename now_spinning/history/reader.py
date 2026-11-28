@@ -8,6 +8,7 @@ from itertools import accumulate
 from pathlib import Path
 
 from ..config import HistoryConfig
+from ..files import Version, version
 from ..playback import SAME_PLAY
 from . import lines
 from .files import month_files
@@ -179,23 +180,20 @@ class HistoryReader:
 
     def __init__(self, directory: Path):
         self._directory = directory
-        self._months: dict[Path, tuple[_Version, Lines]] = {}
+        self._months: dict[Path, tuple[Version | None, Lines]] = {}
 
     def read(self) -> History:
         months = {path: self._month(path) for path in month_files(self._directory)}
         self._months = months
         return _history(lines.merged(month for _, month in months.values()))
 
-    def _month(self, path: Path) -> tuple[_Version, Lines]:
-        status = path.stat()
-        version = (status.st_ino, status.st_size, status.st_mtime_ns)
+    def _month(self, path: Path) -> tuple[Version | None, Lines]:
+        # Before the file, so one written to while it is read is read again.
+        month_version = version(path)
         cached = self._months.get(path)
-        if cached is not None and cached[0] == version:
+        if cached is not None and cached[0] == month_version:
             return cached
-        return version, lines.read_month(path)
-
-
-_Version = tuple[int, int, int]
+        return month_version, lines.read_month(path)
 
 
 def _history(written: Lines) -> History:

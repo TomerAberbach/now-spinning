@@ -15,6 +15,7 @@ from ..clock import utc_now
 from ..collection.reader import CollectionRead
 from ..collection.release import Release
 from ..config import Config
+from ..files import Version, version
 from ..history import History
 from ..history.lines import ListenLine, PlaybackLine
 from ..notify.eink.land import LAND_PATH
@@ -342,7 +343,7 @@ class _Traces:
     def __init__(self, config: Config):
         self._dir = config.journal.trace_dir
         self._reading = asyncio.Lock()
-        self._kept: dict[tuple[Path, int, int], Traced | None] = {}
+        self._kept: dict[tuple[Path, Version], Traced | None] = {}
 
     async def read(self) -> tuple[TraceAnswer, ...]:
         if self._dir is None:
@@ -351,15 +352,14 @@ class _Traces:
             return await to_thread(self._read, self._dir)
 
     def _read(self, directory: Path) -> tuple[TraceAnswer, ...]:
-        kept: dict[tuple[Path, int, int], Traced | None] = {}
+        kept: dict[tuple[Path, Version], Traced | None] = {}
         traces: list[TraceAnswer] = []
         for path in sorted(directory.glob("*.jsonl"), reverse=True)[:_JOURNALS]:
-            try:
-                status = path.stat()
-            except OSError:
+            journal_version = version(path)
+            if journal_version is None:
                 # Pruned since it was listed.
                 continue
-            key = (path, status.st_size, status.st_mtime_ns)
+            key = (path, journal_version)
             kept[key] = self._kept[key] if key in self._kept else traced(path)
             if (one := kept[key]) is not None:
                 traces.append(_trace(one))
