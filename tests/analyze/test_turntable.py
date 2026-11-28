@@ -838,6 +838,7 @@ def test_a_resume_says_whether_the_silence_reached_the_floor(
 
     transition, _ = _until_transition(under_test, MUSIC, start=t)
 
+    assert isinstance(transition, IntoPlaying)
     assert transition.at_the_floor is at_the_floor
 
 
@@ -862,6 +863,7 @@ def test_no_signal_in_a_gap_is_not_a_lift() -> None:
 
     transition, _ = _until_transition(under_test, MUSIC, start=t)
 
+    assert isinstance(transition, IntoPlaying)
     assert not transition.at_the_floor
 
 
