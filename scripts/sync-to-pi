@@ -8,11 +8,14 @@
 #
 #   uv tool install --force --editable ~/now-spinning-src
 #
-# Usage: scripts/sync-to-pi [user@host]
+# Usage: scripts/sync-to-pi
 set -euo pipefail
 
 source "$(dirname "$0")/pi-env"
-host="${1:-$pi_host}"
+if (($#)); then
+  echo "Unknown argument: $1" >&2
+  exit 2
+fi
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 
 # Gitignored, so the filter below would leave it out.
@@ -23,7 +26,7 @@ rsync -av --delete \
   --filter=':- .gitignore' \
   --exclude '.git' \
   --exclude '.jj' \
-  "$repo_root/" "$host:$pi_src/"
+  "$repo_root/" "$pi_host:$pi_src/"
 
-echo "Synced to $host:$pi_src/"
-echo "If the service is already installed, restart it: ssh $host sudo systemctl restart now-spinning (and now-spinning-web)"
+echo "Synced to $pi_host:$pi_src/"
+echo "If the service is already installed, restart it: ssh $pi_host sudo systemctl restart now-spinning (and now-spinning-web)"

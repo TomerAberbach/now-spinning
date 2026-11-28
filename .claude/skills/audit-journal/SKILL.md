@@ -42,8 +42,8 @@ narrow it.
 1. Read the journal as a timeline, keeping a copy for step 5:
    `scripts/journal --save <copy.jsonl> [name]`. With no name it takes the
    newest journal from the Pi `scripts/pi-env` names and prints which one it
-   took. `--host` names another Pi, and `name` may be a file on the Pi or a
-   local path. Read the whole journal before forming a view, then use `--from`/`--to`
+   took. `NOW_SPINNING_PI` names another Pi, and `name` may be a file on the Pi
+   or a local path. Read the whole journal before forming a view, then use `--from`/`--to`
    to re-read a window closely, and `--levels` when a finding turns on the
    signal rather than on the decisions
 2. Establish what played, from the arguments where they give it, and otherwise

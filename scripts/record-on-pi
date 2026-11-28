@@ -4,7 +4,6 @@
 # Usage:
 #   scripts/record-on-pi <seconds>                 into recordings/
 #   scripts/record-on-pi <seconds> --into <dir>    somewhere else
-#   scripts/record-on-pi <seconds> --host user@host
 #
 # The running service records, so nothing restarts. The recording is named after
 # its journal and renamed with it. The journal copied is a snapshot, because the
@@ -16,19 +15,18 @@ set -euo pipefail
 source "$(dirname "$0")/pi-env"
 cd "$(dirname "$0")/.."
 
-host="$pi_host"
 into="recordings"
 seconds=""
 
 while (($#)); do
   case "$1" in
-    --host)
-      host="$2"
-      shift 2
-      ;;
     --into)
       into="$2"
       shift 2
+      ;;
+    -*)
+      echo "Unknown flag: $1" >&2
+      exit 2
       ;;
     *)
       seconds="$1"
@@ -38,12 +36,12 @@ while (($#)); do
 done
 
 if [[ ! $seconds =~ ^[0-9]+([.][0-9]+)?$ ]]; then
-  echo "Usage: scripts/record-on-pi <seconds> [--into <dir>] [--host user@host]" >&2
+  echo "Usage: scripts/record-on-pi <seconds> [--into <dir>]" >&2
   exit 2
 fi
 
 # shellcheck disable=SC2029  # every expansion below is ours, and seconds is a number
-wav="$(ssh "$host" "$pi_python -m now_spinning record $seconds -c $pi_install/config.toml")"
+wav="$(ssh "$pi_host" "$pi_python -m now_spinning record $seconds -c $pi_install/config.toml")"
 
 # The journal can be named after the recording is saved, and the recording is
 # renamed with it, so both are looked up by the names they have now. The
@@ -56,7 +54,7 @@ trap 'rm -f "$names"' EXIT
 mkdir -p "$into"
 # The names go to stderr, so the archive alone is piped into tar.
 # shellcheck disable=SC2029
-if ! ssh "$host" "cd '$directory' && wav=\$(ls -t *.wav | head -1) &&
+if ! ssh "$pi_host" "cd '$directory' && wav=\$(ls -t *.wav | head -1) &&
   stem=\${wav%.wav} && journal=\${stem%.[0-9]*}.jsonl &&
   echo \"\$wav\" >&2 && echo \"\$journal\" >&2 &&
   tar cf - \"\$wav\" \"\$journal\"" 2>"$names" | tar xf - -C "$into"; then
@@ -69,7 +67,7 @@ fi
 # process has moved past is complete on disk, and the snapshot is refused.
 journal="$(sed -n 2p "$names")"
 # shellcheck disable=SC2029
-if ssh "$host" "$pi_python -m now_spinning snapshot '$journal' -c $pi_install/config.toml" \
+if ssh "$pi_host" "$pi_python -m now_spinning snapshot '$journal' -c $pi_install/config.toml" \
   >"$into/$journal.snapshot" 2>/dev/null; then
   mv "$into/$journal.snapshot" "$into/$journal"
 else

@@ -30,7 +30,6 @@ scripts/journal --list                 # every journal on the Pi, newest first
 scripts/journal <name>                 # one journal on the Pi, by file name
 scripts/journal path/to/local.jsonl    # a file on this machine
 scripts/journal --save copy.jsonl      # keep the copy, and print it
-scripts/journal --host pi@other.local  # a Pi other than the default
 ```
 
 Use `--save` when a later step requires the file, because the journal on the Pi

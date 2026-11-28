@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sync this checkout to the Pi, restart the service, and check it took.
 #
-# Usage: scripts/deploy-to-pi [user@host] [--force]
+# Usage: scripts/deploy-to-pi [--force]
 #
 # Refuses while a record is playing, because restarting cuts the session's
 # journal short and resets the playhead — the side has to go back on from the
@@ -15,12 +15,14 @@ set -euo pipefail
 source "$(dirname "$0")/pi-env"
 cd "$(dirname "$0")/.."
 
-host="$pi_host"
 force=0
 for arg in "$@"; do
   case "$arg" in
     --force) force=1 ;;
-    *) host="$arg" ;;
+    *)
+      echo "Unknown argument: $arg" >&2
+      exit 2
+      ;;
   esac
 done
 
@@ -31,7 +33,7 @@ done
 # process that answers no snapshot has no session to cut short, and reads as
 # idle.
 # shellcheck disable=SC2029  # every expansion below is ours
-state="$(ssh "$host" "
+state="$(ssh "$pi_host" "
   $pi_python -m now_spinning snapshot -c $pi_install/config.toml |
     $pi_python -c '
 import sys
@@ -51,10 +53,10 @@ if [[ $state != "idle" && $state != "unknown" && $force -eq 0 ]]; then
   exit 1
 fi
 
-scripts/sync-to-pi "$host" >/dev/null
-echo "Synced to $host."
+scripts/sync-to-pi >/dev/null
+echo "Synced to $pi_host."
 
-ssh "$host" "set -e
+ssh "$pi_host" "set -e
   sudo systemctl restart now-spinning
   if systemctl is-enabled --quiet now-spinning-web 2>/dev/null; then
     sudo systemctl restart now-spinning-web
@@ -64,7 +66,7 @@ sleep 8
 # The paths are handed over as assignments so the Pi expands their ~, and the
 # check itself is read from stdin so the Pi expands everything in it.
 # shellcheck disable=SC2029  # every expansion below is ours
-ssh "$host" "src=$pi_src python=$pi_python bash -s" <<'REMOTE'
+ssh "$pi_host" "src=$pi_src python=$pi_python bash -s" <<'REMOTE'
 set -e
 active=$(systemctl is-active now-spinning || true)
 resolved=$("$python" -c \

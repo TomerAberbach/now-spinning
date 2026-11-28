@@ -272,8 +272,8 @@ To run a change that is not released, install from a checkout:
    short and resets the playhead, the tracked position within the side. Pass
    `--force` to restart anyway.
 
-Both scripts take a `user@host` argument, and the `NOW_SPINNING_PI` environment
-variable changes the default.
+Both scripts reach `pi@now-spinning.local`, or the `user@host` in the
+`NOW_SPINNING_PI` environment variable where it is set.
 
 ## On your own computer
 

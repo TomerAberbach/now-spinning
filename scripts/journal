@@ -6,7 +6,6 @@
 #   scripts/journal <name|path>           one named journal, or a local file
 #   scripts/journal --list                what journals the Pi has
 #   scripts/journal --save out.jsonl      keep the fetched copy, and print it
-#   scripts/journal --host user@host ...  a Pi other than the default
 #
 # Formatting flags are passed through: --levels keeps the level trace,
 # --from/--to bound the time base, --raw prints whole entries.
@@ -15,7 +14,6 @@ set -euo pipefail
 source "$(dirname "$0")/pi-env"
 cd "$(dirname "$0")/.."
 
-host="$pi_host"
 dir="$pi_journals"
 args=()
 target=""
@@ -24,10 +22,6 @@ list=0
 
 while (($#)); do
   case "$1" in
-    --host)
-      host="$2"
-      shift 2
-      ;;
     --list)
       list=1
       shift
@@ -40,9 +34,13 @@ while (($#)); do
       args+=("$1" "$2")
       shift 2
       ;;
-    --*)
+    --levels | --raw)
       args+=("$1")
       shift
+      ;;
+    -*)
+      echo "Unknown flag: $1" >&2
+      exit 2
       ;;
     *)
       target="$1"
@@ -53,7 +51,7 @@ done
 
 if ((list)); then
   # shellcheck disable=SC2029  # the directory is ours, expanded there
-  exec ssh "$host" "ls -lt $dir"
+  exec ssh "$pi_host" "ls -lt $dir"
 fi
 
 if [[ -f $target ]]; then
@@ -72,9 +70,9 @@ fi
 
 if [[ -z $target ]]; then
   # shellcheck disable=SC2029
-  target="$(ssh "$host" "ls -t $dir/*.jsonl 2>/dev/null | head -1")"
+  target="$(ssh "$pi_host" "ls -t $dir/*.jsonl 2>/dev/null | head -1")"
   if [[ -z $target ]]; then
-    echo "No journals in $dir on $host." >&2
+    echo "No journals in $dir on $pi_host." >&2
     exit 1
   fi
   echo "journal: $(basename "$target")" >&2
@@ -86,6 +84,6 @@ else
 fi
 
 # shellcheck disable=SC2029
-ssh "$host" "cat $target" >"$scratch"
+ssh "$pi_host" "cat $target" >"$scratch"
 # Not exec, which would leave the trap that removes the copy unrun.
 uv run python scripts/read_journal.py "$scratch" "${args[@]+"${args[@]}"}"
