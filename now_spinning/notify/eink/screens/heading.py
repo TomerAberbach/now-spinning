@@ -18,13 +18,21 @@ def draw_headings(
     heading: str,
     subheading: str | None,
 ) -> int:
-    """Centered from the top. Answers where they end."""
-    texts = [(heading, typesetter.font(SERIF_DISPLAY, HEADING_SIZE))]
+    """Centered from the top, each elided past its last line. Answers where
+    they end."""
+    texts = [(heading, SERIF_DISPLAY, HEADING_SIZE, HEADING_MAX_LINES)]
     if subheading is not None:
-        texts.append((subheading, typesetter.font(SERIF_TEXT, TEXT_SIZE)))
+        texts.append((subheading, SERIF_TEXT, TEXT_SIZE, SUBHEADING_MAX_LINES))
     y = typesetter.sp(4)
-    for text, font in texts:
-        lines = typesetter.wrap(draw, text, font, typesetter.inner_w)
+    for text, name, size, max_lines in texts:
+        lines, font, _ = typesetter.fit_line(
+            draw, text, name, (size,), typesetter.inner_w, max_lines=max_lines
+        )
         draw_centered(typesetter, draw, lines, font, typesetter.width // 2, y)
         y += typesetter.block_h(lines, font) + typesetter.sp(1)
     return y
+
+
+HEADING_MAX_LINES = 6
+SUBHEADING_MAX_LINES = 3
+"""With the heading's, leaves three tenths of the panel's height below them."""

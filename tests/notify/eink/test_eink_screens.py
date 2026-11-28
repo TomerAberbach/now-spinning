@@ -104,6 +104,37 @@ class _LongestVerb:
         return max(options, key=len)
 
 
+_LONG_TITLE = ("Andante maestoso " * 27)[:450]
+
+
+@pytest.mark.parametrize(
+    "size", [(960, 680), (680, 960)], ids=["landscape", "portrait"]
+)
+@pytest.mark.parametrize(
+    ("label", "titled"),
+    [
+        ("33__origins", {"title": _LONG_TITLE, "artist": _LONG_TITLE}),
+        ("35__collection", {"subheading": _LONG_TITLE}),
+        ("35a__collection__large", {"subheading": _LONG_TITLE}),
+        (
+            "37__most_played",
+            {"rows": (MostPlayedRow(_LONG_TITLE, _LONG_TITLE, 1),) * 5},
+        ),
+        ("38__trace", {"heading": _LONG_TITLE, "subheading": _LONG_TITLE}),
+    ],
+)
+def test_a_very_long_title_stays_off_the_foot_of_the_panel(
+    label: str, titled: dict[str, Any], size: tuple[int, int]
+) -> None:
+    w, h = size
+    screen = replace(dict(_idle_screens())[label], **titled)
+
+    image = FrameRenderer(w, h, config=EinkConfig()).frame(screen).image
+
+    foot = image.crop((0, round(h * 0.96), w, h))
+    assert foot.getextrema() == (255, 255)
+
+
 def test_labels_are_unique() -> None:
     labels = [label for label, _, _ in _SCREENS]
     labels += [label for label, _ in _idle_screens()]
