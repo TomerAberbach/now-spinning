@@ -34,12 +34,12 @@ def draw_status(
     block_gap = typesetter.sp(2)
 
     room = typesetter.inner_w
-    tagged_lines = _tagged(typesetter, draw, status_screen, text_font, room)
+    tagged_lines = _tagged(typesetter, status_screen, text_font, room)
     fact_font = typesetter.font(SERIF_TEXT, FACT_SIZE)
     fact_lines = (
         []
         if status_screen.fact is None
-        else typesetter.wrap(draw, status_screen.fact, fact_font, room)
+        else typesetter.wrap(status_screen.fact, fact_font, room)
     )
 
     label_h = typesetter.text_h(label_font)
@@ -112,7 +112,6 @@ class _TaggedLines(NamedTuple):
 
 def _tagged(
     typesetter: Typesetter,
-    draw: ImageDraw,
     status_screen: StatusScreen,
     font: FreeTypeFont,
     room: float,
@@ -134,12 +133,10 @@ def _tagged(
     present = [(label, text) for label, text in tag_texts if text is not None]
     if not present:
         return []
-    tags = [_tag(typesetter, draw, label) for label, _ in present]
+    tags = [_tag(typesetter, label) for label, _ in present]
     column = max(tag.width for tag in tags)
     return [
-        _TaggedLines(
-            tag, wrapped(typesetter, draw, text, font, room - column - tag.gap)
-        )
+        _TaggedLines(tag, wrapped(typesetter, text, font, room - column - tag.gap))
         for tag, (_, text) in zip(tags, present, strict=True)
     ]
 
@@ -149,12 +146,12 @@ NEXT_TAG = "NEXT?"
 """A question: nothing says the record will go on."""
 
 
-def _tag(typesetter: Typesetter, draw: ImageDraw, text: str) -> _Tag:
+def _tag(typesetter: Typesetter, text: str) -> _Tag:
     font = typesetter.font(MONO, TAG_SIZE)
     return _Tag(
         text,
         font,
-        typesetter.tracked_w(draw, text, font, TAG_TRACKING),
+        typesetter.tracked_w(text, font, TAG_TRACKING),
         typesetter.sp(TAG_GAP_STEP),
     )
 
@@ -164,12 +161,12 @@ TAG_GAP_STEP = 3
 
 
 def wrapped(
-    typesetter: Typesetter, draw: ImageDraw, text: str, font: FreeTypeFont, max_w: float
+    typesetter: Typesetter, text: str, font: FreeTypeFont, max_w: float
 ) -> list[str]:
-    lines = typesetter.wrap(draw, text, font, max_w) or [""]
+    lines = typesetter.wrap(text, font, max_w) or [""]
     if len(lines) > TAGGED_MAX_LINES:
         lines = lines[:TAGGED_MAX_LINES]
-        lines[-1] = typesetter.truncate(draw, lines[-1], font, max_w)
+        lines[-1] = typesetter.truncate(lines[-1], font, max_w)
     return lines
 
 

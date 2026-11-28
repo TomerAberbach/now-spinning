@@ -59,8 +59,8 @@ class FrameRenderer:
         config: EinkConfig,
         rng: random.Random | None = None,
     ):
-        self._typesetter = Typesetter(width, height)
-        self._config = config
+        self._mode = "L" if config.grayscale else "1"
+        self._typesetter = Typesetter(width, height, fontmode=self._mode)
         self._rng = rng or random.Random()
 
     @property
@@ -70,11 +70,9 @@ class FrameRenderer:
     def frame(self, screen: Drawable) -> Frame:
         from PIL import Image, ImageDraw
 
-        gray = self._config.grayscale
-        mode, paper = ("L", 255) if gray else ("1", 1)
-        image = Image.new(
-            mode, (self._typesetter.width, self._typesetter.height), paper
-        )
+        gray = self._mode == "L"
+        size = (self._typesetter.width, self._typesetter.height)
+        image = Image.new(self._mode, size, 255 if gray else 1)
         draw = ImageDraw.Draw(image)
         strip = None
         match screen:

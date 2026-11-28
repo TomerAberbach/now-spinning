@@ -37,7 +37,7 @@ def draw_most_played(
         typesetter, draw, most_played_screen.heading, most_played_screen.subheading
     ) + typesetter.sp(3)
     rows = most_played_screen.rows
-    layout = _Layout.of(typesetter, draw, fonts, top, len(rows))
+    layout = _Layout.of(typesetter, fonts, top, len(rows))
     most = max(row.plays for row in rows)
     bars = [max(_MIN_BAR_W, round(layout.bar_room * row.plays / most)) for row in rows]
     _bar_sheet(typesetter, layout, fonts, bars).paste(image, (layout.bar_x, layout.top))
@@ -84,7 +84,6 @@ class _Layout(NamedTuple):
     def of(
         cls,
         typesetter: Typesetter,
-        draw: ImageDraw,
         fonts: _Fonts,
         top: int,
         rows: int,
@@ -94,11 +93,11 @@ class _Layout(NamedTuple):
         right = typesetter.margin + typesetter.inner_w
         text_x = (
             typesetter.margin
-            + round(draw.textlength("0", font=fonts.rank))
+            + round(typesetter.measure("0", fonts.rank))
             + typesetter.sp(2)
         )
         bar_x = right - round(typesetter.inner_w * BAR_SHARE)
-        count_w = round(draw.textlength("00", font=fonts.title)) + typesetter.sp(1)
+        count_w = round(typesetter.measure("00", fonts.title)) + typesetter.sp(1)
         return cls(
             top=top + (bottom - top - row_h * rows) // 2,
             row_h=row_h,
@@ -143,8 +142,8 @@ def _draw_titles(
     for text, font, line_h in texts:
         fitted = (
             text
-            if draw.textlength(text, font=font) <= layout.text_w
-            else typesetter.truncate(draw, text, font, layout.text_w)
+            if typesetter.measure(text, font) <= layout.text_w
+            else typesetter.truncate(text, font, layout.text_w)
         )
         draw.text((layout.text_x, y), fitted, font=font, fill=0)
         y += line_h

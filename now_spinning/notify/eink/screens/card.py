@@ -92,10 +92,9 @@ def _draw_next_track(
     bottom: int,
 ) -> None:
     label_font = typesetter.font(MONO, 0.035)
-    label_w = typesetter.tracked_w(draw, "UP NEXT", label_font, 4)
+    label_w = typesetter.tracked_w("UP NEXT", label_font, 4)
     text = "End of side" if next_track is None else next_track
     (text,), next_font, _ = typesetter.fit_line(
-        draw,
         text,
         SERIF_TEXT,
         NEXT_SIZES,
@@ -169,9 +168,7 @@ def _draw_info_block(
     title_gap = typesetter.sp(3)
     pair_gap = typesetter.sp(1)
 
-    artist_fitted, release_title_fitted = _fit_pair(
-        typesetter, draw, card_screen, max_w
-    )
+    artist_fitted, release_title_fitted = _fit_pair(typesetter, card_screen, max_w)
     below = 0
     if artist_fitted:
         below += title_gap + typesetter.block_h(artist_fitted.lines, artist_fitted.font)
@@ -181,7 +178,6 @@ def _draw_info_block(
         )
 
     lines, title_font = typesetter.fit_title(
-        draw,
         card_screen.title,
         SERIF_DISPLAY,
         TITLE_SIZES,
@@ -208,13 +204,12 @@ class _Fitted(NamedTuple):
 
 
 def _fit_pair(
-    typesetter: Typesetter, draw: ImageDraw, card_screen: CardScreen, max_w: float
+    typesetter: Typesetter, card_screen: CardScreen, max_w: float
 ) -> tuple[_Fitted | None, _Fitted | None]:
     artist_fitted = release_title_fitted = None
     if card_screen.artist:
         artist_fitted = _Fitted(
             *typesetter.fit_line(
-                draw,
                 card_screen.artist.upper(),
                 MONO_BOLD,
                 ARTIST_SIZES,
@@ -226,7 +221,6 @@ def _fit_pair(
     if card_screen.release_title:
         release_title_fitted = _Fitted(
             *typesetter.fit_line(
-                draw,
                 card_screen.release_title,
                 SERIF_TEXT,
                 RELEASE_TITLE_SIZES,

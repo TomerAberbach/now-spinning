@@ -26,7 +26,7 @@ def draw_headings(
     y = typesetter.sp(4)
     for text, name, size, max_lines in texts:
         lines, font, _ = typesetter.fit_line(
-            draw, text, name, (size,), typesetter.inner_w, max_lines=max_lines
+            text, name, (size,), typesetter.inner_w, max_lines=max_lines
         )
         draw_centered(typesetter, draw, lines, font, typesetter.width // 2, y)
         y += typesetter.block_h(lines, font) + typesetter.sp(1)

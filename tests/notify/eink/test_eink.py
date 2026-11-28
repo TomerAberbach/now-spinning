@@ -255,48 +255,38 @@ def test_every_status_headline_is_prose_not_a_state_name(kind: StatusKind) -> No
 def test_a_line_steps_down_its_scale_before_being_elided(
     name: str, sizes: tuple[float, ...], tracking: float
 ) -> None:
-    from PIL import Image, ImageDraw
-
     typesetter = Typesetter(960, 680)
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     max_w = 960 - 2 * typesetter.margin
     text = "Wordsworth " * 2
-    while typesetter.measure(draw, text, typesetter.font(name, sizes[0]), 0) <= max_w:
+    while typesetter.measure(text, typesetter.font(name, sizes[0]), 0) <= max_w:
         text += "Wordsworth "
 
-    lines, font, spacing = typesetter.fit_line(draw, text, name, sizes, max_w, tracking)
+    lines, font, spacing = typesetter.fit_line(text, name, sizes, max_w, tracking)
 
     assert lines == [text.strip()]
     assert font.size < round(680 * sizes[0])
-    assert typesetter.measure(draw, lines[0], font, spacing) <= max_w
+    assert typesetter.measure(lines[0], font, spacing) <= max_w
 
 
 def test_a_pair_line_wraps_only_once_the_whole_scale_has_been_tried() -> None:
-    from PIL import Image, ImageDraw
-
     typesetter = Typesetter(960, 680)
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     artist = "NICK CAVE AND THE BAD SEEDS FEATURING THE LONDON SESSION ORCHESTRA"
 
     lines, font, spacing = typesetter.fit_line(
-        draw, artist, MONO_BOLD, ARTIST_SIZES, 818, ARTIST_TRACKING, PAIR_MAX_LINES
+        artist, MONO_BOLD, ARTIST_SIZES, 818, ARTIST_TRACKING, PAIR_MAX_LINES
     )
 
     assert " ".join(lines) == artist
     assert len(lines) == 2
     assert font.size == round(680 * max(ARTIST_SIZES))
-    assert max(typesetter.measure(draw, line, font, spacing) for line in lines) <= 818
+    assert max(typesetter.measure(line, font, spacing) for line in lines) <= 818
 
 
 def test_a_pair_line_past_the_last_line_and_size_is_still_elided() -> None:
-    from PIL import Image, ImageDraw
-
     typesetter = Typesetter(960, 680)
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     release_title = " ".join(["Whatever People Say I Am That's What I'm Not"] * 4)
 
     lines, font, _ = typesetter.fit_line(
-        draw,
         release_title,
         SERIF_TEXT,
         RELEASE_TITLE_SIZES,
@@ -311,54 +301,42 @@ def test_a_pair_line_past_the_last_line_and_size_is_still_elided() -> None:
 
 @pytest.mark.parametrize("max_lines", [1, PAIR_MAX_LINES])
 def test_a_word_too_long_for_any_size_is_elided_to_the_width(max_lines: int) -> None:
-    from PIL import Image, ImageDraw
-
     typesetter = Typesetter(960, 680)
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     word = "A" * 60
 
     lines, font, spacing = typesetter.fit_line(
-        draw, word, MONO_BOLD, ARTIST_SIZES, 800, ARTIST_TRACKING, max_lines
+        word, MONO_BOLD, ARTIST_SIZES, 800, ARTIST_TRACKING, max_lines
     )
 
     assert len(lines) == 1
     assert lines[0].startswith("AAA") and lines[0].endswith("…")
-    assert typesetter.measure(draw, lines[0], font, spacing) <= 800
+    assert typesetter.measure(lines[0], font, spacing) <= 800
 
 
 def test_a_title_word_too_long_for_any_size_is_elided_to_the_width() -> None:
-    from PIL import Image, ImageDraw
-
     typesetter = Typesetter(960, 680)
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
 
     lines, font = typesetter.fit_title(
-        draw, "Supercalifragilistic" * 4, SERIF_DISPLAY, TITLE_SIZES, 800, 400
+        "Supercalifragilistic" * 4, SERIF_DISPLAY, TITLE_SIZES, 800, 400
     )
 
-    assert max(typesetter.measure(draw, line, font, 0) for line in lines) <= 800
+    assert max(typesetter.measure(line, font, 0) for line in lines) <= 800
 
 
 def test_the_next_track_row_never_wraps() -> None:
-    from PIL import Image, ImageDraw
-
     typesetter = Typesetter(960, 680)
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     long = " ".join(["Whatever People Say I Am That's What I'm Not"] * 4)
 
-    lines, _, _ = typesetter.fit_line(draw, long, SERIF_TEXT, NEXT_SIZES, 668)
+    lines, _, _ = typesetter.fit_line(long, SERIF_TEXT, NEXT_SIZES, 668)
 
     assert len(lines) == 1
 
 
 def test_letter_spacing_shrinks_with_the_artist() -> None:
-    from PIL import Image, ImageDraw
-
     typesetter = Typesetter(960, 680)
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
 
     spacings = [
-        typesetter.fit_line(draw, "X", MONO_BOLD, (size,), 0, ARTIST_TRACKING)[2]
+        typesetter.fit_line("X", MONO_BOLD, (size,), 0, ARTIST_TRACKING)[2]
         for size in ARTIST_SIZES
     ]
 
@@ -410,13 +388,10 @@ def test_a_title_trades_size_against_the_lines_it_comes_out_on(
 
 
 def _fitted_title(text: str) -> tuple[list[str], float]:
-    from PIL import Image, ImageDraw
-
     typesetter = Typesetter(960, 680)
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     room = 249  # the height a full card leaves the title block
     lines, font = typesetter.fit_title(
-        draw, text, SERIF_DISPLAY, TITLE_SIZES, 960 - 2 * typesetter.margin, room
+        text, SERIF_DISPLAY, TITLE_SIZES, 960 - 2 * typesetter.margin, room
     )
     return lines, font.size
 
@@ -445,26 +420,23 @@ def test_a_long_last_played_line_wraps_within_the_margins() -> None:
         "The Royal Philharmonic Orchestra",
     )
     tag_w = typesetter.tracked_w(
-        draw, LAST_TAG, typesetter.font(MONO, TAG_SIZE), TAG_TRACKING
+        LAST_TAG, typesetter.font(MONO, TAG_SIZE), TAG_TRACKING
     )
     font = typesetter.font(SERIF_TEXT, TEXT_SIZE)
     max_w = 960 - 2 * typesetter.margin - tag_w - typesetter.sp(TAG_GAP_STEP)
 
-    lines = status.wrapped(typesetter, draw, last.text, font, max_w)
+    lines = status.wrapped(typesetter, last.text, font, max_w)
 
     assert len(lines) > 1
     assert max(draw.textlength(line, font=font) for line in lines) <= max_w
 
 
 def test_the_last_played_line_is_elided_past_the_line_cap() -> None:
-    from PIL import Image, ImageDraw
-
     typesetter = Typesetter(960, 680)
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     last = LastTrackLine("", " ".join(["Everything Everywhere All At Once"] * 8), None)
 
     font = typesetter.font(SERIF_TEXT, TEXT_SIZE)
-    lines = status.wrapped(typesetter, draw, last.text, font, 400)
+    lines = status.wrapped(typesetter, last.text, font, 400)
 
     assert len(lines) == TAGGED_MAX_LINES
     assert lines[-1].endswith("…")
@@ -516,17 +488,14 @@ class TextNotingDraw:
 
 
 def _title_wrapping_to(typesetter: Typesetter, lines: int) -> str:
-    from PIL import Image, ImageDraw
-
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     font = typesetter.font(SERIF_TEXT, TEXT_SIZE)
     tag_w = typesetter.tracked_w(
-        draw, LAST_TAG, typesetter.font(MONO, TAG_SIZE), TAG_TRACKING
+        LAST_TAG, typesetter.font(MONO, TAG_SIZE), TAG_TRACKING
     )
     max_w = 960 - 2 * typesetter.margin - tag_w - typesetter.sp(TAG_GAP_STEP)
     for words in range(1, 200):
         title = " ".join(["Wordy"] * words)
-        if len(typesetter.wrap(draw, f"A2  {title}", font, max_w)) == lines:
+        if len(typesetter.wrap(f"A2  {title}", font, max_w)) == lines:
             return title
     raise AssertionError(f"no title wraps to {lines} lines")
 
@@ -617,13 +586,10 @@ def test_balancing_evens_the_lines_out_and_never_adds_one(
 
 
 def _title_wrap(text: str, fraction: float = 0.155) -> list[str]:
-    from PIL import Image, ImageDraw
-
     typesetter = Typesetter(960, 680)
-    draw = ImageDraw.Draw(Image.new("1", (960, 680), 1))
     font = typesetter.font(SERIF_DISPLAY, fraction)
     width = 960 - 2 * typesetter.margin
-    return typesetter.wrap(draw, text, font, width)
+    return typesetter.wrap(text, font, width)
 
 
 async def test_first_paint_is_full_then_progress_ticks_are_partial() -> None:

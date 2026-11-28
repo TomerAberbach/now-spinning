@@ -39,7 +39,6 @@ def draw_origins(
     room = typesetter.inner_w
     caption = _caption_lines(
         typesetter,
-        draw,
         origin_texts(origins_screen.origins),
         caption_font,
         room,
@@ -60,7 +59,6 @@ def draw_origins(
 
 def _caption_lines(
     typesetter: Typesetter,
-    draw: ImageDraw,
     phrases: list[str],
     font: FreeTypeFont,
     room: int,
@@ -71,12 +69,12 @@ def _caption_lines(
     lines: list[str] = []
     for phrase in phrases:
         joined = f"{lines[-1]}{_SEPARATOR}{phrase}" if lines else phrase
-        if lines and draw.textlength(joined, font=font) <= room:
+        if lines and typesetter.measure(joined, font) <= room:
             lines[-1] = joined
-        elif draw.textlength(phrase, font=font) <= room:
+        elif typesetter.measure(phrase, font) <= room:
             lines.append(phrase)
         else:
-            lines.extend(typesetter.wrap(draw, phrase, font, room))
+            lines.extend(typesetter.wrap(phrase, font, room))
     return lines
 
 

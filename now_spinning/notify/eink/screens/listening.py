@@ -26,8 +26,8 @@ def draw_listening(
     listening_screen: ListeningScreen,
 ) -> None:
     label_font = typesetter.font(MONO, LABEL_SIZE)
-    texts = _texts(typesetter, draw, listening_screen)
-    grid = _grid(typesetter, draw, label_font)
+    texts = _texts(typesetter, listening_screen)
+    grid = _grid(typesetter, label_font)
 
     text_gap = typesetter.sp(2)
     texts_h = sum(typesetter.block_h(lines, font) for lines, font in texts)
@@ -41,7 +41,7 @@ def draw_listening(
 
 
 def _texts(
-    typesetter: Typesetter, draw: ImageDraw, listening_screen: ListeningScreen
+    typesetter: Typesetter, listening_screen: ListeningScreen
 ) -> list[tuple[list[str], FreeTypeFont]]:
     """The heading and the subheading, each wrapped to the margins with its
     font."""
@@ -51,8 +51,7 @@ def _texts(
             (listening_screen.subheading, typesetter.font(SERIF_TEXT, SUBHEADING_SIZE))
         )
     return [
-        (typesetter.wrap(draw, text, font, typesetter.inner_w), font)
-        for text, font in texts
+        (typesetter.wrap(text, font, typesetter.inner_w), font) for text, font in texts
     ]
 
 
@@ -84,9 +83,9 @@ class _Grid(NamedTuple):
         return self.month_h + self.legend_y + self.cell
 
 
-def _grid(typesetter: Typesetter, draw: ImageDraw, label_font: FreeTypeFont) -> _Grid:
+def _grid(typesetter: Typesetter, label_font: FreeTypeFont) -> _Grid:
     """Right-aligned in the margins, beside a column for the weekday labels."""
-    label_w = max(draw.textlength(day, font=label_font) for day in _DAY_LABELS)
+    label_w = max(typesetter.measure(day, label_font) for day in _DAY_LABELS)
     pitch = int(typesetter.inner_w - label_w - typesetter.sp(1)) // _COLUMNS
     w = pitch * _COLUMNS
     return _Grid(

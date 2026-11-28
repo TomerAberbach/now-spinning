@@ -29,11 +29,14 @@ class _Wrapped(NamedTuple):
 
 
 class Typesetter:
-    def __init__(self, width: int, height: int):
+    def __init__(self, width: int, height: int, *, fontmode: str = "L"):
+        """``fontmode`` is the frame's: "L" antialiased, "1" not. It sets how
+        wide a glyph is."""
         self.width = width
         self.height = height
+        self._fontmode = fontmode
         self._fonts: dict[tuple[str, int], FreeTypeFont] = {}
-        self._glyph_widths: dict[tuple[FreeTypeFont, str, str], float] = {}
+        self._glyph_widths: dict[tuple[FreeTypeFont, str], float] = {}
 
     @property
     def margin(self) -> int:
@@ -73,11 +76,10 @@ class Typesetter:
         x, y = xy
         for ch in text:
             draw.text((x, y), ch, font=font, fill=0)
-            x += draw.textlength(ch, font=font) + spacing
+            x += self.measure(ch, font) + spacing
 
     def fit_title(
         self,
-        draw: ImageDraw,
         text: str,
         name: str,
         sizes: Sequence[float],
@@ -92,17 +94,17 @@ class Typesetter:
         """
         for i, fraction in enumerate(sizes):
             font = self.font(name, fraction)
-            lines, balanced, overflows = self._wrap_balanced(draw, text, font, max_w)
+            lines, balanced, overflows = self._wrap_balanced(text, font, max_w)
             if not overflows and self.h_to_descender(lines, font) <= max_h:
                 if len(lines) > 1:
                     steps = 1 if balanced else len(sizes)
                     whole = self._single_line_below(
-                        draw, text, name, sizes[i + 1 : i + 1 + steps], max_w
+                        text, name, sizes[i + 1 : i + 1 + steps], max_w
                     )
                     if whole is not None:
                         return whole
                 return lines, font
-        return self._cut_title(draw, text, self.font(name, sizes[-1]), max_w, max_h)
+        return self._cut_title(text, self.font(name, sizes[-1]), max_w, max_h)
 
     def h_to_descender(self, lines: list[str], font: FreeTypeFont) -> int:
         """A fixed descender, not the last line's own ink, so the space below
@@ -116,7 +118,6 @@ class Typesetter:
 
     def _single_line_below(
         self,
-        draw: ImageDraw,
         text: str,
         name: str,
         sizes: Sequence[float],
@@ -124,24 +125,23 @@ class Typesetter:
     ) -> tuple[list[str], FreeTypeFont] | None:
         for fraction in sizes:
             font = self.font(name, fraction)
-            lines, _, overflows = self._wrap_balanced(draw, text, font, max_w)
+            lines, _, overflows = self._wrap_balanced(text, font, max_w)
             if len(lines) == 1 and not overflows:
                 return lines, font
         return None
 
     def _cut_title(
         self,
-        draw: ImageDraw,
         text: str,
         font: FreeTypeFont,
         max_w: float,
         max_h: float,
     ) -> tuple[list[str], FreeTypeFont]:
-        lines = self.wrap(draw, text, font, max_w)
+        lines = self.wrap(text, font, max_w)
         keep = max(1, int(max_h // self.line_height(font)))
         if len(lines) > keep:
             lines = lines[:keep]
-            lines[-1] = self.truncate(draw, lines[-1], font, max_w)
+            lines[-1] = self.truncate(lines[-1], font, max_w)
         return lines, font
 
     def line_height(self, font: FreeTypeFont) -> int:
@@ -155,7 +155,6 @@ class Typesetter:
 
     def fit_line(
         self,
-        draw: ImageDraw,
         text: str,
         name: str,
         sizes: Sequence[float],
@@ -168,36 +167,33 @@ class Typesetter:
             for fraction in sizes:
                 font = self.font(name, fraction)
                 spacing = self._spacing(font, tracking)
-                lines, _, overflows = self._wrap_balanced(
-                    draw, text, font, max_w, spacing
-                )
+                lines, _, overflows = self._wrap_balanced(text, font, max_w, spacing)
                 if len(lines) <= budget and not overflows:
                     return lines or [""], font, spacing
         font = self.font(name, sizes[-1])
         spacing = self._spacing(font, tracking)
         return (
-            self._cut_line(draw, text, font, max_w, spacing, max_lines),
+            self._cut_line(text, font, max_w, spacing, max_lines),
             font,
             spacing,
         )
 
     def _cut_line(
         self,
-        draw: ImageDraw,
         text: str,
         font: FreeTypeFont,
         max_w: float,
         spacing: float,
         max_lines: int,
     ) -> list[str]:
-        lines = self.wrap(draw, text, font, max_w, spacing)
+        lines = self.wrap(text, font, max_w, spacing)
         if len(lines) <= max_lines:
             return lines
         # Elided from everything past the kept lines, not from the line the
         # wrap broke there, so the last line fills the width.
         kept = lines[: max_lines - 1]
         rest = " ".join(lines[max_lines - 1 :])
-        kept.append(self.truncate(draw, rest, font, max_w, spacing))
+        kept.append(self.truncate(rest, font, max_w, spacing))
         return kept
 
     def font(self, name: str, fraction: float) -> FreeTypeFont:
@@ -219,7 +215,6 @@ class Typesetter:
 
     def wrap(
         self,
-        draw: ImageDraw,
         text: str,
         font: FreeTypeFont,
         max_w: float,
@@ -232,54 +227,47 @@ class Typesetter:
         # leaves every other line where it was.
         return [
             line
-            if self.measure(draw, line, font, spacing) <= max_w
-            else self.truncate(draw, line, font, max_w, spacing)
-            for line in self._wrap_balanced(draw, text, font, max_w, spacing).lines
+            if self.measure(line, font, spacing) <= max_w
+            else self.truncate(line, font, max_w, spacing)
+            for line in self._wrap_balanced(text, font, max_w, spacing).lines
         ]
 
     def _wrap_balanced(
         self,
-        draw: ImageDraw,
         text: str,
         font: FreeTypeFont,
         max_w: float,
         spacing: float = 0,
     ) -> _Wrapped:
-        lines, balanced = self._balance(draw, text, font, max_w, spacing)
-        overflows = any(
-            self.measure(draw, line, font, spacing) > max_w for line in lines
-        )
+        lines, balanced = self._balance(text, font, max_w, spacing)
+        overflows = any(self.measure(line, font, spacing) > max_w for line in lines)
         return _Wrapped(lines, balanced, overflows)
 
     def _balance(
         self,
-        draw: ImageDraw,
         text: str,
         font: FreeTypeFont,
         max_w: float,
         spacing: float,
     ) -> tuple[list[str], bool]:
-        greedy_lines = self._wrap_greedy(draw, text, font, max_w, spacing)
+        greedy_lines = self._wrap_greedy(text, font, max_w, spacing)
         if len(greedy_lines) < 2:
             return greedy_lines, True
         holds, breaks = max_w, 0.0
         while holds - breaks > 1:
             trial = (holds + breaks) / 2
-            if len(self._wrap_greedy(draw, text, font, trial, spacing)) <= len(
-                greedy_lines
-            ):
+            if len(self._wrap_greedy(text, font, trial, spacing)) <= len(greedy_lines):
                 holds = trial
             else:
                 breaks = trial
-        balanced_lines = self._wrap_greedy(draw, text, font, holds, spacing)
-        widths = [self.measure(draw, line, font, spacing) for line in balanced_lines]
+        balanced_lines = self._wrap_greedy(text, font, holds, spacing)
+        widths = [self.measure(line, font, spacing) for line in balanced_lines]
         if widths[0] < max(widths) * BALANCE_MIN_FIRST_LINE:
             return greedy_lines, False
         return balanced_lines, True
 
     def _wrap_greedy(
         self,
-        draw: ImageDraw,
         text: str,
         font: FreeTypeFont,
         max_w: float,
@@ -292,7 +280,7 @@ class Typesetter:
         current = words[0] if words else ""
         for gap, word in zip(words[1::2], words[2::2], strict=True):
             trial = f"{current}{gap}{word}"
-            if self.measure(draw, trial, font, spacing) <= max_w:
+            if self.measure(trial, font, spacing) <= max_w:
                 current = trial
             else:
                 lines.append(current)
@@ -303,33 +291,28 @@ class Typesetter:
 
     def truncate(
         self,
-        draw: ImageDraw,
         text: str,
         font: FreeTypeFont,
         max_w: float,
         spacing: float = 0,
     ) -> str:
-        while text and self.measure(draw, text + "…", font, spacing) > max_w:
+        while text and self.measure(text + "…", font, spacing) > max_w:
             text = text[:-1]
         return text.rstrip() + "…"
 
-    def measure(
-        self, draw: ImageDraw, text: str, font: FreeTypeFont, spacing: float
-    ) -> float:
+    def measure(self, text: str, font: FreeTypeFont, spacing: float = 0) -> float:
         if not spacing:
-            return draw.textlength(text, font=font)
-        return self.tracked_w(draw, text, font, spacing)
+            return font.getlength(text, self._fontmode)
+        return self.tracked_w(text, font, spacing)
 
-    def tracked_w(
-        self, draw: ImageDraw, text: str, font: FreeTypeFont, spacing: float
-    ) -> float:
-        return sum(self._glyph_w(draw, ch, font) + spacing for ch in text) - spacing
+    def tracked_w(self, text: str, font: FreeTypeFont, spacing: float) -> float:
+        return sum(self._glyph_w(ch, font) + spacing for ch in text) - spacing
 
-    def _glyph_w(self, draw: ImageDraw, ch: str, font: FreeTypeFont) -> float:
-        key = (font, draw.mode, ch)
+    def _glyph_w(self, ch: str, font: FreeTypeFont) -> float:
+        key = (font, ch)
         width = self._glyph_widths.get(key)
         if width is None:
-            width = self._glyph_widths[key] = draw.textlength(ch, font=font)
+            width = self._glyph_widths[key] = self.measure(ch, font)
         return width
 
     def _spacing(self, font: FreeTypeFont, tracking: float) -> int:

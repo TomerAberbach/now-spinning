@@ -23,7 +23,7 @@ def draw_distance(
     draw: ImageDraw,
     distance_screen: DistanceScreen,
 ) -> None:
-    texts = _texts(typesetter, draw, distance_screen)
+    texts = _texts(typesetter, distance_screen)
     r = round(typesetter.height * ICON_R)
     text_gap = typesetter.sp(2)
     texts_h = sum(typesetter.block_h(lines, font) for lines, font in texts)
@@ -39,7 +39,7 @@ def draw_distance(
 
 
 def _texts(
-    typesetter: Typesetter, draw: ImageDraw, distance_screen: DistanceScreen
+    typesetter: Typesetter, distance_screen: DistanceScreen
 ) -> list[tuple[list[str], FreeTypeFont]]:
     """The heading and the subheading, each wrapped to the margins with its
     font."""
@@ -49,6 +49,5 @@ def _texts(
             (distance_screen.subheading, typesetter.font(SERIF_TEXT, TEXT_SIZE))
         )
     return [
-        (typesetter.wrap(draw, text, font, typesetter.inner_w), font)
-        for text, font in texts
+        (typesetter.wrap(text, font, typesetter.inner_w), font) for text, font in texts
     ]
