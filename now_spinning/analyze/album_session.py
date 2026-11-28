@@ -11,7 +11,7 @@ from ..generation import SessionGeneration
 from ..identify.identification import Refused, Unrecognized
 from ..journal import entries
 from .acceptance import Accepted, NotInCollection, Rejected, accept
-from .duration_observer import DurationObserver, at_the_music
+from .duration_observer import DurationObserver
 from .held_identification import HeldIdentification
 from .holds import GapHold, HeldRunOut, RunOutHold, SettledRunOut
 from .identify_scheduler import (
@@ -244,7 +244,7 @@ class AlbumSession:
                 await self._drop_spurious_gap(resume_verdict, interrupted_identify, now)
                 return
         if resume_verdict.advanced:
-            self._advance_span(now, silence)
+            self._advance_span(silence)
         await self._gap_hold.settle()
         if resume_verdict.ask is not None:
             if resume_verdict.gap is GapVerdict.REAL:
@@ -318,24 +318,17 @@ class AlbumSession:
         else:
             self._identify_scheduler.schedule_if_idle(now, ask)
 
-    def _advance_span(self, now: float, silence: SilenceWindow | None) -> None:
-        # Closed where the advance anchored the next track, the music after
-        # the silence, as a seed closes at the next track's anchor. The
-        # silence advanced across is the one that ended the track before,
+    def _advance_span(self, silence: SilenceWindow | None) -> None:
+        # The silence advanced across is the one that ended the track before,
         # wherever the held gap began.
-        self._duration_observer.finish_at(
-            now if silence is None else silence.until, self._playhead.track_ref()
-        )
-        self._duration_observer.start(
-            self._playhead.now_playing,
-            silence_before_at=None if silence is None else silence.since,
+        now_playing = self._playhead.now_playing
+        assert now_playing is not None
+        self._duration_observer.track_began(
+            now_playing, silence_at=None if silence is None else silence.since
         )
         self._boundary_silence = None
-        track_ref = self._playhead.track_ref()
         self._advanced_onto = (
-            None
-            if silence is None or track_ref is None
-            else _AdvancedOnto(track_ref, silence)
+            None if silence is None else _AdvancedOnto(now_playing.track_ref, silence)
         )
 
     async def _begin_or_end_playback(
@@ -535,9 +528,10 @@ class AlbumSession:
             await self._playback_reporter.report_now_playing(now)
 
     def _seed_span(self, seeded: Seeded) -> None:
-        """Reanchors the span of a track the seed confirms, or closes the span
-        before at the seeded track's anchor and opens the seeded track's."""
+        """Reanchors the span of a track the seed confirms, or begins the seeded
+        track's."""
         now_playing = self._playhead.now_playing
+        assert now_playing is not None
         silence_at = self._take_boundary_silence()
         self._advanced_onto = None
         music_since = None if self._music is None else self._music.after_lead_in
@@ -547,16 +541,8 @@ class AlbumSession:
         if seeded.previous_track_ref is None:
             # Nothing was tracked before, so the silence ended no track.
             silence_at = None
-        elif now_playing is not None:
-            # Closed at the new track's anchor rather than the held gap's onset,
-            # which a quiet tail's false gaps drag early.
-            self._duration_observer.finish_at(
-                at_the_music(now_playing.started_at, music_since),
-                self._playhead.track_ref(),
-                silence_at=silence_at,
-            )
-        self._duration_observer.start(
-            now_playing, silence_before_at=silence_at, music_since=music_since
+        self._duration_observer.track_began(
+            now_playing, silence_at=silence_at, music_since=music_since
         )
 
     def _take_boundary_silence(self) -> float | None:

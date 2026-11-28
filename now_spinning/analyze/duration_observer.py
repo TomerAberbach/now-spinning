@@ -15,54 +15,42 @@ class DurationObserver:
         self._collection = collection
         self._span: _TrackSpan | None = None
 
-    def start(
+    def track_began(
         self,
-        now_playing: NowPlaying | None,
+        now_playing: NowPlaying,
         *,
-        silence_before_at: float | None = None,
+        silence_at: float | None,
         music_since: float | None = None,
     ) -> None:
-        """``silence_before_at`` is when the track before went quiet, where a
-        gap separates the two. ``music_since`` is where the music the track
-        started with began, where a lead-in came before it."""
-        if now_playing is None:
-            self._span = None
-            return
+        """Closes the track before where this one starts.
+
+        ``silence_at`` is when the track before went quiet, where a gap
+        separates the two. ``music_since`` is where the music the track
+        started with began, where a lead-in came before it.
+        """
+        started_at = _at_the_music(now_playing.started_at, music_since)
+        # Not at the gap's onset, which a quiet tail's false gaps drag early.
+        self._finish(started_at, now_playing.track_ref, silence_at=silence_at)
         self._span = _TrackSpan(
             track_ref=now_playing.track_ref,
             position=now_playing.track.position,
-            started_at=at_the_music(now_playing.started_at, music_since),
+            started_at=started_at,
             music_since=music_since,
             anchored_by_fingerprint=now_playing.fingerprint_id is not None
-            and not _before_silence(now_playing.started_at, silence_before_at),
+            and not _before_silence(now_playing.started_at, silence_at),
             published_ms=now_playing.track.duration_ms,
             last_of_side=now_playing.release.next_on_side(now_playing.track) is None,
-            silence_before_at=silence_before_at,
+            silence_before_at=silence_at,
         )
 
-    def reanchor(self, now_playing: NowPlaying | None) -> None:
-        span = self._span
-        if span is None or now_playing is None:
-            return
-        started_at = at_the_music(now_playing.started_at, span.music_since)
-        drift = abs(started_at - span.started_at)
-        if drift > _ANCHOR_DRIFT_S:
-            span.anchored_by_fingerprint = False
-        elif not span.anchored_by_fingerprint and not _before_silence(
-            started_at, span.silence_before_at
-        ):
-            span.started_at = started_at
-            span.anchored_by_fingerprint = True
-
-    def finish_at(
+    def _finish(
         self,
         end_anchor: float,
-        ending_track_ref: TrackRef | None,
+        next_track_ref: TrackRef,
         *,
-        silence_at: float | None = None,
+        silence_at: float | None,
     ) -> None:
-        """``silence_at`` is when the track went quiet, where a gap ended it.
-        An ``end_anchor`` well before it is another edit's offset."""
+        """An ``end_anchor`` well before the silence is another edit's offset."""
         span = self._span
         self._span = None
         if span is None:
@@ -73,7 +61,7 @@ class DurationObserver:
         if not span.anchored_by_fingerprint:
             _discarded(span, SpanDiscardReason.UNANCHORED)
             return
-        if ending_track_ref != span.track_ref.successor():
+        if next_track_ref != span.track_ref.successor():
             _discarded(span, SpanDiscardReason.NOT_THE_NEXT_TRACK)
             return
         if _before_silence(end_anchor, silence_at):
@@ -97,6 +85,20 @@ class DurationObserver:
             span.track_ref.release_id, span.position, observed_ms
         )
 
+    def reanchor(self, now_playing: NowPlaying) -> None:
+        span = self._span
+        if span is None:
+            return
+        started_at = _at_the_music(now_playing.started_at, span.music_since)
+        drift = abs(started_at - span.started_at)
+        if drift > _ANCHOR_DRIFT_S:
+            span.anchored_by_fingerprint = False
+        elif not span.anchored_by_fingerprint and not _before_silence(
+            started_at, span.silence_before_at
+        ):
+            span.started_at = started_at
+            span.anchored_by_fingerprint = True
+
     def discard(self) -> None:
         span, self._span = self._span, None
         if span is None:
@@ -109,7 +111,7 @@ class DurationObserver:
         )
 
 
-def at_the_music(anchor: float, music_since: float | None) -> float:
+def _at_the_music(anchor: float, music_since: float | None) -> float:
     """An anchor shortly before the music it came with is the lead-in of the
     track the identifier holds, so the track starts at the music. One far
     before it is a needle drop partway into the track, and stands."""
