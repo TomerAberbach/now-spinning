@@ -19,7 +19,6 @@ from .identify_scheduler import (
     Identified,
     IdentifyScheduler,
     NextAttempt,
-    PendingIdentify,
     Rejection,
     ScheduleReason,
     Unidentified,
@@ -28,7 +27,6 @@ from .playback_reporter import PlaybackReporter, StampedTransition
 from .playhead import (
     GapVerdict,
     Playhead,
-    PlayheadAsk,
     ResumeVerdict,
     Seeded,
     SilenceWindow,
@@ -185,12 +183,12 @@ class AlbumSession:
 
     def _hold_gap(self, transition: TurntableTransition, now: float) -> None:
         if self._gap_hold.holding:
+            # Nothing is interrupted, or each flap of a very quiet next track
+            # would put off the arbitrating identification again.
             self._gap_hold.continue_hold()
             return
-        self._gap_hold.hold(
-            self._playback_reporter.stamp(transition, now),
-            interrupted_identify=self._identify_scheduler.interrupt(ScheduleReason.GAP),
-        )
+        self._identify_scheduler.interrupt(ScheduleReason.GAP)
+        self._gap_hold.hold(self._playback_reporter.stamp(transition, now))
 
     def _hold_run_out(self, transition: TurntableTransition, now: float) -> None:
         self._run_out_hold.hold(self._playback_reporter.stamp(transition, now))
@@ -219,7 +217,6 @@ class AlbumSession:
 
     async def _resume_from_gap(self, transition: IntoPlaying, now: float) -> None:
         holding = self._gap_hold.holding
-        interrupted_identify = self._gap_hold.take_interrupted()
         silence = self._silence_before(transition.music_since)
         if self._playhead.settle_readings():
             # Given up on telling the readings apart: the likeliest stands,
@@ -234,24 +231,27 @@ class AlbumSession:
             needle_lifted=transition.at_the_floor,
         )
         self._record_boundary_silence(silence, resume_verdict)
-        if holding:
+        if holding and resume_verdict.gap is not GapVerdict.REAL:
             if resume_verdict.gap is GapVerdict.UNDECIDED:
-                await self._hold_for_arbitration(
-                    transition, resume_verdict, interrupted_identify, now
-                )
-                return
-            if resume_verdict.gap is GapVerdict.SPURIOUS:
-                await self._drop_spurious_gap(resume_verdict, interrupted_identify, now)
-                return
+                self._gap_hold.arbitrate(self._playback_reporter.stamp(transition, now))
+            else:
+                self._gap_hold.drop()
+            await self._settle_gap_unless_arbitrating(
+                self._identify_scheduler.resume_interrupted(now)
+                if resume_verdict.ask is None
+                else self._identify_scheduler.ask_again(now, resume_verdict.ask)
+            )
+            return
         if resume_verdict.advanced:
             self._advance_span(silence)
         await self._gap_hold.settle()
-        if resume_verdict.ask is not None:
-            if resume_verdict.gap is GapVerdict.REAL:
-                self._identify_scheduler.schedule(now, resume_verdict.ask)
-            else:
-                # A spurious gap the hold already dropped still asks.
-                self._identify_scheduler.schedule_if_idle(now, resume_verdict.ask)
+        if resume_verdict.ask is None:
+            self._identify_scheduler.discard_interrupted()
+        elif resume_verdict.gap is GapVerdict.REAL:
+            self._identify_scheduler.schedule(now, resume_verdict.ask)
+        else:
+            # A spurious gap the hold already dropped still asks.
+            self._identify_scheduler.ask_again(now, resume_verdict.ask)
         await self._playback_reporter.report(transition, now)
 
     def _silence_before(self, music_since: float) -> SilenceWindow | None:
@@ -271,52 +271,6 @@ class AlbumSession:
         if resume_verdict.gap is GapVerdict.SPURIOUS and resume_verdict.ask is None:
             return
         self._boundary_silence = silence
-
-    async def _hold_for_arbitration(
-        self,
-        transition: TurntableTransition,
-        resume_verdict: ResumeVerdict,
-        interrupted_identify: PendingIdentify | None,
-        now: float,
-    ) -> None:
-        self._gap_hold.arbitrate(self._playback_reporter.stamp(transition, now))
-        if resume_verdict.ask is not None:
-            await self._ask_after_interrupt(
-                now, resume_verdict.ask, interrupted_identify
-            )
-
-    async def _drop_spurious_gap(
-        self,
-        resume_verdict: ResumeVerdict,
-        interrupted_identify: PendingIdentify | None,
-        now: float,
-    ) -> None:
-        self._gap_hold.drop()
-        if resume_verdict.ask is not None:
-            await self._ask_after_interrupt(
-                now, resume_verdict.ask, interrupted_identify
-            )
-        elif interrupted_identify is not None:
-            await self._settle_gap_unless_arbitrating(
-                self._identify_scheduler.resume(now, interrupted_identify)
-            )
-
-    async def _ask_after_interrupt(
-        self,
-        now: float,
-        ask: PlayheadAsk,
-        interrupted_identify: PendingIdentify | None,
-    ) -> None:
-        """The attempts an interrupted identification spent still count, or
-        a track flapping in and out of quiet would ask without bound. One
-        still scheduled keeps its schedule: a gap continued while holding
-        never interrupted it."""
-        if interrupted_identify is not None:
-            await self._settle_gap_unless_arbitrating(
-                self._identify_scheduler.resume(now, interrupted_identify, ask),
-            )
-        else:
-            self._identify_scheduler.schedule_if_idle(now, ask)
 
     def _advance_span(self, silence: SilenceWindow | None) -> None:
         # The silence advanced across is the one that ended the track before,

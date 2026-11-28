@@ -117,6 +117,7 @@ class IdentifyScheduler:
         self._session_generation = session_generation
         self._backstop_s = backstop_s
         self._pending_identify: PendingIdentify | None = None
+        self._interrupted_identify: PendingIdentify | None = None
         self._in_flight: _InFlight | None = None
         self._submissions = 0
 
@@ -147,13 +148,7 @@ class IdentifyScheduler:
             delay = self._audio_config.min_clip_s
         journal.write(entries.IdentifyScheduled(reason=reason, delay_s=delay))
         self._pending_identify = PendingIdentify(due=now + delay, clip_from=clip_from)
-
-    def schedule_if_idle(
-        self, now: float, reason: ScheduleReason | PlayheadAsk
-    ) -> None:
-        """An identification already scheduled keeps its schedule."""
-        if self.idle:
-            self.schedule(now, reason)
+        self._interrupted_identify = None
 
     def defer(self, now: float) -> None:
         pending_identify = self._pending_identify
@@ -172,14 +167,22 @@ class IdentifyScheduler:
             )
         )
 
-    def interrupt(self, reason: ScheduleReason) -> PendingIdentify | None:
+    def interrupt(self, reason: ScheduleReason) -> None:
+        """Stops asking until the interrupted identification is resumed or
+        discarded."""
         self._cancel(reason)
-        pending_identify, self._pending_identify = self._pending_identify, None
-        return pending_identify
+        self._interrupted_identify, self._pending_identify = (
+            self._pending_identify,
+            None,
+        )
+
+    def discard_interrupted(self) -> None:
+        self._interrupted_identify = None
 
     def abandon(self, reason: ScheduleReason) -> None:
         self._cancel(reason)
         self._pending_identify = None
+        self._interrupted_identify = None
 
     async def aclose(self) -> None:
         in_flight = self._in_flight
@@ -197,14 +200,34 @@ class IdentifyScheduler:
         journal.write(entries.OffloadStale(task="identify", reason=reason))
         self._count_attempt(in_flight)
 
-    def resume(
+    def ask_again(self, now: float, ask: PlayheadAsk) -> GaveUp | None:
+        """Schedules ``ask``, and answers ``GaveUp`` where an interrupted
+        identification had no attempts left.
+
+        The attempts an interrupted identification spent still count, or a
+        track flapping in and out of quiet would ask without bound. One
+        already scheduled keeps its schedule.
+        """
+        if self._interrupted_identify is not None:
+            return self._resume(now, self._interrupted_identify, ask)
+        if self.idle:
+            self.schedule(now, ask)
+        return None
+
+    def resume_interrupted(self, now: float) -> GaveUp | None:
+        """Schedules again on the attempts an interrupted identification had
+        left, and answers ``GaveUp`` where it had none."""
+        if self._interrupted_identify is None:
+            return None
+        return self._resume(now, self._interrupted_identify, ScheduleReason.RESUMED)
+
+    def _resume(
         self,
         now: float,
         interrupted_identify: PendingIdentify,
-        reason: ScheduleReason | PlayheadAsk = ScheduleReason.RESUMED,
+        reason: ScheduleReason | PlayheadAsk,
     ) -> GaveUp | None:
-        """Schedules again on the attempts the interrupted identification had
-        left, and answers ``GaveUp`` where it had none."""
+        self._interrupted_identify = None
         attempts = interrupted_identify.attempts
         if attempts >= self._identify_config.max_attempts:
             journal.write(entries.IdentifyGaveUp(attempts=attempts))

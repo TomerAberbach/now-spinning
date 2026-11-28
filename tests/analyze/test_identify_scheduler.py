@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from now_spinning import journal
 from now_spinning.analyze.identify_scheduler import (
@@ -166,20 +168,19 @@ async def test_an_interrupted_identification_resumes_on_what_is_left() -> None:
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
     scheduler.rejected(now=10.0)
 
-    interrupted_identify = scheduler.interrupt(ScheduleReason.GAP)
+    scheduler.interrupt(ScheduleReason.GAP)
     assert scheduler.pending_identify is None
 
-    assert interrupted_identify is not None
-    scheduler.resume(50.0, interrupted_identify)
+    scheduler.resume_interrupted(50.0)
     assert scheduled(scheduler).attempts == 1
     assert scheduled(scheduler).due == 50.0 + Config().audio.min_clip_s
 
 
-async def test_scheduling_while_idle_schedules() -> None:
+async def test_asking_again_while_idle_schedules() -> None:
     scheduler = build_scheduler()
     assert scheduler.idle
 
-    scheduler.schedule_if_idle(10.0, PlayheadAsk.VERIFY)
+    scheduler.ask_again(10.0, PlayheadAsk.VERIFY)
 
     assert not scheduler.idle
     assert scheduled(scheduler).due == 10.0 + Config().audio.min_clip_s
@@ -191,7 +192,7 @@ async def test_an_identification_already_scheduled_keeps_its_schedule() -> None:
     scheduler.rejected(now=10.0)
     before = scheduled(scheduler)
 
-    scheduler.schedule_if_idle(50.0, PlayheadAsk.VERIFY)
+    scheduler.ask_again(50.0, PlayheadAsk.VERIFY)
 
     assert scheduled(scheduler) == before
 
@@ -215,10 +216,69 @@ async def test_an_interrupted_call_counts_its_attempt() -> None:
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
     await scheduler.submit(12.0, music_since=0.0, preferred_track_ref=None)
 
-    interrupted_identify = scheduler.interrupt(ScheduleReason.GAP)
+    scheduler.interrupt(ScheduleReason.GAP)
 
-    assert interrupted_identify is not None
-    assert interrupted_identify.attempts == 1
+    scheduler.resume_interrupted(15.0)
+    assert scheduled(scheduler).attempts == 1
+
+
+async def test_asking_after_an_interrupt_asks_on_the_attempts_left() -> None:
+    scheduler = build_scheduler()
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    scheduler.rejected(now=10.0)
+    scheduler.interrupt(ScheduleReason.GAP)
+
+    scheduler.ask_again(50.0, PlayheadAsk.VERIFY)
+
+    assert scheduled(scheduler).attempts == 1
+
+
+async def test_resuming_with_no_attempts_left_gives_up() -> None:
+    scheduler = build_scheduler()
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    for _ in range(Config().identify.max_attempts - 1):
+        scheduler.rejected(now=10.0)
+    await scheduler.submit(
+        12.0,
+        music_since=0.0,
+        preferred_track_ref=None,
+        attempt=scheduled(scheduler).attempts,
+    )
+    scheduler.interrupt(ScheduleReason.GAP)
+
+    assert scheduler.resume_interrupted(50.0) == GaveUp()
+    assert scheduler.idle
+
+
+def _schedule(scheduler: IdentifyScheduler) -> None:
+    scheduler.schedule(20.0, ScheduleReason.OVERRUN)
+
+
+def _abandon(scheduler: IdentifyScheduler) -> None:
+    scheduler.abandon(ScheduleReason.RUN_OUT)
+
+
+def _discard(scheduler: IdentifyScheduler) -> None:
+    scheduler.discard_interrupted()
+
+
+def _interrupt_again(scheduler: IdentifyScheduler) -> None:
+    scheduler.interrupt(ScheduleReason.GAP)
+
+
+@pytest.mark.parametrize("discard", [_schedule, _abandon, _discard, _interrupt_again])
+async def test_an_interrupted_identification_discarded_is_not_resumed(
+    discard: Callable[[IdentifyScheduler], None],
+) -> None:
+    scheduler = build_scheduler()
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    scheduler.interrupt(ScheduleReason.GAP)
+
+    discard(scheduler)
+    scheduler.stop_asking()
+    scheduler.resume_interrupted(50.0)
+
+    assert scheduler.idle
 
 
 async def test_a_find_that_never_returns_is_bounded_like_the_call() -> None:

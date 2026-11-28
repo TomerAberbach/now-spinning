@@ -4,7 +4,6 @@ from dataclasses import dataclass, replace
 
 from .. import journal
 from ..journal import entries
-from .identify_scheduler import PendingIdentify
 from .playback_reporter import PlaybackReporter, StampedTransition
 
 
@@ -23,29 +22,17 @@ class GapHold:
         held_gap = self._held_gap
         return held_gap.stamped.now if isinstance(held_gap, _Arbitrating) else None
 
-    def hold(
-        self, stamped: StampedTransition, interrupted_identify: PendingIdentify | None
-    ) -> None:
+    def hold(self, stamped: StampedTransition) -> None:
         assert self._held_gap is None
-        self._held_gap = _Holding(stamped, interrupted_identify)
+        self._held_gap = _Holding(stamped)
         journal.write(entries.GapHeld())
 
     def continue_hold(self) -> None:
-        """The resume held with the gap is dropped, and nothing is interrupted,
-        or each flap of a very quiet next track would re-defer the arbitrating
-        identification."""
+        """The resume held with the gap is dropped."""
         held_gap = self._held_gap
         assert held_gap is not None
-        if isinstance(held_gap, _Arbitrating):
-            self._held_gap = _Holding(held_gap.stamped, interrupted_identify=None)
+        self._held_gap = _Holding(held_gap.stamped)
         journal.write(entries.GapContinued())
-
-    def take_interrupted(self) -> PendingIdentify | None:
-        held_gap = self._held_gap
-        if not isinstance(held_gap, _Holding):
-            return None
-        self._held_gap = _Holding(held_gap.stamped, interrupted_identify=None)
-        return held_gap.interrupted_identify
 
     def arbitrate(self, resume: StampedTransition) -> None:
         assert self._held_gap is not None
@@ -76,7 +63,6 @@ class _Holding:
     """A gap the resume after it has yet to judge."""
 
     stamped: StampedTransition
-    interrupted_identify: PendingIdentify | None
 
 
 @dataclass(frozen=True)
