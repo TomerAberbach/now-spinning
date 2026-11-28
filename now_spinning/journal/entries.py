@@ -1474,7 +1474,7 @@ class EinkPainted(Entry):
     that cannot refresh in part right now flashes instead."""
     woke: bool = False
     cause: str = "event"
-    """event | stop | grace | idle | tick | anti_burn_in | bar_completed"""
+    """event | stop | request | grace | idle | tick | anti_burn_in | bar_completed"""
 
     def message(self) -> str:
         return "Painted the panel" + detail(

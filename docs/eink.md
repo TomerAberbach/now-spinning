@@ -346,17 +346,16 @@ a faint retained frame, and is recoverable unless sunlight has damaged the film.
 
 - `now_spinning/notify/eink/sink.py`: the event sink, its worker task and the
   turn that picks the next screen or the due timer.
-- `now_spinning/notify/eink/screen.py`: the screen types, which event selects
-  which, and the idle rotation's cycle of slots. `screens/` draws each of them,
-  one module a screen, and `render.py` turns a screen into a frame and its
-  strip.
+- `now_spinning/notify/eink/screen.py`: the screen types and which event selects
+  which. `screens/` draws each of them, one module a screen, and `render.py`
+  turns a screen into a frame and its strip. The idle rotation's cycle of slots
+  is in `now_spinning/idle_slot.py`.
 - `now_spinning/notify/eink/draw/`: what the screens are drawn with. `text.py`
   places type, `sheets.py` holds the grays a screen fills, dithered by
   `dither.py`, and the fine lines it draws larger and shrinks, `cells.py` holds
   the cells and the legend the grids share, and `typeset.py` shapes the type.
-- `now_spinning/notify/eink/idle.py`: the listening tally, the distance, trace,
-  clock, decades, connections, collection, genres and most played screens' text
-  and the night.
+- `now_spinning/notify/eink/idle.py`: the idle screens' data and text, and the
+  night.
 - `now_spinning/stats/`: what the idle screens count, each in a module of its
   own, over any range of days. The headings are worded in `idle.py`
 - `now_spinning/stats/groove.py`: the groove traced, worked back from each

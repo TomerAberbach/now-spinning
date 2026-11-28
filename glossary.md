@@ -135,31 +135,31 @@ the "Avoid" column is banned for that concept everywhere.
 
 ## Notify
 
-| Term                                 | Definition                                                                                                                                                      | Avoid                                |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| **Playback event**                   | What sinks receive: playback started/ended, track started/identified/ended                                                                                      | Transition (for this)                |
-| **Snapshot**                         | The now-playing picture in an event                                                                                                                             | Payload, context                     |
-| **Ending**                           | How a playback ended: lifted, side ended, record ended                                                                                                          | End, stopped                         |
-| **Event outlet / dispatcher / sink** | Where the album session hands events / the outlet that fans out / anything reacting                                                                             | Notifier, listener, handler          |
-| **Played out**                       | What a side ending and a record ending share: the side reached its run-out                                                                                      | —                                    |
-| **Enrich**                           | Add a fact or a suggestion to an ending on the way to the sinks                                                                                                 | Fill in, complete                    |
-| **Fact**                             | The sentence a side ending is given; a **fact shape** writes it, in a **fact group**                                                                            | Trivia, blurb                        |
-| **Suggestion**                       | The release to play next                                                                                                                                        | Recommendation, recommend, play next |
-| **Panel**                            | The e-ink hardware                                                                                                                                              | Display                              |
-| **Screen**                           | What should be shown: card, status, blank, held, or an idle screen                                                                                              | Page, view                           |
-| **Standing screen**                  | An end-of-side or end-of-record screen left up for a set time before the idle rotation resumes                                                                  | Hold (for this)                      |
-| **Idle rotation**                    | The screens shown between records, a new one every few hours: listening, distance, trace, clock, decades, connections, collection, genres, most played, origins | Screensaver, idle mode               |
-| **Slot**                             | A screen's place in the idle rotation, which also identifies it in the journal                                                                                  | —                                    |
-| **Queued slot**                      | The slot the idle rotation shows at its next move, ahead of its own order                                                                                       | Next (for this), scheduled           |
-| **Night**                            | The hours the idle rotation stands still                                                                                                                        | Quiet hours                          |
-| **Grace**                            | The time before a held screen's fallback is painted or an awake panel sleeps                                                                                    | Delay, timeout                       |
-| **Frame**                            | A screen rendered to pixels                                                                                                                                     | Image, bitmap                        |
-| **Render / draw / paint**            | Screen to frame / pixels onto an image / a frame onto the panel                                                                                                 | Update, redraw                       |
-| **Refresh**                          | Driving the panel: full, partial, or skipped                                                                                                                    | —                                    |
-| **Shade**                            | One of the grays the panel drives                                                                                                                               | Level (for this), gray level         |
-| **Strip**                            | The bilevel range of rows a partial refresh may paint                                                                                                           | Band, region, window                 |
-| **Origin**                           | A company a record credits with a **stage** of its making, and where it is                                                                                      | Location, source                     |
-| **Stage**                            | A part of making a record that happens somewhere: recorded, mixed, mastered, cut, plated, pressed, printed                                                      | Step                                 |
+| Term                                 | Definition                                                                                                 | Avoid                                |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| **Playback event**                   | What sinks receive: playback started/ended, track started/identified/ended                                 | Transition (for this)                |
+| **Snapshot**                         | The now-playing picture in an event                                                                        | Payload, context                     |
+| **Ending**                           | How a playback ended: lifted, side ended, record ended                                                     | End, stopped                         |
+| **Event outlet / dispatcher / sink** | Where the album session hands events / the outlet that fans out / anything reacting                        | Notifier, listener, handler          |
+| **Played out**                       | What a side ending and a record ending share: the side reached its run-out                                 | —                                    |
+| **Enrich**                           | Add a fact or a suggestion to an ending on the way to the sinks                                            | Fill in, complete                    |
+| **Fact**                             | The sentence a side ending is given; a **fact shape** writes it, in a **fact group**                       | Trivia, blurb                        |
+| **Suggestion**                       | The release to play next                                                                                   | Recommendation, recommend, play next |
+| **Panel**                            | The e-ink hardware                                                                                         | Display                              |
+| **Screen**                           | What should be shown: card, status, blank, held, or an idle screen                                         | Page, view                           |
+| **Standing screen**                  | An end-of-side or end-of-record screen left up for a set time before the idle rotation resumes             | Hold (for this)                      |
+| **Idle rotation**                    | The idle screens (see docs/eink.md) shown between records, a new one every few hours                       | Screensaver, idle mode               |
+| **Slot**                             | A screen's place in the idle rotation, which also identifies it in the journal                             | —                                    |
+| **Queued slot**                      | The slot the idle rotation shows at its next move, ahead of its own order                                  | Next (for this), scheduled           |
+| **Night**                            | The hours the idle rotation stands still                                                                   | Quiet hours                          |
+| **Grace**                            | The time before a held screen's fallback is painted or an awake panel sleeps                               | Delay, timeout                       |
+| **Frame**                            | A screen rendered to pixels                                                                                | Image, bitmap                        |
+| **Render / draw / paint**            | Screen to frame / pixels onto an image / a frame onto the panel                                            | Update, redraw                       |
+| **Refresh**                          | Driving the panel: full, partial, or skipped                                                               | —                                    |
+| **Shade**                            | One of the grays the panel drives                                                                          | Level (for this), gray level         |
+| **Strip**                            | The bilevel range of rows a partial refresh may paint                                                      | Band, region, window                 |
+| **Origin**                           | A company a record credits with a **stage** of its making, and where it is                                 | Location, source                     |
+| **Stage**                            | A part of making a record that happens somewhere: recorded, mixed, mastered, cut, plated, pressed, printed | Step                                 |
 
 ## Web app
 
