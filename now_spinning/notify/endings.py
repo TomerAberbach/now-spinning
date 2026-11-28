@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Coroutine
 from dataclasses import replace
-from typing import Any
 
 from .. import journal, suggest, thread
 from ..history import History, HistoryReader, ToldFacts
@@ -32,15 +30,15 @@ class EndingEnricher(Enricher):
         self._fact_finder = fact_finder
         self._suggester = suggester
 
-    def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded] | None:
+    async def enrich(self, event: PlaybackEnded) -> PlaybackEnded:
         # An ending whose record is in doubt names the likeliest of two
         # pressings, and a fact or a suggestion about that one would be about
         # a record that may not have played.
         match event.ending:
             case (SideEnded(settled=True) | RecordEnded(settled=True)) as ending:
-                return self._ended(event, ending)
+                return await self._ended(event, ending)
             case _:
-                return None
+                return event
 
     async def _ended(
         self, event: PlaybackEnded, ending: SideEnded | RecordEnded

@@ -1,8 +1,6 @@
 import asyncio
-from collections.abc import Coroutine
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 from now_spinning import journal
 from now_spinning.journal.reader import of_kind
@@ -217,10 +215,7 @@ class UnstartableSink(CapturingSink):
 
 
 class BrokenEnricher(Enricher):
-    def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded]:
-        return self._raise()
-
-    async def _raise(self) -> PlaybackEnded:
+    async def enrich(self, event: PlaybackEnded) -> PlaybackEnded:
         raise RuntimeError("the history is unreadable")
 
 
@@ -242,10 +237,7 @@ class HeldEnricher(Enricher):
     def __init__(self) -> None:
         self.let = asyncio.Event()
 
-    def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded]:
-        return self._wait(event)
-
-    async def _wait(self, event: PlaybackEnded) -> PlaybackEnded:
+    async def enrich(self, event: PlaybackEnded) -> PlaybackEnded:
         await self.let.wait()
         return event
 
@@ -293,10 +285,7 @@ class OverlapNotingEnricher(Enricher):
         self.running = 0
         self.most_at_once = 0
 
-    def enrich(self, event: PlaybackEnded) -> Coroutine[Any, Any, PlaybackEnded]:
-        return self._note(event)
-
-    async def _note(self, event: PlaybackEnded) -> PlaybackEnded:
+    async def enrich(self, event: PlaybackEnded) -> PlaybackEnded:
         self.running += 1
         self.most_at_once = max(self.most_at_once, self.running)
         await asyncio.sleep(0.01)
