@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, ParamSpec, TypeVar
+from typing import Any, TypeVar
 
 import numpy as np
 
@@ -49,8 +49,6 @@ REPLAY_EPOCH = datetime(2000, 1, 1, tzinfo=UTC)
 """Where a replay's wall clock starts. Any fixed instant serves, so a replay's calendar
 stamps are as reproducible as its time base."""
 
-_P = ParamSpec("_P")
-_T = TypeVar("_T")
 _SinkT = TypeVar("_SinkT", bound=EventSink)
 
 

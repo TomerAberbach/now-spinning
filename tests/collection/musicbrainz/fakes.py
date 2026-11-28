@@ -153,10 +153,3 @@ def unavailable_once(fake: FakeMusicBrainz) -> httpx2.MockTransport:
         return refusals.pop() if refusals else fake.answer(request)
 
     return httpx2.MockTransport(_refuse_once)
-
-
-"""Space requests as closely as a test is willing to wait.
-
-The interval a process runs at is a second, which is MusicBrainz's cap
-rather than anything these tests are about.
-"""

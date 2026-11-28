@@ -17,15 +17,12 @@ def of_kind(path: str | Path, *kinds: str) -> list[dict[str, Any]]:
 
 @dataclass(frozen=True)
 class Line:
-    seq: int
     t: float
     entry: Entry | Unknown
 
     @classmethod
     def of(cls, raw: dict[str, Any]) -> Line:
-        return cls(
-            seq=int(raw.get("seq", 0)), t=float(raw.get("t", 0.0)), entry=parse(raw)
-        )
+        return cls(t=float(raw.get("t", 0.0)), entry=parse(raw))
 
 
 def lines(path: str | Path) -> Iterator[Line]:

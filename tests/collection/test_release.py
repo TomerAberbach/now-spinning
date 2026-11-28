@@ -92,8 +92,8 @@ def test_a_journal_s_releases_are_each_as_its_latest_entry_lists_it() -> None:
     retitled = replace(first, title="Record (Remastered)")
 
     releases = releases_in(
-        Line(seq, float(seq), as_entry(release))
-        for seq, release in enumerate((first, other, retitled))
+        Line(float(t), as_entry(release))
+        for t, release in enumerate((first, other, retitled))
     )
 
     assert releases == {1: retitled, 2: other}
@@ -104,8 +104,8 @@ def test_a_journal_s_releases_are_in_the_order_each_was_last_listed() -> None:
     other = Release(discogs_id=2, title="Other", artist="Artist")
 
     releases = releases_in(
-        Line(seq, float(seq), as_entry(release))
-        for seq, release in enumerate((first, other, first))
+        Line(float(t), as_entry(release))
+        for t, release in enumerate((first, other, first))
     )
 
     assert list(releases.values()) == [other, first]

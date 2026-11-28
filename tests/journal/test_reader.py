@@ -18,9 +18,8 @@ def test_lines_are_parsed_with_their_coordinates(tmp_path: Path) -> None:
     )
 
     assert list(lines(path)) == [
-        Line(seq=1, t=0.5, entry=entries.GapHeld()),
+        Line(t=0.5, entry=entries.GapHeld()),
         Line(
-            seq=2,
             t=1.0,
             entry=entries.Unknown(
                 kind="future.kind",
