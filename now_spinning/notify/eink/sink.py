@@ -57,7 +57,6 @@ from .screen import (
     is_idle,
     last_played_after,
     screen_for,
-    slot_of,
 )
 
 D = TypeVar("D", bound=Drawable, covariant=True)
@@ -402,7 +401,7 @@ class EinkSink(EventSink, ScreenControl):
         # one it replaces.
         elif not await self._paint_drawn(drawn, cause=cause, force=True):
             if queued is not None:
-                _unqueued(slot_of(queued.screen), reason="failed")
+                _unqueued(queued.screen.slot, reason="failed")
             return _Unpainted.FAILED
         if is_idle(screen):
             return screen
@@ -456,7 +455,7 @@ class EinkSink(EventSink, ScreenControl):
         return None
 
     async def _draw_idle(self, screen: IdleDrawable) -> _Drawn[IdleDrawable]:
-        slot = slot_of(screen)
+        slot = screen.slot
         try:
             drawn = await self._draw(screen)
         except Exception as error:
@@ -675,4 +674,4 @@ def _screen_name(screen: Drawable) -> str:
         case BlankScreen():
             return "blank"
         case _:
-            return slot_of(screen).value
+            return screen.slot.value

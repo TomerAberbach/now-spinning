@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
-from typing import TypeGuard
+from typing import ClassVar, TypeGuard
 
 from ...idle_slot import IdleSlot
 from ...place import Place
@@ -73,6 +73,7 @@ class IdleScreen:
 
 @dataclass(frozen=True)
 class ListeningScreen:
+    slot: ClassVar[IdleSlot] = IdleSlot.LISTENING
     heading: str
     subheading: str | None
     first_day: date
@@ -87,6 +88,7 @@ WEEKS = 52
 
 @dataclass(frozen=True)
 class DistanceScreen:
+    slot: ClassVar[IdleSlot] = IdleSlot.DISTANCE
     heading: str
     subheading: str | None
 
@@ -102,6 +104,7 @@ class DecadeBar:
 
 @dataclass(frozen=True)
 class DecadesScreen:
+    slot: ClassVar[IdleSlot] = IdleSlot.DECADES
     heading: str
     subheading: str | None
     bars: tuple[DecadeBar, ...]
@@ -111,6 +114,7 @@ class DecadesScreen:
 
 @dataclass(frozen=True)
 class TraceScreen:
+    slot: ClassVar[IdleSlot] = IdleSlot.TRACE
     heading: str
     subheading: str | None
     lines: tuple[TraceLine | None, ...]
@@ -120,6 +124,7 @@ class TraceScreen:
 
 @dataclass(frozen=True)
 class ClockScreen:
+    slot: ClassVar[IdleSlot] = IdleSlot.CLOCK
     heading: str
     subheading: str | None
     minutes: tuple[int, ...]
@@ -141,6 +146,7 @@ class Arc:
 
 @dataclass(frozen=True)
 class ConnectionsScreen:
+    slot: ClassVar[IdleSlot] = IdleSlot.CONNECTIONS
     heading: str
     subheading: str | None
     releases: int
@@ -152,6 +158,7 @@ class ConnectionsScreen:
 
 @dataclass(frozen=True)
 class CollectionScreen:
+    slot: ClassVar[IdleSlot] = IdleSlot.COLLECTION
     heading: str
     subheading: str | None
     plays: tuple[int, ...]
@@ -167,6 +174,7 @@ class GenreBand:
 
 @dataclass(frozen=True)
 class GenresScreen:
+    slot: ClassVar[IdleSlot] = IdleSlot.GENRES
     heading: str
     subheading: str | None
     first_day: date
@@ -184,6 +192,7 @@ class MostPlayedRow:
 
 @dataclass(frozen=True)
 class MostPlayedScreen:
+    slot: ClassVar[IdleSlot] = IdleSlot.MOST_PLAYED
     heading: str
     subheading: str | None
     rows: tuple[MostPlayedRow, ...]
@@ -225,6 +234,7 @@ def stage_label(origin: Origin) -> str:
 
 @dataclass(frozen=True)
 class OriginsScreen:
+    slot: ClassVar[IdleSlot] = IdleSlot.ORIGINS
     title: str
     artist: str | None
     origins: tuple[Origin, ...]
@@ -319,24 +329,6 @@ def is_end_of_record(screen: Screen | None) -> bool:
 
 def is_idle(screen: Screen | None) -> TypeGuard[IdleDrawable]:
     return isinstance(screen, IdleDrawable)
-
-
-def slot_of(screen: IdleDrawable) -> IdleSlot:
-    return _SLOTS[type(screen)]
-
-
-_SLOTS: dict[type[IdleDrawable], IdleSlot] = {
-    ListeningScreen: IdleSlot.LISTENING,
-    DistanceScreen: IdleSlot.DISTANCE,
-    TraceScreen: IdleSlot.TRACE,
-    ClockScreen: IdleSlot.CLOCK,
-    DecadesScreen: IdleSlot.DECADES,
-    ConnectionsScreen: IdleSlot.CONNECTIONS,
-    CollectionScreen: IdleSlot.COLLECTION,
-    GenresScreen: IdleSlot.GENRES,
-    MostPlayedScreen: IdleSlot.MOST_PLAYED,
-    OriginsScreen: IdleSlot.ORIGINS,
-}
 
 
 class StatusKind(StrEnum):

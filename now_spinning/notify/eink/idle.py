@@ -53,7 +53,6 @@ from .screen import (
     TraceScreen,
     is_end_of_record,
     is_idle,
-    slot_of,
 )
 
 
@@ -124,7 +123,7 @@ class IdleScreens:
             or (
                 is_idle(showing)
                 and not is_sparse(showing)
-                and slot_of(showing) not in without
+                and showing.slot not in without
             )
         ):
             return showing

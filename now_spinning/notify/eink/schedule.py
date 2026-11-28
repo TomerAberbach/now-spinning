@@ -15,7 +15,6 @@ from .screen import (
     is_end_of_record,
     is_end_of_side,
     is_idle,
-    slot_of,
 )
 
 S = TypeVar("S", bound=Screen)
@@ -172,7 +171,7 @@ class PanelState:
             return None
         painted = self.painted
         if painted is not None and is_idle(painted.screen):
-            return Interrupted(slot_of(painted.screen), at - painted.at)
+            return Interrupted(painted.screen.slot, at - painted.at)
         return self.interrupted
 
     def after_failure(self, at: float) -> PanelState:
@@ -264,7 +263,7 @@ class PanelState:
             seen = interrupted.stood_s >= policy.idle_interval_s * policy.seen_fraction
             return slot_after(interrupted.slot) if seen else interrupted.slot
         if is_idle(showing := self.showing):
-            return slot_after(slot_of(showing))
+            return slot_after(showing.slot)
         return ROTATION[0]
 
     def due(self, now: float, *, policy: RefreshPolicy) -> PanelTimer | None:

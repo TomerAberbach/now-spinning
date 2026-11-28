@@ -60,7 +60,6 @@ from now_spinning.notify.eink.screen import (
     OriginsScreen,
     ReleaseLine,
     TraceScreen,
-    slot_of,
 )
 from now_spinning.place import Place
 from now_spinning.stats.origins import Origin, Stage
@@ -119,7 +118,7 @@ def test_every_idle_screen_has_a_slot_of_its_own() -> None:
     )
 
     assert {type(screen) for screen in screens} == set(get_args(IdleDrawable))
-    assert [slot_of(screen) for screen in screens] == list(ROTATION)
+    assert [screen.slot for screen in screens] == list(ROTATION)
 
 
 NOW = datetime(2026, 10, 14, 12, 0, tzinfo=UTC)
