@@ -69,32 +69,30 @@ const Sides = ({
     <p className='text-muted'>Nothing played</p>
   ) : (
     <ul>
-      {sides.map(side => (
-        <li key={side.started_at} className={ROW}>
+      {sides.map(({ started_at: startedAt, side, release }) => (
+        <li key={startedAt} className={ROW}>
           <Cover
-            src={side.cover_image}
-            title={side.title ?? `?`}
+            src={release?.cover_image ?? null}
+            title={release?.title ?? `?`}
             className='size-11'
           />
           <span className='flex min-w-0 flex-1 flex-col'>
-            {side.discogs_id === null || side.title === null ? (
-              <span className='font-semibold'>
-                {side.title ?? `Not identified`}
-              </span>
+            {release === null ? (
+              <span className='font-semibold'>Not identified</span>
             ) : (
               <Link
-                to={`/collection/${side.discogs_id}`}
+                to={`/collection/${release.discogs_id}`}
                 className='font-semibold text-ink'
               >
-                {side.title}
+                {release.title}
               </Link>
             )}
             <span className='text-muted'>
-              {side.side === null ? `` : `Side ${side.side}`}
+              {side === null ? `` : `Side ${side}`}
             </span>
           </span>
           <span className='font-mono text-sm text-muted'>
-            {timeOfDay(side.started_at)}
+            {timeOfDay(startedAt)}
           </span>
         </li>
       ))}

@@ -2,13 +2,12 @@ import { useEffect, useState } from 'react'
 import type {
   HistoryAnswer,
   ReleaseInfo,
-  SideAnswer,
   SuggestionsAnswer,
 } from '../api/answers.ts'
 import { fetchAnswer } from '../api/fetch-answer.ts'
 
 type Idle = {
-  last: { side: SideAnswer; day: string } | null
+  last: { day: string; release: ReleaseInfo } | null
   suggested: ReleaseInfo | null
 }
 
@@ -33,17 +32,16 @@ export const useIdle = (): Idle | null => {
 
 const loadIdle = async (signal: AbortSignal): Promise<Idle> => {
   const { days } = await fetchAnswer<HistoryAnswer>(`/api/history`, { signal })
-  const last =
-    days
-      .flatMap(({ day, sides }) => sides.map(side => ({ side, day })))
-      .find(
-        ({ side: { discogs_id: id, title } }) => id !== null && title !== null,
-      ) ?? null
+  const [last = null] = days.flatMap(({ day, sides }) =>
+    sides.flatMap(({ release, suggested }) =>
+      release === null ? [] : { day, release, suggested },
+    ),
+  )
   // One since sold isn't there to put on
-  if (last?.side.suggested?.in_collection) {
-    return { last, suggested: last.side.suggested }
+  if (last?.suggested?.in_collection) {
+    return { last, suggested: last.suggested.release }
   }
-  const after = last === null ? `` : `?after=${last.side.discogs_id}`
+  const after = last === null ? `` : `?after=${last.release.discogs_id}`
   const { suggestions } = await fetchAnswer<SuggestionsAnswer>(
     `/api/suggestions${after}`,
     { signal },

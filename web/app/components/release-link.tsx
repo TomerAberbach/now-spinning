@@ -1,17 +1,9 @@
 import { Link } from 'react-router'
+import type { ReleaseInfo } from '../api/answers.ts'
 import { Cover } from './cover.tsx'
 
 /** A record on its own, which opens its page */
-export const ReleaseLink = ({
-  release,
-}: {
-  release: {
-    discogs_id: number
-    title: string
-    artist: string | null
-    cover_image: string | null
-  }
-}) => (
+export const ReleaseLink = ({ release }: { release: ReleaseInfo }) => (
   <Link
     to={`/collection/${release.discogs_id}`}
     className='flex items-center gap-3 text-ink no-underline'

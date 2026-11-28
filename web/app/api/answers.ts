@@ -194,10 +194,7 @@ export interface SideAnswer {
   started_at: string;
   ended_at: string | null;
   side: string | null;
-  discogs_id: number | null;
-  title: string | null;
-  artist: string | null;
-  cover_image: string | null;
+  release: ReleaseInfo | null;
   ended_early: boolean;
   past_midnight: boolean;
   fact: string | null;
@@ -209,10 +206,7 @@ export interface SideAnswer {
  * via the `definition` "SuggestedAnswer".
  */
 export interface SuggestedAnswer {
-  discogs_id: number;
-  title: string;
-  artist: string | null;
-  cover_image: string | null;
+  release: ReleaseInfo;
   in_collection: boolean;
 }
 /**

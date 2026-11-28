@@ -29,8 +29,8 @@ async def test_the_timeline_names_each_side_and_its_tracks(tmp_path: Path) -> No
     answer = await timeline_of(tmp_path)
 
     [side] = answer["days"][0]["sides"]
-    assert (side["title"], side["side"]) == ("Kind of Blue", "A")
-    assert side["cover_image"] == "https://cover"
+    assert (side["release"]["title"], side["side"]) == ("Kind of Blue", "A")
+    assert side["release"]["cover_image"] == "https://cover"
     assert [listen["title"] for listen in side["listens"]] == ["Opener"]
 
 
@@ -61,7 +61,7 @@ async def test_a_record_that_left_the_collection_keeps_its_name(
     answer = await timeline_of(tmp_path)
 
     [side] = answer["days"][0]["sides"]
-    assert side["title"] == "Kind of Blue"
+    assert side["release"]["title"] == "Kind of Blue"
 
 
 async def test_the_days_before_a_page_are_asked_for_with_its_before(
@@ -101,7 +101,7 @@ async def test_a_side_answers_the_fact_and_the_suggestion_at_its_end(
 
     [side] = answer["days"][0]["sides"]
     assert side["fact"] == "Played twice"
-    assert side["suggested"]["title"] == "Moanin'"
+    assert side["suggested"]["release"]["title"] == "Moanin'"
 
 
 async def test_a_before_that_is_no_date_is_refused(tmp_path: Path) -> None:

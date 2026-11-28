@@ -180,11 +180,16 @@ const Side = ({
   side: SideAnswer
   isPlaying: boolean
 }) => {
-  const title = side.title ?? `Not identified`
+  const { release } = side
+  const title = release?.title ?? `Not identified`
   return (
     <Disclosure>
       <Button slot='trigger' className={`${ROW} w-full text-left focus-ring`}>
-        <Cover src={side.cover_image} title={title} className='size-13' />
+        <Cover
+          src={release?.cover_image ?? null}
+          title={title}
+          className='size-13'
+        />
         <span className='flex min-w-0 flex-1 flex-col'>
           <span className='font-semibold'>{title}</span>
           <span className='text-muted'>
@@ -231,12 +236,12 @@ const Side = ({
         {side.suggested === null ? null : (
           <Note>
             <Label>Suggested after</Label>
-            <ReleaseLink release={side.suggested} />
+            <ReleaseLink release={side.suggested.release} />
           </Note>
         )}
-        {side.discogs_id === null || side.title === null ? null : (
+        {release === null ? null : (
           <Link
-            to={`/collection/${side.discogs_id}`}
+            to={`/collection/${release.discogs_id}`}
             className='flex min-h-11 items-center font-semibold text-ink'
           >
             Open the record

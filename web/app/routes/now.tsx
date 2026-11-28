@@ -96,7 +96,7 @@ const Idle = () => {
       <h2 className='font-display text-3xl'>Nothing playing</h2>
       {last === null ? null : (
         <p className='text-muted'>
-          Last: {last.side.title}, {longDay(last.day)}
+          Last: {last.release.title}, {longDay(last.day)}
         </p>
       )}
       {idle?.suggested ? (
@@ -105,7 +105,7 @@ const Idle = () => {
           <ReleaseLink release={idle.suggested} />
         </Note>
       ) : null}
-      <PickLink after={last?.side.discogs_id ?? undefined} />
+      <PickLink after={last?.release.discogs_id} />
     </>
   )
 }

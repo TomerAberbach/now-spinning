@@ -12,6 +12,7 @@ from ..collection.reader import CollectionRead
 from ..collection.release import Release
 from ..history import History
 from ..history.lines import SuggestionLine
+from ..playback import ReleaseInfo
 from ..stats.day_range import local_day
 from ..stats.timeline import TimelineSide, timeline
 from ..thread import to_thread
@@ -32,10 +33,7 @@ class ListenAnswer(BaseModel):
 
 
 class SuggestedAnswer(BaseModel):
-    discogs_id: int
-    title: str
-    artist: str | None
-    cover_image: str | None
+    release: ReleaseInfo
     in_collection: bool
 
 
@@ -44,11 +42,8 @@ class SideAnswer(BaseModel):
     ended_at: datetime | None
     """None while the side plays."""
     side: str | None
-    discogs_id: int | None
+    release: ReleaseInfo | None
     """None where nothing identified the record."""
-    title: str | None
-    artist: str | None
-    cover_image: str | None
     ended_early: bool
     """The needle was lifted, or the process stopped, before the run-out."""
     past_midnight: bool
@@ -125,16 +120,12 @@ def _page(history: History, read: CollectionRead, before: date | None) -> Respon
 
 def _side(side: TimelineSide, releases: Mapping[int, Release]) -> SideAnswer:
     owned = None if side.release_id is None else releases.get(side.release_id)
-    # The history names a record that has since left the collection.
-    release = side.release if owned is None else owned.info()
     return SideAnswer(
         started_at=side.started_at,
         ended_at=side.ended_at,
         side=side.side,
-        discogs_id=side.release_id,
-        title=None if release is None else release.title,
-        artist=None if release is None else release.artist,
-        cover_image=None if release is None else release.cover_image,
+        # The history names a record that has since left the collection.
+        release=side.release if owned is None else owned.info(),
         ended_early=side.ended_early,
         past_midnight=side.ended_at is not None
         and local_day(side.started_at, None) != local_day(side.ended_at, None),
@@ -163,10 +154,4 @@ def _suggested(
     release = suggestion.release if owned is None else owned.info()
     if release is None:
         return None
-    return SuggestedAnswer(
-        discogs_id=release.discogs_id,
-        title=release.title,
-        artist=release.artist,
-        cover_image=release.cover_image,
-        in_collection=owned is not None,
-    )
+    return SuggestedAnswer(release=release, in_collection=owned is not None)

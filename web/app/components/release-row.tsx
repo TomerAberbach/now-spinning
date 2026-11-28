@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
+import type { ReleaseInfo } from '../api/answers.ts'
 import { ROW } from './classes.ts'
 import { Cover } from './cover.tsx'
 
@@ -8,12 +9,7 @@ export const ReleaseRow = ({
   release,
   children,
 }: {
-  release: {
-    discogs_id: number
-    title: string
-    artist: string | null
-    cover_image: string | null
-  }
+  release: ReleaseInfo
   children?: ReactNode
 }) => (
   <li>
