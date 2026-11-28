@@ -78,9 +78,23 @@ test(`a day is jumped to in the timeline`, async ({ page }) => {
     .first()
     .click()
 
+  await expect(page.getByRole(`dialog`)).toBeHidden()
   await expect(page).toHaveURL(/to=\d{4}-\d\d-\d\d/u)
   await page.getByRole(`button`, { name: `Back to the newest` }).click()
   await expect(page).not.toHaveURL(/to=/u)
+})
+
+test(`the calendar offers only the days with a record on`, async ({ page }) => {
+  await page.goto(`/history`)
+  await page.getByRole(`button`, { name: `Jump to a date` }).click()
+  await expect(
+    page.getByRole(`button`, { name: `Earlier month` }),
+  ).toBeVisible()
+  const days = page.getByRole(`dialog`).getByRole(`gridcell`)
+
+  await expect(
+    days.getByRole(`button`, { disabled: true }).first(),
+  ).toBeVisible()
 })
 
 test(`the level heard is drawn in the audio sheet`, async ({ page }) => {
