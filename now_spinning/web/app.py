@@ -18,6 +18,7 @@ from .guard import Guard, own_hosts
 from .install import Install
 from .live import LiveFeed
 from .panel import panel_routes
+from .previews import Previews
 from .relay import Unreachable
 
 
@@ -37,7 +38,7 @@ def build_app(config: Config) -> ASGIApp:
     app = Starlette(
         routes=[
             Route("/api/live", live),
-            *panel_routes(control),
+            *panel_routes(control, Previews(config, install)),
             *collection_routes(install),
             *change_routes(control),
         ],

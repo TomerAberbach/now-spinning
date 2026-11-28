@@ -37,6 +37,12 @@ process cannot be reached. Every client shares one watch of that process.
 with, from the listening process. It is 404 before the first paint, 409 where
 the panel is off, and 503 where the listening process does not answer.
 
+`GET /api/panel/previews/{slot}` answers with a PNG of an idle screen as it
+would be painted now, drawn here from the install's files. `X-Sparse` is `true`
+where the rotation would pass the screen over. It is 404 where the screen has
+nothing to show, and 501 without the `eink` extra. A company not yet placed is
+left off the map, because the listening process looks companies up.
+
 ## The collection
 
 | Request                    | What it answers                                                                   |
@@ -87,11 +93,21 @@ or the `web` extra is missing.
 - `now_spinning/web/install.py`: the history and the collection, as they are now
 - `now_spinning/web/collection.py`: the collection and one release
 - `now_spinning/collection/reader.py`: the collection another process keeps
+  \<<\<<\<<< yzmuyork 319a771c "Build the idle screens over any places" (rebased
+  revision)
 
 > > > > > > > qnvlvtmy 5e8769b9 "Answer the collection on the web" (rebased
 > > > > > > > revision)
 
-- `now_spinning/web/panel.py`: the panel's picture
+- `now_spinning/web/panel.py`: the panel's picture ||||||| yzmuyork 319a771c
+  "Build the idle screens over any places" (rebased revision)
+- `now_spinning/web/panel.py`: the panel's picture =======
+- `now_spinning/web/panel.py`: the panel's picture and previews
+- `now_spinning/web/previews.py`: the idle screens drawn for a preview
+
+> > > > > > > uvyrzzkv a1a7659c "Preview the idle screens on the web" (rebased
+> > > > > > > revision)
+
 - `now_spinning/web/relay.py`: waiting on the listening process
 
 > > > > > > > mmntssxy d97da328 "Show the panel's picture on the web" (rebased

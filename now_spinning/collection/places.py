@@ -129,6 +129,16 @@ class Places(ABC):
         ...
 
 
+class CachedPlaces(Places):
+    """The places a cache file held when this was built, and no others: the
+    process that keeps the file looks companies up."""
+
+    async def places(
+        self, companies: Iterable[Company], *, bounded: bool = True
+    ) -> dict[int, Place]:
+        return self.known(companies)
+
+
 class PlaceLocator(Places):
     def __init__(
         self,
