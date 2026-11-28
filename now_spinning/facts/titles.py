@@ -23,7 +23,7 @@ def shared_with_collection(
     tracks: Iterable[Track], releases: Sequence[Release]
 ) -> tuple[Track, Release] | None:
     for track in tracks:
-        if not is_distinctive(track.title):
+        if not _is_distinctive(track.title):
             continue
         for release in releases:
             if any(same(track.title, other.title) for other in release.tracks):
@@ -31,7 +31,7 @@ def shared_with_collection(
     return None
 
 
-def is_distinctive(title: str) -> bool:
+def _is_distinctive(title: str) -> bool:
     folded = normalize(title)
     return len(folded) >= _MIN_SHARED and folded not in _GENERIC
 
