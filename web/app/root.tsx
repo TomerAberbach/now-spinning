@@ -3,7 +3,7 @@ import sansFont from '@fontsource/instrument-sans/files/instrument-sans-latin-40
 import type { ReactNode } from 'react'
 import { Links, Meta, Outlet, Scripts, ScrollRestoration } from 'react-router'
 import type { Route } from './+types/root.ts'
-import { isNotFound } from './api/fetch-answer.ts'
+import { hasStatus } from './api/fetch-answer.ts'
 import stylesheet from './app.css?url'
 import { QUIET_BUTTON } from './components/classes.ts'
 import { Empty, Skeleton } from './components/notices.tsx'
@@ -58,7 +58,9 @@ export const HydrateFallback = () => (
 )
 
 export const ErrorBoundary = ({ error }: Route.ErrorBoundaryProps) => (
-  <LiveProvider>{isNotFound(error) ? <NotFound /> : <Failed />}</LiveProvider>
+  <LiveProvider>
+    {hasStatus(error, 404) ? <NotFound /> : <Failed />}
+  </LiveProvider>
 )
 
 const Failed = () => (

@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +15,9 @@ from tests.fakes import history_listen, history_playback
 from tests.web.clients import client_of
 
 NOW = datetime.now(UTC)
+TODAY = NOW.astimezone().date()
+FORTY_DAYS_AGO = TODAY - timedelta(40)
+BEGAN = (NOW - timedelta(days=400, minutes=30)).astimezone().date()
 EVANS = (Personnel("Bill Evans", "Piano"),)
 BLUE = Release(
     1,
@@ -43,7 +46,7 @@ async def test_the_stats_count_what_was_listened_to_in_the_range(
     play(tmp_path, BLUE, days_ago=2)
     play(tmp_path, DISCO, days_ago=1)
 
-    stats = (await range_of(tmp_path, first=day(10))).json()["stats"]
+    stats = (await range_of(tmp_path, first=f"{TODAY - timedelta(10)}")).json()["stats"]
 
     assert [(one["title"], one["plays"]) for one in stats["releases"]] == [
         ("Kind of Blue", 1),
@@ -56,14 +59,30 @@ async def test_the_stats_count_what_was_listened_to_in_the_range(
     assert [one["genre"] for one in stats["genres"]] == ["Jazz"]
 
 
-async def test_a_range_with_no_end_runs_from_the_historys_first_day_to_today(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("params", "first", "last"),
+    [
+        ({}, TODAY - timedelta(364), TODAY),
+        ({"days": "30"}, TODAY - timedelta(29), TODAY),
+        ({"days": "all"}, BEGAN, TODAY),
+        ({"days": "1000000000"}, BEGAN, TODAY),
+        ({"first": f"{FORTY_DAYS_AGO}"}, FORTY_DAYS_AGO, TODAY),
+        ({"first": f"{FORTY_DAYS_AGO}", "days": "30"}, FORTY_DAYS_AGO, TODAY),
+        (
+            {"last": f"{FORTY_DAYS_AGO}", "days": "2"},
+            FORTY_DAYS_AGO - timedelta(1),
+            FORTY_DAYS_AGO,
+        ),
+    ],
+)
+async def test_a_range_is_the_last_year_unless_other_days_are_asked_for(
+    tmp_path: Path, params: dict[str, str], first: date, last: date
 ) -> None:
-    play(tmp_path, BLUE, days_ago=40)
+    play(tmp_path, BLUE, days_ago=400)
 
-    stats = (await range_of(tmp_path)).json()["stats"]
+    stats = (await range_of(tmp_path, **params)).json()["stats"]
 
-    assert (stats["first"], stats["last"]) == (day(40), day(0))
+    assert (stats["first"], stats["last"]) == (f"{first}", f"{last}")
 
 
 async def test_a_range_is_cut_to_the_days_the_history_covers(tmp_path: Path) -> None:
@@ -79,7 +98,9 @@ async def test_a_range_is_cut_to_the_days_the_history_covers(tmp_path: Path) -> 
     [
         {"first": "soon"},
         {"first": "2026-02-01", "last": "2026-01-01"},
-        {"days": "30"},
+        {"days": "soon"},
+        {"days": "0"},
+        {"mood": "sad"},
     ],
 )
 async def test_a_range_of_no_days_is_refused(
@@ -99,6 +120,16 @@ async def test_a_range_outside_the_history_is_its_nearest_day(
     play(tmp_path, BLUE, days_ago=2)
 
     response = await range_of(tmp_path, first=first, last=last)
+
+    assert len(response.json()["stats"]["day_seconds"]) == 1
+
+
+async def test_a_history_begun_by_a_clock_ahead_is_counted_from_today(
+    tmp_path: Path,
+) -> None:
+    play(tmp_path, BLUE, days_ago=-3)
+
+    response = await range_of(tmp_path)
 
     assert len(response.json()["stats"]["day_seconds"]) == 1
 
@@ -148,11 +179,6 @@ def play(directory: Path, release: Release, *, days_ago: int) -> None:
     history = directory / "history"
     write_listen(history, history_listen(release.info(), began, ended))
     write_playback(history, history_playback(release.info(), began, ended))
-
-
-def day(days_ago: int) -> str:
-    at = NOW - timedelta(days=days_ago, minutes=30 if days_ago else 0)
-    return at.astimezone().date().isoformat()
 
 
 async def range_of(directory: Path, **params: str) -> httpx2.Response:

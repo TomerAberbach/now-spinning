@@ -4,7 +4,7 @@ import type {
   ReleaseAnswer,
   TrackAnswer,
 } from '../api/answers.ts'
-import { fetchAnswer, isNotFound } from '../api/fetch-answer.ts'
+import { fetchAnswer, hasStatus } from '../api/fetch-answer.ts'
 import { QUIET_BUTTON, ROW } from '../components/classes.ts'
 import { Cover } from '../components/cover.tsx'
 import { Empty, Note } from '../components/notices.tsx'
@@ -149,7 +149,7 @@ const Record = ({ loaderData: { release, land } }: Route.ComponentProps) => {
 export default Record
 
 export const ErrorBoundary = ({ error }: Route.ErrorBoundaryProps) => {
-  if (!isNotFound(error)) {
+  if (!hasStatus(error, 404)) {
     throw error
   }
   return (

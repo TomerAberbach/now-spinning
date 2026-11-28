@@ -91,17 +91,26 @@ It is advice: nothing is written, so asking holds no record back later.
 
 ## Stats
 
-| Request                         | What it answers                                                                                            |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `GET /api/stats?first=…&last=…` | What was listened to over the days from the first through the last: by day, hour, decade, genre and record |
-| `GET /api/stats/connections`    | The names credited on more than one record                                                                 |
-| `GET /api/stats/origins`        | Where each record was made, as far as the companies' places are known                                      |
-| `GET /api/stats/land`           | The land and borders the map of them is drawn on                                                           |
-| `GET /api/stats/traces`         | The tracks heard in each of the newest 20 journals that hold any                                           |
+| Request                      | What it answers                                                                                            |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `GET /api/stats`             | What was listened to over the days from the first through the last: by day, hour, decade, genre and record |
+| `GET /api/stats/connections` | The names credited on more than one record                                                                 |
+| `GET /api/stats/origins`     | Where each record was made, as far as the companies' places are known                                      |
+| `GET /api/stats/land`        | The land and borders the map of them is drawn on                                                           |
+| `GET /api/stats/traces`      | The tracks heard in each of the newest 20 journals that hold any                                           |
 
 They are counted by the code the panel's screens are, so the two agree over the
-same days. A range with no first day begins with the history, one with no last
-day ends today, and either end outside the history is moved to its nearest day.
+same days. The range is chosen by its days, which are the machine's own:
+
+| Parameter          | What it does                                                        |
+| ------------------ | ------------------------------------------------------------------- |
+| `last=YYYY-MM-DD`  | Ends the range on a day, or today without it                        |
+| `first=YYYY-MM-DD` | Begins the range on a day                                           |
+| `days={n}`         | Counts that many days through the last, where no first is asked for |
+| `days=all`         | Begins the range with the history, where no first is asked for      |
+
+Without `first` or `days` it is 365 days. Either end outside the history is
+moved to its nearest day.
 
 ## Changes
 

@@ -1,11 +1,10 @@
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import type { IdleSlot, RangeAnswer, RangeStatsAnswer } from '../api/answers.ts'
-import { fetchAnswer } from '../api/fetch-answer.ts'
+import { fetchAnswer, hasStatus } from '../api/fetch-answer.ts'
 import { QUIET_BUTTON } from '../components/classes.ts'
 import { Empty } from '../components/notices.tsx'
 import { dayFrom, dayOf } from '../format/format.ts'
 import { RangePicker } from '../stats/range-picker.tsx'
-import { rangeQuery } from '../stats/range.ts'
 import {
   Clock,
   CollectionGrid,
@@ -20,9 +19,7 @@ import type { Route } from './+types/stat.ts'
 import NotFound from './not-found.tsx'
 
 export const clientLoader = ({ request }: Route.ClientLoaderArgs) =>
-  fetchAnswer<RangeAnswer>(
-    `/api/stats?${rangeQuery(new URL(request.url).searchParams, new Date())}`,
-  )
+  fetchAnswer<RangeAnswer>(`/api/stats${new URL(request.url).search}`)
 
 const Stat = ({
   loaderData: { stats },
@@ -44,6 +41,21 @@ const Stat = ({
     <NotFound />
   )
 export default Stat
+
+export const ErrorBoundary = ({ error, params }: Route.ErrorBoundaryProps) => {
+  if (!hasStatus(error, 400) || !isRanged(params.slot)) {
+    throw error
+  }
+  return (
+    <StatPage slot={params.slot}>
+      <Empty title='Those aren’t days to count over'>
+        <Link to={`/history/stats/${params.slot}`} className={QUIET_BUTTON}>
+          Show the last year
+        </Link>
+      </Empty>
+    </StatPage>
+  )
+}
 
 type RangedSlot = Exclude<IdleSlot, `connections` | `trace` | `origins`>
 

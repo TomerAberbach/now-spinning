@@ -5,8 +5,10 @@ import { SLOTS } from '../app/panel/slots.ts'
 // allows everything the pages load
 test.beforeEach(({ page }) => {
   page.on(`console`, message => {
-    const missesPicture = message.location().url.includes(`/api/panel/`)
-    if (message.type() === `error` && !missesPicture) {
+    const isRefusal = [`/api/panel/`, `/api/stats?days=none`].some(path =>
+      message.location().url.includes(path),
+    )
+    if (message.type() === `error` && !isRefusal) {
       throw new Error(message.text())
     }
   })
@@ -196,6 +198,13 @@ test(`a link focused from the keyboard is ringed`, async ({ page }) => {
   const focused = page.getByRole(`link`, { name: `Stats` })
   await expect(focused).toBeFocused()
   await expect(focused).not.toHaveCSS(`box-shadow`, `none`)
+})
+
+test(`a range of no days offers the last year`, async ({ page }) => {
+  await page.goto(`/history/stats/listening?days=none`)
+  await page.getByRole(`link`, { name: `Show the last year` }).click()
+
+  await expect(page.getByRole(`radio`, { name: `Year` })).toBeChecked()
 })
 
 for (const path of [`/nowhere`, `/history/stats/nowhere`]) {

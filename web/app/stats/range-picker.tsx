@@ -4,8 +4,13 @@ import { useSearchParams } from 'react-router'
 import { BUTTON, CHIP, INPUT } from '../components/classes.ts'
 import { Sheet } from '../components/sheet.tsx'
 import { isoDay } from '../format/format.ts'
-import { PRESETS } from './range.ts'
 
+const YEAR = `year`
+const PRESETS = [
+  { id: `30`, text: `30 days` },
+  { id: YEAR, text: `Year` },
+  { id: `all`, text: `All` },
+] as const
 const CUSTOM = `custom`
 
 /** Chooses the days a page counts over, kept in its address */
@@ -18,7 +23,8 @@ export const RangePicker = ({
 }) => {
   const [params, setParams] = useSearchParams()
   const [isOpen, setIsOpen] = useState(false)
-  const chosen = params.has(`first`) ? CUSTOM : (params.get(`days`) ?? `365`)
+  const isCustom = params.has(`first`) || params.has(`last`)
+  const chosen = isCustom ? CUSTOM : (params.get(`days`) ?? YEAR)
   return (
     <>
       <ToggleButtonGroup
@@ -30,7 +36,9 @@ export const RangePicker = ({
           if (key === CUSTOM || key === chosen) {
             setIsOpen(chosen === CUSTOM || key === CUSTOM)
           } else {
-            setParams({ days: String(key) }, { replace: true })
+            setParams(key === YEAR ? {} : { days: String(key) }, {
+              replace: true,
+            })
           }
         }}
         className='flex flex-wrap gap-2'

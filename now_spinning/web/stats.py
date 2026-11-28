@@ -3,10 +3,11 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict
 from collections.abc import Iterable
-from datetime import UTC, date, datetime, tzinfo
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.requests import Request
 from starlette.responses import FileResponse, Response
 from starlette.routing import Route
@@ -39,9 +40,11 @@ class RangeQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     first: date | None = None
-    """None for the day the history began."""
+    """None for what ``days`` makes it."""
     last: date | None = None
     """None for today."""
+    days: Annotated[int, Field(gt=0)] | Literal["all"] = 365
+    """How many there are through the last, where no first is asked for."""
 
 
 class ReleaseStats(BaseModel):
@@ -194,10 +197,17 @@ def _days(query: RangeQuery, began_at: datetime, now: datetime) -> DayRange:
     """Within the days the history covers, so a range is never longer than
     there is anything to say of. One wholly outside them is the nearest day of
     theirs to it."""
-    began, today = local_day(began_at, _ZONE), local_day(now, _ZONE)
-    first = min(max(query.first or began, began), today)
-    last = max(min(query.last or today, today), first)
-    return DayRange(first, last)
+    today = local_day(now, _ZONE)
+    # The clock may have been ahead when the history began.
+    began = min(local_day(began_at, _ZONE), today)
+    last = min(max(query.last or today, began), today)
+    if query.first is not None:
+        return DayRange(min(max(query.first, began), last), last)
+    covered = DayRange(began, last)
+    if query.days == "all":
+        return covered
+    count = min(query.days, covered.count)
+    return DayRange(last - timedelta(days=count - 1), last)
 
 
 _ZONE: tzinfo | None = None

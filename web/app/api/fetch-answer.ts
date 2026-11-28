@@ -14,6 +14,6 @@ export const fetchAnswer = async <Answer>(
   return (await response.json()) as Answer
 }
 
-export const isNotFound = (error: unknown): boolean =>
+export const hasStatus = (error: unknown, status: number): boolean =>
   (isRouteErrorResponse(error) || error instanceof Response) &&
-  error.status === 404
+  error.status === status
