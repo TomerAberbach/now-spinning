@@ -780,10 +780,6 @@ class _AudibleClock:
         self._since = None
         self._last_at = None
 
-    def reset(self) -> None:
-        self._end_run()
-        self._quiet_seen = False
-
     @property
     def since(self) -> float | None:
         return self._since
