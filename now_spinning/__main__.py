@@ -41,7 +41,7 @@ from .audio.recorder import (
 )
 from .audio.source import AudioSource, AudioStalledError
 from .clock import utc_now
-from .collection import build_collection, durations_report, musicbrainz
+from .collection import build_collection, durations_report
 from .collection.collection import Collection
 from .collection.live import LiveCollection
 from .collection.places import PlaceLocator
@@ -387,7 +387,6 @@ async def _fetch_and_run(
     fetch_request: _FullFetchRequest,
     identifier: Identifier,
 ) -> None:
-    musicbrainz_pacer = musicbrainz.new_pacer()
     async with notifier.starting_slowly():
         built = await stop_request.unless_requested(
             build_collection(
@@ -395,7 +394,6 @@ async def _fetch_and_run(
                 config.musicbrainz,
                 config.cache_dir,
                 config.secrets,
-                musicbrainz_pacer=musicbrainz_pacer,
             )
         )
     if built is None:

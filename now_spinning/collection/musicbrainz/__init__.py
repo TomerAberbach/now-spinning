@@ -24,27 +24,24 @@ from .documents import (
     works_query,
 )
 
-__all__ = ["MusicBrainzSource", "new_pacer"]
-
-
-def new_pacer() -> Pacer:
-    """MusicBrainz paces the address as one, so every source of one process is
-    handed the same pacer."""
-    return Pacer(RATE_LIMIT)
+__all__ = ["MusicBrainzSource"]
 
 
 class MusicBrainzSource(WorkSource):
     """The connection is held open for the source's lifetime, and ``aclose``
-    releases it."""
+    releases it. MusicBrainz paces the address as one, so every source of one
+    process is handed the same ``pacer``."""
 
     def __init__(
         self,
         config: MusicBrainzConfig,
         *,
-        pacer: Pacer,
+        pacer: Pacer | None = None,
         transport: httpx2.AsyncBaseTransport | None = None,
     ):
-        self._api = MusicBrainzApi(config, transport=transport, pacer=pacer)
+        self._api = MusicBrainzApi(
+            config, transport=transport, pacer=pacer or Pacer(RATE_LIMIT)
+        )
 
     async def works_named(self, title: str) -> WorkSearch:
         count, works = parse_work_search(
