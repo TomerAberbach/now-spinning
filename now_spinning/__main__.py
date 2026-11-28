@@ -6,11 +6,11 @@ import logging
 import os
 import signal
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from contextlib import AsyncExitStack, aclosing
 from datetime import datetime
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from pydantic import ValidationError
 
@@ -50,6 +50,7 @@ from .collection.live import LiveCollection
 from .collection.places import PlaceLocator
 from .config import Config, load_config
 from .control import (
+    ControlClient,
     ControlServer,
     NoJournal,
     NotListening,
@@ -61,14 +62,6 @@ from .control import (
     ScreenReply,
     ScreenShown,
     ScreenUnqueued,
-    request_next_screen,
-    request_queue_screen,
-    request_recording,
-    request_renewal,
-    request_set_screen,
-    request_snapshot,
-    request_unqueue_screen,
-    request_watch,
 )
 from .identify import build_identifier
 from .identify.identification import Identifier
@@ -118,41 +111,29 @@ def main(argv: list[str] | None = None) -> int:
         # Starting again would read the same configuration.
         print(f"The config is wrong: {_in_one_line(error)}", file=sys.stderr)
         return os.EX_CONFIG
+    control_socket = config.control_socket
+    control = ControlClient(control_socket)
     match args:
         case Web(config_path=config_path):
             return _web(config, config_path)
         case DurationsReport(verbose=verbose):
             return _durations_report(config, verbose)
         case Record(record_s=record_s):
-            return _record(config.control_socket, record_s)
+            return _asked(control_socket, _record(control, record_s))
         case Snapshot(journal=journal_name):
-            return _snapshot(config.control_socket, journal_name)
+            return _snapshot(_asked(control_socket, control.snapshot()), journal_name)
         case Watch():
-            return _watch(config.control_socket)
+            return _watch(control_socket, control)
         case Renew(renewable=renewable):
-            return _renewing(
-                _asked(
-                    config.control_socket, lambda path: request_renewal(path, renewable)
-                )
-            )
+            return _renewing(_asked(control_socket, control.renew(renewable)))
         case NextScreen():
-            return _screen_shown(_asked(config.control_socket, request_next_screen))
+            return _screen_shown(_asked(control_socket, control.next_screen()))
         case SetScreen(slot=slot):
-            return _screen_shown(
-                _asked(
-                    config.control_socket, lambda path: request_set_screen(path, slot)
-                )
-            )
+            return _screen_shown(_asked(control_socket, control.set_screen(slot)))
         case QueueScreen(slot=slot):
-            return _queue_answered(
-                _asked(
-                    config.control_socket, lambda path: request_queue_screen(path, slot)
-                )
-            )
+            return _queue_answered(_asked(control_socket, control.queue_screen(slot)))
         case UnqueueScreen():
-            return _queue_answered(
-                _asked(config.control_socket, request_unqueue_screen)
-            )
+            return _queue_answered(_asked(control_socket, control.unqueue_screen()))
         case Run() as run:
             return asyncio.run(_main(run, config))
 
@@ -217,16 +198,11 @@ def _durations_report(config: Config, verbose: bool) -> int:
     return 0
 
 
-def _record(control_socket: Path, record_s: float) -> int:
-    try:
-        for reply in request_recording(control_socket, record_s):
+async def _record(control: ControlClient, record_s: float) -> int:
+    async with aclosing(control.record(record_s)) as replies:
+        async for reply in replies:
             if (status := _report(reply)) is not None:
                 return status
-    except NotListening as error:
-        return _unanswered(control_socket, error)
-    except (OSError, ValueError) as error:
-        print(f"The connection to the process broke ({error})", file=sys.stderr)
-        return 1
     print(
         "The process closed the connection before the recording was saved",
         file=sys.stderr,
@@ -255,17 +231,9 @@ def _report(reply: RecordingReply) -> int | None:
             return 1
 
 
-def _unanswered(control_socket: Path, error: NotListening) -> int:
-    print(
-        f"Nothing is taking requests at {control_socket} ({error}). "
-        "Is the service running?",
-        file=sys.stderr,
-    )
-    return 1
-
-
-def _snapshot(control_socket: Path, journal_name: str | None) -> int:
-    reply = _asked(control_socket, request_snapshot)
+def _snapshot(
+    reply: JournalSnapshot | NoJournal | int, journal_name: str | None
+) -> int:
     if isinstance(reply, int):
         return reply
     if isinstance(reply, NoJournal):
@@ -282,27 +250,23 @@ def _snapshot(control_socket: Path, journal_name: str | None) -> int:
     return 0
 
 
-def _watch(control_socket: Path) -> int:
+def _watch(control_socket: Path, control: ControlClient) -> int:
     try:
-        for live_state in request_watch(control_socket):
+        return _asked(control_socket, _print_live_states(control))
+    except KeyboardInterrupt:
+        return 0
+
+
+async def _print_live_states(control: ControlClient) -> int:
+    async with aclosing(control.watch()) as live_states:
+        async for live_state in live_states:
             try:
                 print(json.dumps(live_state), flush=True)
             except BrokenPipeError:
                 # Python flushes stdout again at exit, which would raise again.
                 os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
                 break
-    except KeyboardInterrupt:
-        pass
-    except NotListening as error:
-        return _unanswered(control_socket, error)
-    except (OSError, ValueError) as error:
-        return _broken(error)
     return 0
-
-
-def _broken(error: Exception) -> int:
-    print(f"The connection to the process broke ({error})", file=sys.stderr)
-    return 1
 
 
 def _renewing(reply: RenewalReply | int) -> int:
@@ -329,11 +293,6 @@ def _screen_shown(reply: ScreenReply | int) -> int:
             return 1
 
 
-_Reply = TypeVar(
-    "_Reply", JournalSnapshot | NoJournal, ScreenReply, QueueReply, RenewalReply
-)
-
-
 def _queue_answered(reply: QueueReply | int) -> int:
     if isinstance(reply, int):
         return reply
@@ -352,15 +311,24 @@ def _queue_answered(reply: QueueReply | int) -> int:
     return 0
 
 
-def _asked(control_socket: Path, request: Callable[[Path], _Reply]) -> _Reply | int:
-    """The running process's one reply to ``request``, or the exit status of
-    a request it never answered."""
+_Answer = TypeVar("_Answer")
+
+
+def _asked(control_socket: Path, asking: Coroutine[Any, Any, _Answer]) -> _Answer | int:
+    """What ``asking`` the running process answers, or the exit status of a
+    request it never answered."""
     try:
-        return request(control_socket)
+        return asyncio.run(asking)
     except NotListening as error:
-        return _unanswered(control_socket, error)
+        print(
+            f"Nothing is taking requests at {control_socket} ({error}). "
+            "Is the service running?",
+            file=sys.stderr,
+        )
+        return 1
     except (OSError, ValueError) as error:
-        return _broken(error)
+        print(f"The connection to the process broke ({error})", file=sys.stderr)
+        return 1
 
 
 async def _main(run: Run, config: Config) -> int:

@@ -10,11 +10,11 @@ import json
 import os
 import socket
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Self
+from typing import Any, Self, TypeVar
 
 from . import journal
 from .audio.recorder import (
@@ -376,81 +376,7 @@ _REQUEST_GRACE_S = 5.0
 sends nothing cannot hold the server open at exit."""
 
 
-def request_recording(path: Path, record_s: float) -> Iterator[RecordingReply]:
-    return (_recording_reply(reply) for reply in _request(path, {"record_s": record_s}))
-
-
-def _recording_reply(reply: Reply) -> RecordingReply:
-    if not isinstance(
-        reply, RecordingStarted | RecordingSaved | RecordingFailed | RecordingRefused
-    ):
-        raise ValueError(f"not a recording reply: {reply}")
-    return reply
-
-
-def request_snapshot(path: Path) -> JournalSnapshot | NoJournal:
-    reply = _single_reply(path, {"snapshot": True})
-    if not isinstance(reply, JournalSnapshot | NoJournal):
-        raise ValueError(f"not a snapshot: {reply}")
-    return reply
-
-
-def request_renewal(path: Path, renewable: Renewable) -> RenewalReply:
-    return _as_renewal_reply(_single_reply(path, {"renew": renewable}))
-
-
-def request_watch(path: Path) -> Iterator[dict[str, Any]]:
-    """The state now and at each change, until the process stops."""
-    return (_live(reply) for reply in _request(path, {"watch": True}))
-
-
-def _live(reply: Reply) -> dict[str, Any]:
-    if not isinstance(reply, LiveUpdate):
-        raise ValueError(f"not a live state: {reply}")
-    return reply.raw
-
-
-def request_next_screen(path: Path) -> ScreenReply:
-    return _as_screen_reply(_single_reply(path, {"next_screen": True}))
-
-
-def request_set_screen(path: Path, slot: IdleSlot) -> ScreenReply:
-    return _as_screen_reply(_single_reply(path, {"set_screen": slot}))
-
-
-def request_queue_screen(path: Path, slot: IdleSlot) -> QueueReply:
-    return _as_queue_reply(_single_reply(path, {"queue_screen": slot}))
-
-
-def request_unqueue_screen(path: Path) -> QueueReply:
-    return _as_queue_reply(_single_reply(path, {"unqueue_screen": True}))
-
-
-def _as_renewal_reply(reply: Reply) -> RenewalReply:
-    if not isinstance(reply, RenewalStarted | RenewalRefused):
-        raise ValueError(f"not a renewal reply: {reply}")
-    return reply
-
-
-def _as_queue_reply(reply: Reply) -> QueueReply:
-    if not isinstance(reply, ScreenQueued | ScreenUnqueued | ScreenRefused):
-        raise ValueError(f"not a queue reply: {reply}")
-    return reply
-
-
-def _as_screen_reply(reply: Reply) -> ScreenReply:
-    if not isinstance(reply, ScreenShown | ScreenRefused):
-        raise ValueError(f"not a screen reply: {reply}")
-    return reply
-
-
-def _single_reply(path: Path, request: dict[str, Any]) -> Reply:
-    for reply in _request(path, request):
-        return reply
-    raise ValueError(_UNANSWERED)
-
-
-_UNANSWERED = "the process closed the connection without a reply"
+_Kind = TypeVar("_Kind")
 
 
 class ControlClient:
@@ -460,40 +386,59 @@ class ControlClient:
     def __init__(self, path: Path):
         self._path = path
 
+    def record(self, record_s: float) -> AsyncGenerator[RecordingReply, None]:
+        """When the recording starts, and when it is saved."""
+        return self._replies(
+            {"record_s": record_s},
+            RecordingStarted,
+            RecordingSaved,
+            RecordingFailed,
+            RecordingRefused,
+        )
+
+    async def snapshot(self) -> JournalSnapshot | NoJournal:
+        return await self._reply({"snapshot": True}, JournalSnapshot, NoJournal)
+
     async def watch(self) -> AsyncGenerator[dict[str, Any], None]:
         """The state now and at each change, until the process stops."""
-        async with contextlib.aclosing(self._replies({"watch": True})) as replies:
-            async for reply in replies:
-                yield _live(reply)
+        async with contextlib.aclosing(
+            self._replies({"watch": True}, LiveUpdate)
+        ) as updates:
+            async for update in updates:
+                yield update.raw
 
     async def next_screen(self) -> ScreenReply:
-        return _as_screen_reply(await self._reply({"next_screen": True}))
+        return await self._reply({"next_screen": True}, ScreenShown, ScreenRefused)
 
     async def set_screen(self, slot: IdleSlot) -> ScreenReply:
-        return _as_screen_reply(await self._reply({"set_screen": slot}))
+        return await self._reply({"set_screen": slot}, ScreenShown, ScreenRefused)
 
     async def queue_screen(self, slot: IdleSlot) -> QueueReply:
-        return _as_queue_reply(await self._reply({"queue_screen": slot}))
+        return await self._reply(
+            {"queue_screen": slot}, ScreenQueued, ScreenUnqueued, ScreenRefused
+        )
 
     async def unqueue_screen(self) -> QueueReply:
-        return _as_queue_reply(await self._reply({"unqueue_screen": True}))
+        return await self._reply(
+            {"unqueue_screen": True}, ScreenQueued, ScreenUnqueued, ScreenRefused
+        )
 
     async def renew(self, renewable: Renewable) -> RenewalReply:
-        return _as_renewal_reply(await self._reply({"renew": renewable}))
+        return await self._reply({"renew": renewable}, RenewalStarted, RenewalRefused)
 
     async def picture(self) -> PanelPicture | ScreenRefused:
-        reply = await self._reply({"picture": True})
-        if not isinstance(reply, PanelPicture | ScreenRefused):
-            raise ValueError(f"not a picture: {reply}")
-        return reply
+        return await self._reply({"picture": True}, PanelPicture, ScreenRefused)
 
-    async def _reply(self, request: dict[str, Any]) -> Reply:
-        async with contextlib.aclosing(self._replies(request)) as replies:
+    async def _reply(self, request: dict[str, Any], *kinds: type[_Kind]) -> _Kind:
+        async with contextlib.aclosing(self._replies(request, *kinds)) as replies:
             async for reply in replies:
                 return reply
-        raise ValueError(_UNANSWERED)
+        raise ValueError("the process closed the connection without a reply")
 
-    async def _replies(self, request: dict[str, Any]) -> AsyncGenerator[Reply, None]:
+    async def _replies(
+        self, request: dict[str, Any], *kinds: type[_Kind]
+    ) -> AsyncGenerator[_Kind, None]:
+        """Raises ValueError for a reply of none of ``kinds``."""
         try:
             reader, writer = await asyncio.open_unix_connection(
                 self._path, limit=_REPLY_LIMIT
@@ -501,41 +446,24 @@ class ControlClient:
         except OSError as error:
             raise NotListening(*error.args) from error
         try:
-            writer.write(_encode_request(request))
+            writer.write(json.dumps(request).encode() + b"\n")
             await writer.drain()
             async for line in reader:
-                yield _decode(as_object(json.loads(line)))
+                reply = _decode(as_object(json.loads(line)))
+                if not isinstance(reply, kinds):
+                    raise ValueError(f"not a reply to {request}: {reply}")
+                yield reply
         finally:
             writer.transport.abort()
 
 
-_REPLY_LIMIT = 1 << 20
-"""Bytes in one reply's line."""
+_REPLY_LIMIT = 1 << 28
+"""Bytes in one reply's line. A snapshot's line is a whole journal, about 1 MB
+an hour of playing, and an idle process goes on adding to one for weeks."""
 
 
 class NotListening(OSError):
     """Nothing took the request at the socket's path."""
-
-
-def _request(path: Path, request: dict[str, Any]) -> Iterator[Reply]:
-    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        connection.connect(str(path))
-        connection.sendall(_encode_request(request))
-    except OSError as error:
-        connection.close()
-        raise NotListening(*error.args) from error
-    return _replies_on(connection)
-
-
-def _encode_request(request: dict[str, Any]) -> bytes:
-    return json.dumps(request).encode() + b"\n"
-
-
-def _replies_on(connection: socket.socket) -> Iterator[Reply]:
-    with connection, connection.makefile("r", encoding="utf-8") as replies:
-        for line in replies:
-            yield _decode(as_object(json.loads(line)))
 
 
 @dataclass(frozen=True)
