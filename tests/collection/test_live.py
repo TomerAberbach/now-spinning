@@ -12,7 +12,7 @@ from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.live import LiveCollection
 from now_spinning.collection.release import Release, Track
 from now_spinning.collection.source import WorkSearch
-from now_spinning.collection.work import Work, WorkCredit, WorkFacts, WorkName
+from now_spinning.collection.work import Work, WorkFacts, WorkName
 from now_spinning.collection.works import WorkCache, WorkLearning
 from now_spinning.config import DiscogsConfig
 from tests.collection.fakes import FakeReleaseSource, fetched
@@ -341,7 +341,7 @@ async def test_what_was_learned_is_laid_over_the_tracklist_when_the_pass_ends(
     config: DiscogsConfigAt,
 ) -> None:
     facts = WorkFacts(unambiguous=True, names=(WorkName("Uno", unambiguous=True),))
-    uno = Work(("One", "Uno"), (WorkCredit("Artist"),))
+    uno = Work(("One", "Uno"), ("Artist",))
     lookup = FakeWorkSource(
         {"One": WorkSearch((uno,), True), "Uno": WorkSearch((uno,), True)}, {}
     )

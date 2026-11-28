@@ -7,7 +7,6 @@ from now_spinning.collection.work import (
     FiledRelease,
     FiledTrack,
     Work,
-    WorkCredit,
     WorkFacts,
     WorkName,
 )
@@ -88,9 +87,7 @@ async def test_a_credit_in_another_script_matches_through_the_artists_names() ->
 
 
 async def test_the_credit_is_asked_about_once_however_many_works_are_filed() -> None:
-    strangers = tuple(
-        Work((NAUSICAA,), (WorkCredit(f"Composer {n}"),)) for n in range(20)
-    )
+    strangers = tuple(Work((NAUSICAA,), (f"Composer {n}",)) for n in range(20))
     lookup = _lookup(nausicaa=WorkSearch(strangers, complete=True))
 
     lookups = Lookups(lookup)
@@ -114,7 +111,7 @@ async def test_a_credited_namesake_ranked_first_is_passed_over() -> None:
 async def test_a_surname_filed_as_an_alias_stands_for_no_namesake() -> None:
     cpe = Work(
         names=("Solfeggietto",),
-        credits=(WorkCredit("Carl Philipp Emanuel Bach"),),
+        credits=("Carl Philipp Emanuel Bach",),
     )
     lookup = FakeWorkSource(
         {"Solfeggietto": WorkSearch((cpe,), complete=True)},
@@ -227,8 +224,8 @@ async def test_a_pass_learns_every_title_the_cache_lacks(tmp_path: Path) -> None
 
 NOW = datetime(2026, 9, 13, tzinfo=UTC)
 
-HISAISHI = WorkCredit(name="久石譲")
-HOSONO = WorkCredit(name="細野晴臣")
+HISAISHI = "久石譲"
+HOSONO = "細野晴臣"
 
 SUITE = Work(
     names=("風の谷のナウシカ", "Nausicaä of the Valley of the Wind"),

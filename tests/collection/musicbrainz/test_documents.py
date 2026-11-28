@@ -8,7 +8,7 @@ from now_spinning.collection.musicbrainz.documents import (
     phrase,
     works_query,
 )
-from now_spinning.collection.work import FiledRelease, FiledTrack, Work, WorkCredit
+from now_spinning.collection.work import FiledRelease, FiledTrack, Work
 from tests.collection.musicbrainz.fakes import (
     artist_document,
     release_document,
@@ -43,7 +43,7 @@ def test_a_work_document_becomes_its_names_and_its_writing_credits() -> None:
     assert works == (
         Work(
             names=("風の谷のナウシカ", "Nausicaä of the Valley of the Wind"),
-            credits=(WorkCredit(name="久石譲"),),
+            credits=("久石譲",),
         ),
     )
 
@@ -65,7 +65,7 @@ def test_a_lyricist_and_a_writer_are_credits() -> None:
         }
     )
 
-    assert [work.credits[0].name for work in works] == ["A", "B"]
+    assert [work.credits[0] for work in works] == ["A", "B"]
 
 
 def test_a_document_missing_its_id_is_left_out() -> None:

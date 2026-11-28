@@ -4,21 +4,17 @@ performances of, as MusicBrainz files them."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any
 
-
-@dataclass(frozen=True)
-class WorkCredit:
-    """One artist a work is credited to."""
-
-    name: str
+from ..files import as_array, as_object
 
 
 @dataclass(frozen=True)
 class Work:
     names: tuple[str, ...]
     """Every name the work is filed under, its title first."""
-    credits: tuple[WorkCredit, ...]
+    credits: tuple[str, ...]
+    """The name of each artist the work is credited to."""
 
 
 @dataclass(frozen=True)
@@ -65,20 +61,10 @@ class WorkFacts:
                 WorkName(
                     name=str(item["name"]), unambiguous=bool(item.get("unambiguous"))
                 )
-                for item in _objects(document.get("names"))
+                for item in map(as_object, as_array(document.get("names")))
                 if item.get("name")
             ),
         )
-
-
-def _objects(value: object) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        return []
-    return [
-        cast("dict[str, Any]", item)
-        for item in cast("list[object]", value)
-        if isinstance(item, dict)
-    ]
 
 
 @dataclass(frozen=True)

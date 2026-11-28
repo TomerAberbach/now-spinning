@@ -452,9 +452,7 @@ def _filed_under(work: Work, title: str) -> bool:
 
 
 def _credited_to(work: Work, credit_names: tuple[str, ...]) -> bool:
-    return any(
-        names_agree(work_credit.name, credit_names) for work_credit in work.credits
-    )
+    return any(names_agree(credit, credit_names) for credit in work.credits)
 
 
 def names_agree(name: str, names: tuple[str, ...]) -> bool:

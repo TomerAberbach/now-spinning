@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from ...files import as_array, as_object
-from ..work import FiledRelease, FiledTrack, Work, WorkCredit
+from ..work import FiledRelease, FiledTrack, Work
 
 
 def works_query(title: str) -> str:
@@ -39,8 +39,8 @@ def _work(document: dict[str, Any]) -> Work | None:
     )
 
 
-def _credits(document: dict[str, Any]) -> list[WorkCredit]:
-    credits: list[WorkCredit] = []
+def _credits(document: dict[str, Any]) -> list[str]:
+    credits: list[str] = []
     for relation in as_array(document.get("relations")):
         fields = as_object(relation)
         if fields.get("type") not in _WRITING_ROLES:
@@ -48,7 +48,7 @@ def _credits(document: dict[str, Any]) -> list[WorkCredit]:
         artist = as_object(fields.get("artist"))
         name = artist.get("name")
         if isinstance(artist.get("id"), str) and isinstance(name, str):
-            credits.append(WorkCredit(name=name))
+            credits.append(name)
     return credits
 
 
