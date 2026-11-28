@@ -54,7 +54,11 @@ fi
 scripts/sync-to-pi "$host" >/dev/null
 echo "Synced to $host."
 
-ssh "$host" "sudo systemctl restart now-spinning"
+ssh "$host" "set -e
+  sudo systemctl restart now-spinning
+  if systemctl is-enabled --quiet now-spinning-web 2>/dev/null; then
+    sudo systemctl restart now-spinning-web
+  fi"
 sleep 8
 
 # The paths are handed over as assignments so the Pi expands their ~, and the
@@ -76,5 +80,11 @@ case "$resolved" in
     echo "          Re-point it: uv tool install --force --editable $src" >&2
     exit 1 ;;
 esac
+if systemctl is-enabled --quiet now-spinning-web 2>/dev/null; then
+  web=$(systemctl is-active now-spinning-web || true)
+  echo "web:      $web"
+  [ "$web" = "active" ] ||
+    { echo "PROBLEM:  the web process is not active." >&2; exit 1; }
+fi
 [ "$active" = "active" ] || { echo "PROBLEM:  the service is not active." >&2; exit 1; }
 REMOTE

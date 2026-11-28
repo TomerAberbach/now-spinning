@@ -132,6 +132,8 @@ version = { attr = "now_spinning.__version__" }
 "now_spinning.notify.eink.draw" = ["fonts/*.ttf", "fonts/*.txt", "images/*.png"]
 # Discogs's credits list, which scripts/credit_roles.py refreshes.
 "now_spinning.facts" = ["roles.json"]
+# The frontend, which scripts/build-web builds.
+"now_spinning.web" = ["static/*", "static/assets/*"]
 
 [tool.setuptools.packages.find]
 include = ["now_spinning*"]

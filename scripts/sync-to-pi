@@ -15,11 +15,15 @@ source "$(dirname "$0")/pi-env"
 host="${1:-$pi_host}"
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 
+# Gitignored, so the filter below would leave it out.
+"$repo_root/scripts/build-web"
+
 rsync -av --delete \
+  --filter='+ /now_spinning/web/static/***' \
   --filter=':- .gitignore' \
   --exclude '.git' \
   --exclude '.jj' \
   "$repo_root/" "$host:$pi_src/"
 
 echo "Synced to $host:$pi_src/"
-echo "If the service is already installed, restart it: ssh $host sudo systemctl restart now-spinning"
+echo "If the service is already installed, restart it: ssh $host sudo systemctl restart now-spinning (and now-spinning-web)"

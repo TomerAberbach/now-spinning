@@ -72,9 +72,9 @@ if [ "$eink" -eq 1 ]; then
   overrides="$(mktemp)"
   trap 'rm -f "$overrides"' EXIT
   echo "RPi.GPIO; sys_platform == 'never'" >"$overrides"
-  uv tool install --force --overrides "$overrides" "${editable[@]}" "$spec[eink]"
+  uv tool install --force --overrides "$overrides" "${editable[@]}" "$spec[eink,web]"
 else
-  uv tool install --force "${editable[@]}" "$spec"
+  uv tool install --force "${editable[@]}" "$spec[web]"
 fi
 
 echo "==> Writing the config directory at $dir"
@@ -123,3 +123,8 @@ echo "       now-spinning service-unit |"
 echo "         sudo tee /etc/systemd/system/now-spinning.service"
 echo "       sudo systemctl daemon-reload"
 echo "       sudo systemctl enable --now now-spinning"
+echo "  6. Serve the web app, if you want it (set [web] enabled = true first):"
+echo "       now-spinning web-unit |"
+echo "         sudo tee /etc/systemd/system/now-spinning-web.service"
+echo "       sudo systemctl daemon-reload"
+echo "       sudo systemctl enable --now now-spinning-web"

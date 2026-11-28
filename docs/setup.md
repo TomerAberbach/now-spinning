@@ -213,7 +213,7 @@ To add the panel to an install made with `--no-eink`:
 
    ```bash
    echo "RPi.GPIO; sys_platform == 'never'" >/tmp/overrides.txt
-   uv tool install --force --overrides /tmp/overrides.txt "now-spinning[eink]"
+   uv tool install --force --overrides /tmp/overrides.txt "now-spinning[eink,web]"
    ```
 
    The override drops a package the driver library declares but never imports on
@@ -225,6 +225,20 @@ To add the panel to an install made with `--no-eink`:
 
 4. Set `[eink] enabled = true`.
 
+## 8. The web app
+
+The [web app](web.md) shows what is playing, the panel, the history and the
+collection to phones on the same network. Anyone on the network may use it. Set
+`[web] enabled = true`, then from the config directory:
+
+```bash
+now-spinning web-unit | sudo tee /etc/systemd/system/now-spinning-web.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now now-spinning-web
+```
+
+Open `http://now-spinning.local:8080` on a phone.
+
 ## Updating later
 
 On the Pi:
@@ -232,6 +246,7 @@ On the Pi:
 ```bash
 uv tool upgrade now-spinning
 sudo systemctl restart now-spinning
+sudo systemctl restart now-spinning-web   # where the web app is installed
 ```
 
 An upgrade leaves the config directory untouched, because the package holds no

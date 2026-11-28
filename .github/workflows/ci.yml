@@ -48,6 +48,42 @@ jobs:
       - name: Check
         run: scripts/check
 
+  web:
+    name: Frontend
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: web/.node-version
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+          package_json_file: web/package.json
+
+      - name: Install dependencies
+        run: |
+          uv sync
+          cd web && pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: cd web && pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: Check
+        run: scripts/check-web
+
   package:
     name: Package
     timeout-minutes: 15
@@ -62,8 +98,21 @@ jobs:
         with:
           enable-cache: true
 
+      - name: Install Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: web/.node-version
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+          package_json_file: web/package.json
+
       - name: Build
-        run: uv build
+        run: |
+          scripts/build-web
+          uv build
 
       # A release must install from an index alone: a dependency list free of
       # URLs, and a wheel holding the templates and the fonts. So this installs
@@ -79,10 +128,18 @@ jobs:
           # waveshare-epaper declares and never imports (see the eink extra).
           echo "RPi.GPIO; sys_platform == 'never'" >/tmp/overrides.txt
           uv pip install --python /tmp/install/bin/python \
-            --overrides /tmp/overrides.txt "$(echo dist/*.whl)[eink]"
+            --overrides /tmp/overrides.txt "$(echo dist/*.whl)[eink,web]"
           mkdir /tmp/config
           /tmp/install/bin/now-spinning init --config /tmp/config/config.toml
           /tmp/install/bin/now-spinning --config /tmp/config/config.toml service-unit
+
+      - name: Serve the frontend from the installed wheel
+        run: |
+          sed -i '/^\[web\]/,/^\[/ s/^enabled = false/enabled = true/' \
+            /tmp/config/config.toml
+          /tmp/install/bin/now-spinning --config /tmp/config/config.toml web &
+          curl --fail --silent --show-error --retry 15 --retry-all-errors \
+            --retry-delay 1 http://localhost:8080/ | grep --quiet "<script"
 
       - name: Render a card from the installed wheel
         run: |

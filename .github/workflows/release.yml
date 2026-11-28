@@ -12,23 +12,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Publish to PyPI
+  # Apart from the publishing, so no build dependency runs where a release can
+  # be published.
+  build:
+    name: Build
     timeout-minutes: 15
     runs-on: ubuntu-latest
-    environment: release
     permissions:
-      contents: write
-      # What the trusted publisher exchanges for a short-lived upload token.
-      id-token: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
+      - name: Install Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: web/.node-version
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+          package_json_file: web/package.json
+
       - name: Build
-        run: uv build
+        run: |
+          scripts/build-web
+          uv build
 
       # The tag and now_spinning.__version__ are written by hand in different
       # places, and a mismatch would publish a version nobody asked for.
@@ -39,11 +51,37 @@ jobs:
           test "$built" = "$expected" ||
             { echo "Tag $GITHUB_REF_NAME builds $built, expected $expected"; exit 1; }
 
+      - name: Keep what was built
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      # What the trusted publisher exchanges for a short-lived upload token.
+      id-token: write
+    steps:
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Fetch what was built
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
       - name: Publish
         run: uv publish
 
       - name: Create the GitHub release
         run: |
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
