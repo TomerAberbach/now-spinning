@@ -31,6 +31,20 @@ public address. No other origin may read an answer.
 the state now, then at each change. The state is `null` while the listening
 process cannot be reached. Every client shares one watch of that process.
 
+## Changes
+
+| Request                        | What it does                                           |
+| ------------------------------ | ------------------------------------------------------ |
+| `POST /api/panel/show/{slot}`  | Shows an idle screen now, as `set-screen` does         |
+| `POST /api/panel/queue/{slot}` | Queues an idle screen, as `queue-screen` does          |
+| `POST /api/panel/unqueue`      | Drops the queued idle screen, as `unqueue-screen` does |
+| `POST /api/renewals/{name}`    | Renews a cache, as `renew` does                        |
+
+The listening process takes each, so the rules are the command line's. A change
+it refuses is answered 409 with its reason, as is a screen to show while another
+is being shown. One it does not answer within a minute is answered 503, though
+it may still make the change.
+
 ## As a service
 
 `now-spinning web-unit` prints a systemd unit for the web process, as
@@ -44,6 +58,9 @@ or the `web` extra is missing.
 - `now_spinning/web/server.py`: the server and its limits
 - `now_spinning/web/app.py`: the routes
 - `now_spinning/web/guard.py`: the checks on every request
+- `now_spinning/web/changes.py`: the changes, relayed to the listening process
+- `now_spinning/web/answers.py`: the shape of an answer and a refusal
+- `now_spinning/web/relay.py`: waiting on the listening process
 - `now_spinning/web/live.py`: the one watch the clients share
 - `now_spinning/control.py`: `ControlClient`, which asks the listening process
 - `tests/web/`

@@ -371,10 +371,7 @@ def request_snapshot(path: Path) -> JournalSnapshot | NoJournal:
 
 
 def request_renewal(path: Path, renewable: Renewable) -> RenewalReply:
-    reply = _single_reply(path, {"renew": renewable})
-    if not isinstance(reply, RenewalStarted | RenewalRefused):
-        raise ValueError(f"not a renewal reply: {reply}")
-    return reply
+    return _as_renewal_reply(_single_reply(path, {"renew": renewable}))
 
 
 def request_watch(path: Path) -> Iterator[dict[str, Any]]:
@@ -404,6 +401,12 @@ def request_unqueue_screen(path: Path) -> QueueReply:
     return _as_queue_reply(_single_reply(path, {"unqueue_screen": True}))
 
 
+def _as_renewal_reply(reply: Reply) -> RenewalReply:
+    if not isinstance(reply, RenewalStarted | RenewalRefused):
+        raise ValueError(f"not a renewal reply: {reply}")
+    return reply
+
+
 def _as_queue_reply(reply: Reply) -> QueueReply:
     if not isinstance(reply, ScreenQueued | ScreenUnqueued | ScreenRefused):
         raise ValueError(f"not a queue reply: {reply}")
@@ -419,7 +422,10 @@ def _as_screen_reply(reply: Reply) -> ScreenReply:
 def _single_reply(path: Path, request: dict[str, Any]) -> Reply:
     for reply in _request(path, request):
         return reply
-    raise ValueError("the process closed the connection without a reply")
+    raise ValueError(_UNANSWERED)
+
+
+_UNANSWERED = "the process closed the connection without a reply"
 
 
 class ControlClient:
@@ -434,6 +440,24 @@ class ControlClient:
         async with contextlib.aclosing(self._replies({"watch": True})) as replies:
             async for reply in replies:
                 yield _live(reply)
+
+    async def set_screen(self, slot: IdleSlot) -> ScreenReply:
+        return _as_screen_reply(await self._reply({"set_screen": slot}))
+
+    async def queue_screen(self, slot: IdleSlot) -> QueueReply:
+        return _as_queue_reply(await self._reply({"queue_screen": slot}))
+
+    async def unqueue_screen(self) -> QueueReply:
+        return _as_queue_reply(await self._reply({"unqueue_screen": True}))
+
+    async def renew(self, renewable: Renewable) -> RenewalReply:
+        return _as_renewal_reply(await self._reply({"renew": renewable}))
+
+    async def _reply(self, request: dict[str, Any]) -> Reply:
+        async with contextlib.aclosing(self._replies(request)) as replies:
+            async for reply in replies:
+                return reply
+        raise ValueError(_UNANSWERED)
 
     async def _replies(self, request: dict[str, Any]) -> AsyncGenerator[Reply, None]:
         try:

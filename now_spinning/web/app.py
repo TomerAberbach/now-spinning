@@ -11,8 +11,11 @@ from starlette.types import ASGIApp
 
 from ..config import Config
 from ..control import ControlClient
+from .answers import Unknown, refused
+from .changes import change_routes
 from .guard import Guard, own_hosts
 from .live import LiveFeed
+from .relay import Unreachable
 
 
 def build_app(config: Config) -> ASGIApp:
@@ -30,9 +33,19 @@ def build_app(config: Config) -> ASGIApp:
     app = Starlette(
         routes=[
             Route("/api/live", live),
+            *change_routes(control),
         ],
+        exception_handlers={Unreachable: _unreachable, Unknown: _unknown},
         lifespan=lifespan,
     )
     # Around the whole app, because Starlette answers an error outside its own
     # middleware.
     return Guard(app, hosts=own_hosts() | {*config.web.hosts})
+
+
+async def _unreachable(_: Request, error: Exception) -> Response:
+    return refused(503, str(error))
+
+
+async def _unknown(_: Request, error: Exception) -> Response:
+    return refused(404, str(error))

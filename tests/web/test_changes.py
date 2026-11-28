@@ -1,0 +1,174 @@
+import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx2
+import pytest
+
+from now_spinning.audio.recorder import Recorder
+from now_spinning.control import (
+    ControlServer,
+    QueueReply,
+    ScreenControl,
+    ScreenQueued,
+    ScreenRefused,
+    ScreenReply,
+    ScreenShown,
+    ScreenUnqueued,
+)
+from now_spinning.idle_slot import IdleSlot
+from now_spinning.live_state import LiveObserver
+from now_spinning.progress import Report
+from now_spinning.renewal import Renewable, Renewals
+from tests.web.clients import client_of
+
+
+@pytest.fixture
+def socket_path(short_tmp_path: Path) -> Path:
+    return short_tmp_path / "control.sock"
+
+
+@pytest.mark.parametrize(
+    ("path", "answer"),
+    [
+        ("/api/panel/show/genres", {"showing": "genres"}),
+        ("/api/panel/queue/origins", {"queued": "origins", "replaced": "clock"}),
+        ("/api/panel/unqueue", {"unqueued": None}),
+        ("/api/renewals/places", {"renewing": "places"}),
+    ],
+)
+async def test_a_change_is_taken_by_the_listening_process(
+    socket_path: Path, path: str, answer: dict[str, str | None]
+) -> None:
+    async with listening(socket_path, ScriptedScreens()):
+        response = await posted(socket_path, path)
+
+    assert response.status_code == 200
+    assert response.json() == answer
+
+
+async def test_a_refused_change_is_answered_with_why(socket_path: Path) -> None:
+    screens = ScriptedScreens(refusing="a record is playing")
+
+    async with listening(socket_path, screens):
+        response = await posted(socket_path, "/api/panel/show/genres")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "a record is playing"}
+
+
+async def test_a_renewal_cooling_off_is_refused(socket_path: Path) -> None:
+    async with listening(socket_path, ScriptedScreens()):
+        await posted(socket_path, "/api/renewals/places")
+        response = await posted(socket_path, "/api/renewals/places")
+
+    assert response.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/api/panel/show/card", "/api/panel/queue/card", "/api/renewals/durations"],
+)
+async def test_a_change_of_no_known_name_reaches_nothing(
+    socket_path: Path, path: str
+) -> None:
+    response = await posted(socket_path, path)
+
+    assert response.status_code == 404
+
+
+async def test_a_change_with_no_process_listening_is_unavailable(
+    socket_path: Path,
+) -> None:
+    response = await posted(socket_path, "/api/panel/unqueue")
+
+    assert response.status_code == 503
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/api/panel/show/genres", "/api/panel/unqueue", "/api/renewals/places"],
+)
+async def test_a_change_takes_a_post_alone(socket_path: Path, path: str) -> None:
+    async with client_of(control_socket=socket_path) as http:
+        response = await http.get(path)
+
+    assert response.status_code == 405
+
+
+async def test_a_change_from_another_origin_is_refused(socket_path: Path) -> None:
+    async with listening(socket_path, screens := ScriptedScreens()):
+        async with client_of(control_socket=socket_path) as http:
+            response = await http.post(
+                "/api/panel/show/genres", headers={"Origin": "http://evil.example"}
+            )
+
+    assert response.status_code == 403
+    assert screens.shown == []
+
+
+class ScriptedScreens(ScreenControl):
+    def __init__(self, *, refusing: str | None = None):
+        self._refusing = refusing
+        self.shown: list[IdleSlot] = []
+
+    async def next_screen(self) -> ScreenReply:
+        raise AssertionError("the web app asks for no next screen")
+
+    async def set_screen(self, slot: IdleSlot) -> ScreenReply:
+        if self._refusing is not None:
+            return ScreenRefused(self._refusing)
+        self.shown.append(slot)
+        return ScreenShown(slot)
+
+    def queue_screen(self, slot: IdleSlot) -> QueueReply:
+        return ScreenQueued(slot, IdleSlot.CLOCK)
+
+    def unqueue_screen(self) -> QueueReply:
+        return ScreenUnqueued(None)
+
+
+@asynccontextmanager
+async def listening(
+    socket_path: Path, screens: ScreenControl
+) -> AsyncGenerator[None, None]:
+    async def renewed(_: Report) -> str | None:
+        return None
+
+    async with (
+        Renewals({Renewable.PLACES: renewed}, lambda _: None) as renewals,
+        ControlServer(
+            socket_path, Recorder(None), LiveObserver(), renewals, screens=screens
+        ),
+    ):
+        yield
+
+
+async def posted(socket_path: Path, path: str) -> httpx2.Response:
+    async with client_of(control_socket=socket_path) as http:
+        return await http.post(path)
+
+
+async def test_a_screen_to_show_while_another_is_shown_is_refused(
+    socket_path: Path,
+) -> None:
+    painting, painted = asyncio.Event(), asyncio.Event()
+
+    class SlowScreens(ScriptedScreens):
+        async def set_screen(self, slot: IdleSlot) -> ScreenReply:
+            painting.set()
+            await painted.wait()
+            return await super().set_screen(slot)
+
+    async with (
+        listening(socket_path, SlowScreens()),
+        client_of(control_socket=socket_path) as http,
+    ):
+        first = asyncio.create_task(http.post("/api/panel/show/genres"))
+        await painting.wait()
+        second = await http.post("/api/panel/show/clock")
+        painted.set()
+
+        assert (await first).status_code == 200
+        assert second.status_code == 409
