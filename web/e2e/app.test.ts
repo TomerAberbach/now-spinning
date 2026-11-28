@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { SLOTS } from '../app/panel/slots.ts'
 
 // A policy violation is logged as an error, so this also proves the policy
 // allows everything the pages load
@@ -197,11 +198,13 @@ test(`a link focused from the keyboard is ringed`, async ({ page }) => {
   await expect(focused).not.toHaveCSS(`box-shadow`, `none`)
 })
 
-test(`a page that doesn't exist says so`, async ({ page }) => {
-  await page.goto(`/nowhere`)
+for (const path of [`/nowhere`, `/history/stats/nowhere`]) {
+  test(`${path}, which doesn't exist, says so`, async ({ page }) => {
+    await page.goto(path)
 
-  await expect(page.getByText(`No such page`)).toBeVisible()
-})
+    await expect(page.getByText(`No such page`)).toBeVisible()
+  })
+}
 
 for (const path of [
   `/`,
@@ -212,16 +215,7 @@ for (const path of [
   `/pick`,
   `/data`,
   `/history/stats`,
-  `/history/stats/listening`,
-  `/history/stats/distance`,
-  `/history/stats/trace`,
-  `/history/stats/clock`,
-  `/history/stats/decades`,
-  `/history/stats/connections`,
-  `/history/stats/collection`,
-  `/history/stats/genres`,
-  `/history/stats/most_played`,
-  `/history/stats/origins`,
+  ...SLOTS.map(slot => `/history/stats/${slot}`),
 ]) {
   test(`${path} fits a 360 px screen`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 })

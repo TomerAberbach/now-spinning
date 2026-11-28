@@ -11,7 +11,7 @@ import { WhileHeard } from '../components/while-heard.tsx'
 import { timeOfDay } from '../format/format.ts'
 import { isPlaying } from '../live/connection.ts'
 import { PreviewSheet } from '../panel/preview-sheet.tsx'
-import { screenName, SLOTS } from '../panel/slots.ts'
+import { screenName, SCREENS, SLOTS } from '../panel/slots.ts'
 
 const Panel = () => (
   <Page title='Panel' isWide>
@@ -106,7 +106,7 @@ const PanelControls = ({
             </Note>
           ) : (
             <div className='grid grid-cols-2 gap-2.5 lg:grid-cols-3'>
-              {SLOTS.map(({ slot, name }) => (
+              {SLOTS.map(slot => (
                 <Button
                   key={slot}
                   onPress={() => {
@@ -115,7 +115,7 @@ const PanelControls = ({
                   }}
                   className='flex min-h-15 flex-col items-start justify-between gap-1.5 border border-line bg-white px-3 py-2.5 text-left focus-ring'
                 >
-                  {name}
+                  {SCREENS[slot].name}
                   <Badge slot={slot} panel={panel} />
                 </Button>
               ))}

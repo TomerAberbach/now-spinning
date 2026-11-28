@@ -6,7 +6,7 @@ import type { ChangeResult } from '../api/post-change.ts'
 import { BUTTON, QUIET_BUTTON } from '../components/classes.ts'
 import { Note, Skeleton } from '../components/notices.tsx'
 import { Sheet } from '../components/sheet.tsx'
-import { screenName } from './slots.ts'
+import { SCREENS } from './slots.ts'
 
 type Preview =
   | { state: `loading` }
@@ -41,8 +41,8 @@ export const PreviewSheet = ({
     onChanged(await postChange(`/api/panel/${change}/${slot}`))
   }
   return (
-    <Sheet title={screenName(slot)} isOpen onOpenChange={onClose}>
-      <PreviewPicture preview={preview} name={screenName(slot)} />
+    <Sheet title={SCREENS[slot].name} isOpen onOpenChange={onClose}>
+      <PreviewPicture preview={preview} name={SCREENS[slot].name} />
       {whyNotNow === null ? null : <p>{whyNotNow}</p>}
       <div className='grid grid-cols-2 gap-3'>
         <Button
@@ -63,7 +63,7 @@ export const PreviewSheet = ({
       <p className='text-muted'>
         {queued === null || queued === slot
           ? `Showing it flashes the panel. The rotation goes on from it.`
-          : `Show next replaces ${screenName(queued)}.`}
+          : `Show next replaces ${SCREENS[queued].name}.`}
       </p>
     </Sheet>
   )
