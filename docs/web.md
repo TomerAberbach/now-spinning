@@ -114,9 +114,9 @@ day ends today, and either end outside the history is moved to its nearest day.
 | `POST /api/renewals/{name}`    | Renews a cache, as `renew` does                        |
 
 The listening process takes each, so the rules are the command line's. A change
-it refuses is answered 409 with its reason, as is a screen to show while another
-is being shown. One it does not answer within a minute is answered 503, though
-it may still make the change.
+it makes is answered 204 with no body. One it refuses is answered 409 with its
+reason, as is a screen to show while another is being shown. One it does not
+answer within a minute is answered 503, though it may still make the change.
 
 ## As a service
 

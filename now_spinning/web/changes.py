@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 
-from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
@@ -19,26 +18,8 @@ from ..control import (
 )
 from ..idle_slot import IdleSlot
 from ..renewal import Renewable, RenewalRefused, RenewalReply, RenewalStarted
-from .answers import answered, named, refused
+from .answers import named, refused
 from .relay import relayed
-
-
-class Shown(BaseModel):
-    showing: str
-
-
-class Queued(BaseModel):
-    queued: IdleSlot
-    replaced: IdleSlot | None
-
-
-class Unqueued(BaseModel):
-    unqueued: IdleSlot | None
-    """None where nothing was queued."""
-
-
-class Renewing(BaseModel):
-    renewing: Renewable
 
 
 def change_routes(control: ControlClient) -> list[Route]:
@@ -85,13 +66,7 @@ async def _relayed(
     reply: Awaitable[ScreenReply | QueueReply | RenewalReply],
 ) -> Response:
     match await relayed(reply):
-        case ScreenShown(screen=screen):
-            return answered(Shown(showing=screen))
-        case ScreenQueued(slot=slot, replaced=replaced):
-            return answered(Queued(queued=slot, replaced=replaced))
-        case ScreenUnqueued(slot=slot):
-            return answered(Unqueued(unqueued=slot))
-        case RenewalStarted(renewable=renewable):
-            return answered(Renewing(renewing=renewable))
         case ScreenRefused(detail=detail) | RenewalRefused(detail=detail):
             return refused(409, detail)
+        case ScreenShown() | ScreenQueued() | ScreenUnqueued() | RenewalStarted():
+            return Response(status_code=204)

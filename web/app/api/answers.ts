@@ -440,14 +440,6 @@ export interface PersonnelAnswer {
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
- * via the `definition` "Queued".
- */
-export interface Queued {
-  queued: IdleSlot;
-  replaced: IdleSlot | null;
-}
-/**
- * This interface was referenced by `Answers`'s JSON-Schema
  * via the `definition` "RangeAnswer".
  */
 export interface RangeAnswer {
@@ -534,20 +526,6 @@ export interface SuggestedAfterAnswer {
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
- * via the `definition` "Renewing".
- */
-export interface Renewing {
-  renewing: Renewable;
-}
-/**
- * This interface was referenced by `Answers`'s JSON-Schema
- * via the `definition` "Shown".
- */
-export interface Shown {
-  showing: string;
-}
-/**
- * This interface was referenced by `Answers`'s JSON-Schema
  * via the `definition` "SideDuration".
  */
 export interface SideDuration {
@@ -613,11 +591,4 @@ export interface TraceLine {
  */
 export interface TracesAnswer {
   traces: TraceAnswer[];
-}
-/**
- * This interface was referenced by `Answers`'s JSON-Schema
- * via the `definition` "Unqueued".
- */
-export interface Unqueued {
-  unqueued: IdleSlot | null;
 }

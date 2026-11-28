@@ -31,23 +31,26 @@ def socket_path(short_tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("path", "answer"),
+    ("path", "change"),
     [
-        ("/api/panel/next", {"showing": "clock"}),
-        ("/api/panel/show/genres", {"showing": "genres"}),
-        ("/api/panel/queue/origins", {"queued": "origins", "replaced": "clock"}),
-        ("/api/panel/unqueue", {"unqueued": None}),
-        ("/api/renewals/places", {"renewing": "places"}),
+        ("/api/panel/next", "next screen"),
+        ("/api/panel/show/genres", "set genres"),
+        ("/api/panel/queue/origins", "queue origins"),
+        ("/api/panel/unqueue", "unqueue"),
+        ("/api/renewals/places", "renew places"),
     ],
 )
 async def test_a_change_is_taken_by_the_listening_process(
-    socket_path: Path, path: str, answer: dict[str, str | None]
+    socket_path: Path, path: str, change: str
 ) -> None:
-    async with listening(socket_path, ScriptedScreens()):
+    screens = ScriptedScreens()
+
+    async with listening(socket_path, screens):
         response = await posted(socket_path, path)
 
-    assert response.status_code == 200
-    assert response.json() == answer
+    assert response.status_code == 204
+    assert response.content == b""
+    assert screens.changes == [change]
 
 
 async def test_a_refused_change_is_answered_with_why(socket_path: Path) -> None:
@@ -107,27 +110,30 @@ async def test_a_change_from_another_origin_is_refused(socket_path: Path) -> Non
             )
 
     assert response.status_code == 403
-    assert screens.shown == []
+    assert screens.changes == []
 
 
 class ScriptedScreens(ScreenControl):
     def __init__(self, *, refusing: str | None = None):
         self._refusing = refusing
-        self.shown: list[IdleSlot] = []
+        self.changes: list[str] = []
 
     async def next_screen(self) -> ScreenReply:
+        self.changes.append("next screen")
         return ScreenShown(IdleSlot.CLOCK)
 
     async def set_screen(self, slot: IdleSlot) -> ScreenReply:
         if self._refusing is not None:
             return ScreenRefused(self._refusing)
-        self.shown.append(slot)
+        self.changes.append(f"set {slot}")
         return ScreenShown(slot)
 
     def queue_screen(self, slot: IdleSlot) -> QueueReply:
+        self.changes.append(f"queue {slot}")
         return ScreenQueued(slot, IdleSlot.CLOCK)
 
     def unqueue_screen(self) -> QueueReply:
+        self.changes.append("unqueue")
         return ScreenUnqueued(None)
 
     async def picture(self) -> PanelPicture:
@@ -136,9 +142,10 @@ class ScriptedScreens(ScreenControl):
 
 @asynccontextmanager
 async def listening(
-    socket_path: Path, screens: ScreenControl
+    socket_path: Path, screens: ScriptedScreens
 ) -> AsyncGenerator[None, None]:
     async def renewed(_: Report) -> str | None:
+        screens.changes.append("renew places")
         return None
 
     async with (
@@ -175,5 +182,5 @@ async def test_a_screen_to_show_while_another_is_shown_is_refused(
         second = await http.post("/api/panel/show/clock")
         painted.set()
 
-        assert (await first).status_code == 200
+        assert (await first).status_code == 204
         assert second.status_code == 409
