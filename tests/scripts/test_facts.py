@@ -3,8 +3,9 @@ import sys
 from pathlib import Path
 
 from now_spinning.collection.cache import JsonReleaseCache, release_cache_path
-from now_spinning.collection.places import Place, PlaceCache, place_cache_path
+from now_spinning.collection.places import PlaceCache, place_cache_path
 from now_spinning.collection.release import Company, Release, Track
+from now_spinning.place import Place
 from tests.collection.fakes import fetched
 from tests.paths import REPO_ROOT
 

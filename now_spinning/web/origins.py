@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from ..collection.places import Place, PlaceCache, place_cache_path
+from ..collection.places import PlaceCache, place_cache_path
 from ..collection.release import Release
 from ..config import Config
+from ..place import Place
 from ..stats.origins import Stage, making_companies, origins_of
 
 
@@ -16,11 +17,6 @@ class OriginAnswer(BaseModel):
 
 def place_cache(config: Config) -> PlaceCache:
     return PlaceCache(place_cache_path(config.cache_dir))
-
-
-def home_of(config: Config) -> Place | None:
-    home = config.home.location
-    return None if home is None else Place(*home)
 
 
 def origins_known(release: Release, places: PlaceCache) -> tuple[OriginAnswer, ...]:

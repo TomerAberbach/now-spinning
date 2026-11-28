@@ -268,10 +268,10 @@ collection cache is read, and nothing is looked up.
 - `now_spinning/notify/endings.py`: `EndingEnricher` attaches the fact to a
   settled `SideEnded` or `RecordEnded`, swallows a finder that raised, and
   journals the fact told once every answer for the ending is in.
-- `now_spinning/collection/places.py` and `geocode.py`: `Place`, `Geography`,
-  the haversine distance, the place cache (`places.json` in the cache
-  directory), `PlaceLocator`, which looks companies up and keeps the cache, and
-  `NominatimGeocoder`.
+- `now_spinning/place.py`: `Place`, `Geography` and the haversine distance.
+- `now_spinning/collection/places.py` and `geocode.py`: the place cache
+  (`places.json` in the cache directory), `PlaceLocator`, which looks companies
+  up and keeps the cache, and `NominatimGeocoder`.
 - `now_spinning/notify/history.py`: `HistorySink` writes the `fact` line from
   the ending it receives.
 - `now_spinning/history/lines.py` and `reader.py`: the `fact` history line and

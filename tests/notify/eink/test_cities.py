@@ -1,5 +1,5 @@
-from now_spinning.collection.places import Place
 from now_spinning.notify.eink.cities import City, city_as_far, listed_cities
+from now_spinning.place import Place
 
 HOME = Place(latitude=34.0522, longitude=-118.2437)
 """Los Angeles."""

@@ -8,8 +8,8 @@ import httpx2
 
 from ..files import as_array, as_object
 from ..http import open_client
+from ..place import Place
 from .pacing import Pacer, RateLimit
-from .places import Place
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

@@ -12,7 +12,6 @@ pytest.importorskip("PIL")
 
 from PIL.Image import Image
 
-from now_spinning.collection.places import Place
 from now_spinning.config import EinkConfig
 from now_spinning.history import History
 from now_spinning.notify.eink.idle import listening_screen
@@ -39,6 +38,7 @@ from now_spinning.notify.eink.screen import (
     last_played_after,
     screen_for,
 )
+from now_spinning.place import Place
 from now_spinning.playback import (
     Fact,
     NowPlayingSnapshot,

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-from ...collection.places import Place, km_between
+from ...place import Place, km_between
 
 CITIES_PATH = Path(__file__).parent / "cities.json"
 

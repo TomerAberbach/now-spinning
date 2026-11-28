@@ -18,6 +18,7 @@ now-spinning
 │   ├── renewal.py            # Renewals: a cache filled again on request, and its cool-off
 │   ├── progress.py           # Report: what long work tells how far it has gone
 │   ├── idle_slot.py          # IdleSlot: the idle rotation's cycle of slots, apart from its screens
+│   ├── place.py              # Place, and the distance from home
 │   ├── units.py              # How a distance is written: miles or kilometers
 │   ├── thread.py             # to_thread: blocking work on daemon threads; on_the_calling_thread
 │   │                         # is the one override, for an example replay
@@ -74,7 +75,7 @@ now-spinning
 │   │   ├── durations.py      # The observed-duration cache and overlay
 │   │   ├── work.py           # What a collection holds about works
 │   │   ├── works.py          # The work cache, learned from MusicBrainz
-│   │   ├── places.py         # Latitude and longitude of a company or of home
+│   │   ├── places.py         # Looking up where a company is, and the cache of it
 │   │   ├── geocode.py        # Resolving a company address to a place
 │   │   ├── pacing.py         # The spacing of requests to a service that counts them
 │   │   ├── discogs/          # The Discogs API alone, knowing nothing about matching

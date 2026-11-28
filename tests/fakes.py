@@ -34,7 +34,6 @@ from now_spinning.collection.collection import (
 )
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.geocode import Geocoder
-from now_spinning.collection.places import Place
 from now_spinning.collection.release import TrackRef
 from now_spinning.collection.source import ContactSource
 from now_spinning.config import Config, IdentifyConfig
@@ -50,6 +49,7 @@ from now_spinning.identify.identification import (
     Unrecognized,
 )
 from now_spinning.notify.sinks import EventDispatcher, EventSink
+from now_spinning.place import Place
 from now_spinning.playback import (
     Ending,
     Lifted,

@@ -9,8 +9,8 @@ from now_spinning.collection.geocode import (
     place_agrees,
 )
 from now_spinning.collection.pacing import Pacer
-from now_spinning.collection.places import Place
 from now_spinning.http import USER_AGENT, open_client
+from now_spinning.place import Place
 from tests.collection.fakes import NO_THROTTLE, VirtualTime, paced
 
 

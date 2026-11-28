@@ -4,8 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ..collection.places import Place
 from ..collection.release import PRESSED_BY, RECORDED_AT, Company, Release
+from ..place import Place
 
 
 class Stage(StrEnum):

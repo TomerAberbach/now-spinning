@@ -1,10 +1,10 @@
 import pytest
 
-from now_spinning.collection.places import Place
 from now_spinning.notify.eink.screen import (
     origin_texts,
     stage_label,
 )
+from now_spinning.place import Place
 from now_spinning.stats.origins import Origin, Stage
 
 HACKENSACK = Place(latitude=40.8845, longitude=-74.0578)

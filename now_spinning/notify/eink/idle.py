@@ -11,13 +11,14 @@ from typing import NamedTuple
 
 from ...clock import utc_now
 from ...collection.collection import Collection
-from ...collection.places import Place, Places
+from ...collection.places import Places
 from ...collection.release import (
     Company,
     Release,
 )
 from ...history import History, HistoryReader
 from ...idle_slot import IdleSlot, slots_from
+from ...place import Place
 from ...stats.clock import HOURS, likeliest_minute, seconds_by_hour, seconds_by_minute
 from ...stats.credits import in_order_of_release, shared_credits
 from ...stats.day_range import WEEK_DAYS, DayRange

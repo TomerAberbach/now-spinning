@@ -12,13 +12,13 @@ from starlette.responses import FileResponse, Response
 from starlette.routing import Route
 
 from ..clock import utc_now
-from ..collection.places import Place
 from ..collection.reader import CollectionRead
 from ..collection.release import Release
 from ..config import Config
 from ..history import History
 from ..history.lines import ListenLine, PlaybackLine
 from ..notify.eink.land import LAND_PATH
+from ..place import Place
 from ..stats.clock import seconds_by_hour, seconds_by_minute
 from ..stats.credits import in_order_of_release, shared_credits
 from ..stats.day_range import DayRange, local_day
@@ -32,7 +32,7 @@ from ..thread import to_thread
 from ..units import Units
 from .answers import answered, refused
 from .install import Install
-from .origins import OriginAnswer, home_of, origins_known, place_cache
+from .origins import OriginAnswer, origins_known, place_cache
 
 
 class RangeQuery(BaseModel):
@@ -320,7 +320,7 @@ def _origins(config: Config, read: CollectionRead, history: History) -> Response
     known = [(release, origins_known(release, places)) for release in played]
     return answered(
         OriginsAnswer(
-            home=home_of(config),
+            home=config.home.location,
             releases=tuple(
                 ReleaseOrigins(
                     discogs_id=release.discogs_id,

@@ -5,10 +5,11 @@ from datetime import datetime
 
 from .. import facts, journal, thread
 from ..collection.collection import Collection
-from ..collection.places import Geography, Place, PlaceLocator
+from ..collection.places import PlaceLocator
 from ..collection.release import Company, Release, by_id
 from ..history import History
 from ..journal import entries
+from ..place import Geography, Place
 from ..playback import Fact
 from ..units import Units
 

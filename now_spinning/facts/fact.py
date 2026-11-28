@@ -6,9 +6,9 @@ from datetime import datetime, tzinfo
 from enum import StrEnum
 from functools import cached_property
 
-from ..collection.places import Geography
 from ..collection.release import Company, Release, Track
 from ..history import History, ReleasePlays
+from ..place import Geography
 from ..playback import Fact
 
 MIN_COLLECTION = 20

@@ -1,10 +1,10 @@
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta, tzinfo
 
-from now_spinning.collection.places import Geography
 from now_spinning.collection.release import Release
 from now_spinning.facts import FactContext
 from now_spinning.history import History
+from now_spinning.place import Geography
 
 NOW = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
 BEGAN = datetime(2024, 3, 1, tzinfo=UTC)

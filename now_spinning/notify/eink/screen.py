@@ -6,8 +6,8 @@ from datetime import date
 from enum import StrEnum
 from typing import TypeGuard
 
-from ...collection.places import Place
 from ...idle_slot import IdleSlot
+from ...place import Place
 from ...playback import (
     Fact,
     Lifted,

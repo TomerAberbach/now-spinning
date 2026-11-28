@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from PIL.ImageDraw import ImageDraw
     from PIL.ImageFont import FreeTypeFont
 
-    from ....collection.places import Place
+    from ....place import Place
 
 
 def draw_origins(

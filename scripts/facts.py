@@ -20,16 +20,12 @@ from datetime import datetime
 from install_args import add_install_arguments, read_install
 
 from now_spinning.clock import utc_now
-from now_spinning.collection.places import (
-    Geography,
-    Place,
-    PlaceCache,
-    place_cache_path,
-)
+from now_spinning.collection.places import PlaceCache, place_cache_path
 from now_spinning.collection.release import Release, by_id
 from now_spinning.config import Config
 from now_spinning.facts import CATALOG, FactContext, fired, rank
 from now_spinning.history import History
+from now_spinning.place import Geography
 
 
 def main() -> int:
@@ -73,14 +69,13 @@ def main() -> int:
 
 def _geography(config: Config, releases: Sequence[Release]) -> Geography | None:
     """The places the process looked up already."""
-    location = config.home.location
-    if location is None:
+    if config.home.location is None:
         return None
     place_cache = PlaceCache(place_cache_path(config.cache_dir))
     places = place_cache.placed(
         company.discogs_id for release in releases for company in release.companies
     )
-    return Geography(places, Place(*location), config.units)
+    return Geography(places, config.home.location, config.units)
 
 
 def _rates(

@@ -4,12 +4,13 @@ from pathlib import Path
 
 from now_spinning import facts, journal
 from now_spinning.collection.collection import InMemoryCollection
-from now_spinning.collection.places import Place, PlaceCache, PlaceLocator
+from now_spinning.collection.places import PlaceCache, PlaceLocator
 from now_spinning.collection.release import Company
 from now_spinning.collection.source import ContactSource
 from now_spinning.history import History
 from now_spinning.journal.reader import of_kind
 from now_spinning.notify.fact_finder import CollectionFactFinder
+from now_spinning.place import Place
 from tests import fakes
 from tests.facts.releases import release
 

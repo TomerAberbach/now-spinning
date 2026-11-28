@@ -9,13 +9,7 @@ from typing import TYPE_CHECKING
 
 from ..collection.collection import Collection
 from ..collection.geocode import NominatimGeocoder
-from ..collection.places import (
-    Place,
-    PlaceCache,
-    PlaceLocator,
-    Places,
-    place_cache_path,
-)
+from ..collection.places import PlaceCache, PlaceLocator, Places, place_cache_path
 from ..collection.source import ContactSource
 from ..config import Config
 from ..history import HistoryReader
@@ -108,7 +102,7 @@ def build_idle_screens(
         history_reader=history_reader,
         collection=collection,
         places=places,
-        home=_home(config),
+        home=config.home.location,
         units=config.units,
         journal_dir=(
             config.journal.dir
@@ -137,7 +131,7 @@ def _fact_finder(
     if not config.facts.enabled:
         return None
     return CollectionFactFinder(
-        collection, locator=locator, home=_home(config), units=config.units
+        collection, locator=locator, home=config.home.location, units=config.units
     )
 
 
@@ -145,8 +139,3 @@ def _suggester(config: Config, collection: Collection) -> Suggester | None:
     if not config.suggest.enabled:
         return None
     return HistorySuggester(config.suggest, collection)
-
-
-def _home(config: Config) -> Place | None:
-    location = config.home.location
-    return None if location is None else Place(*location)

@@ -8,15 +8,15 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from ..collection.places import Place
 from ..collection.reader import CollectionRead
 from ..collection.release import RECORDED_AT, Release, Track
 from ..config import Config
 from ..history import History
+from ..place import Place
 from ..thread import to_thread
 from .answers import answered, refused
 from .install import Install
-from .origins import OriginAnswer, home_of, origins_known, place_cache
+from .origins import OriginAnswer, origins_known, place_cache
 
 
 class ReleaseSummary(BaseModel):
@@ -199,7 +199,7 @@ def _release(
                 if suggestion.release_id == release.discogs_id
             ),
             origins=origins_known(release, place_cache(config)),
-            home=home_of(config),
+            home=config.home.location,
         )
     )
 

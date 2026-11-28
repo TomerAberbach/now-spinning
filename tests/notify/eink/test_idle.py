@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from now_spinning.collection.collection import InMemoryCollection
-from now_spinning.collection.places import Place, PlaceCache, PlaceLocator
+from now_spinning.collection.places import PlaceCache, PlaceLocator
 from now_spinning.collection.release import (
     PRESSED_BY,
     Company,
@@ -62,6 +62,7 @@ from now_spinning.notify.eink.screen import (
     TraceScreen,
     slot_of,
 )
+from now_spinning.place import Place
 from now_spinning.stats.origins import Origin, Stage
 from now_spinning.stats.plays import recently_played
 from now_spinning.stats.trace import QUIET, TraceLine

@@ -1,4 +1,3 @@
-from now_spinning.collection.places import Geography, Place
 from now_spinning.collection.release import Company
 from now_spinning.facts.record import (
     plant,
@@ -8,6 +7,7 @@ from now_spinning.facts.record import (
     same_studio,
     studio,
 )
+from now_spinning.place import Geography, Place
 from tests.facts.contexts import fact_context
 from tests.facts.releases import release
 

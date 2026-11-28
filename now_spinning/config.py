@@ -15,6 +15,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .place import Place
 from .units import Units
 
 
@@ -186,10 +187,10 @@ class HomeConfig(_Strict):
         return self
 
     @property
-    def location(self) -> tuple[float, float] | None:
+    def location(self) -> Place | None:
         if self.latitude is None or self.longitude is None:
             return None
-        return (self.latitude, self.longitude)
+        return Place(self.latitude, self.longitude)
 
 
 class WebConfig(_Strict):
