@@ -87,4 +87,5 @@ fi
 
 # shellcheck disable=SC2029
 ssh "$host" "cat $target" >"$scratch"
-exec uv run python scripts/read_journal.py "$scratch" "${args[@]+"${args[@]}"}"
+# Not exec, which would leave the trap that removes the copy unrun.
+uv run python scripts/read_journal.py "$scratch" "${args[@]+"${args[@]}"}"
