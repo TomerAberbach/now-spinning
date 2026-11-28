@@ -1,0 +1,110 @@
+import { expect, test } from '@playwright/test'
+
+// A policy violation is logged as an error, so this also proves the policy
+// allows everything the pages load
+test.beforeEach(({ page }) => {
+  page.on(`console`, message => {
+    const missesPicture = message.location().url.includes(`/api/panel/`)
+    if (message.type() === `error` && !missesPicture) {
+      throw new Error(message.text())
+    }
+  })
+  page.on(`pageerror`, error => {
+    throw error
+  })
+})
+
+test(`the track playing is shown live`, async ({ page }) => {
+  await page.goto(`/`)
+
+  await expect(
+    page.getByRole(`heading`, { name: `Kind of Blue A1` }),
+  ).toBeVisible()
+  await expect(page.getByText(`Live`, { exact: true })).toBeVisible()
+  const position = page.getByRole(`progressbar`)
+  const before = Number(await position.getAttribute(`value`))
+  await expect
+    .poll(async () => Number(await position.getAttribute(`value`)))
+    .toBeGreaterThan(before)
+})
+
+test(`a screen is previewed, queued and canceled`, async ({ page }) => {
+  await page.goto(`/panel`)
+  await page.getByRole(`button`, { name: `Decades` }).click()
+  await expect(
+    page.getByRole(`img`, { name: `Decades as the panel` }),
+  ).toBeVisible()
+  await expect(page.getByRole(`button`, { name: `Show now` })).toBeDisabled()
+
+  await page.getByRole(`button`, { name: `Show next` }).click()
+  await expect(page.getByText(`Up next: Decades`)).toBeVisible()
+  await page.getByRole(`button`, { name: `Cancel` }).click()
+
+  await expect(page.getByText(`Up next: Decades`)).toBeHidden()
+})
+
+test(`the collection is searched, filtered and opened`, async ({ page }) => {
+  await page.goto(`/collection`)
+  await page.getByRole(`searchbox`).fill(`bjork`)
+  await expect(page.getByRole(`link`, { name: `Homogenic` })).toBeVisible()
+  await expect(page.getByRole(`link`, { name: `Moanin'` })).toBeHidden()
+
+  await page.getByRole(`searchbox`).fill(``)
+  await page.getByRole(`button`, { name: `Decade` }).click()
+  await page.getByRole(`button`, { name: `1950s` }).click()
+  await expect(page.getByText(`2 records`)).toBeVisible()
+  await page.getByRole(`link`, { name: `Moanin'` }).click()
+
+  await expect(page.getByRole(`heading`, { name: `Moanin'` })).toBeVisible()
+  await expect(page.getByText(`Bill Evans`)).toBeVisible()
+})
+
+test(`a side in the timeline opens to its tracks`, async ({ page }) => {
+  await page.goto(`/history`)
+  await page.getByRole(`button`, { name: `Kind of Blue` }).first().click()
+
+  await expect(page.getByText(`Kind of Blue A1`).first()).toBeVisible()
+})
+
+test(`suggestions are narrowed by genre`, async ({ page }) => {
+  await page.goto(`/pick`)
+  await page.getByRole(`radio`, { name: `Disco` }).click()
+
+  await expect(page.getByRole(`listitem`)).toHaveCount(1)
+})
+
+test(`a renewal shows its progress, then its cool-off`, async ({ page }) => {
+  await page.goto(`/data`)
+  await page.getByRole(`button`, { name: `Fetch everything again` }).click()
+
+  await expect(page.getByText(`1 of 5`)).toBeVisible()
+  await expect(page.getByText(/Available again in/u)).toBeVisible()
+})
+
+test(`a page that doesn't exist says so`, async ({ page }) => {
+  await page.goto(`/nowhere`)
+
+  await expect(page.getByText(`No such page`)).toBeVisible()
+})
+
+for (const path of [
+  `/`,
+  `/panel`,
+  `/history`,
+  `/collection`,
+  `/collection/1`,
+  `/pick`,
+  `/data`,
+]) {
+  test(`${path} fits a 360 px screen`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.goto(path)
+    await expect(page.getByRole(`main`)).toBeVisible()
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    )
+
+    expect(overflow).toBe(0)
+  })
+}

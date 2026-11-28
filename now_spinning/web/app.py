@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
-from starlette.routing import Route
+from starlette.routing import Mount, Route
 from starlette.types import ASGIApp
 
 from ..config import Config
@@ -18,6 +18,7 @@ from .guard import Guard, own_hosts
 from .history import history_routes
 from .install import Install
 from .live import LiveFeed
+from .pages import page_routes
 from .panel import panel_routes
 from .previews import Previews
 from .relay import Unreachable
@@ -38,13 +39,20 @@ def build_app(config: Config) -> ASGIApp:
         return StreamingResponse(feed.events(), media_type="text/event-stream")
 
     app = Starlette(
+        # Apart from the pages, whose one route takes any path.
         routes=[
-            Route("/api/live", live),
-            *panel_routes(control, Previews(config, install)),
-            *collection_routes(install),
-            *history_routes(install),
-            *suggestion_routes(config, install),
-            *change_routes(control),
+            Mount(
+                "/api",
+                routes=[
+                    Route("/live", live),
+                    *panel_routes(control, Previews(config, install)),
+                    *collection_routes(install),
+                    *history_routes(install),
+                    *suggestion_routes(config, install),
+                    *change_routes(control),
+                ],
+            ),
+            *page_routes(),
         ],
         exception_handlers={Unreachable: _unreachable, Unknown: _unknown},
         lifespan=lifespan,

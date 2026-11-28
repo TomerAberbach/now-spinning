@@ -76,7 +76,7 @@ def suggestion_routes(config: Config, install: Install) -> list[Route]:
             )
         )
 
-    return [Route("/api/suggestions", suggestions)]
+    return [Route("/suggestions", suggestions)]
 
 
 _SUGGESTIONS = 10

@@ -1,0 +1,47 @@
+@import '@fontsource/instrument-sans/latin-400.css';
+@import '@fontsource/instrument-sans/latin-600.css';
+@import '@fontsource/dm-serif-display/latin-400.css';
+@import '@fontsource/instrument-serif/latin-400.css';
+@import '@fontsource/jetbrains-mono/latin-400.css';
+@import 'tailwindcss';
+
+/* Text colors pass WCAG AA on white and on `paper` */
+@theme {
+  /* Clears Tailwind's default fonts and colors, so only these exist */
+  --font-*: initial;
+  --color-*: initial;
+
+  --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'DM Serif Display', ui-serif, Georgia, serif;
+  --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+
+  --color-white: #ffffff;
+  --color-paper: #f8f8f8;
+  --color-ink: #111111;
+  --color-muted: #444444;
+  --color-line: #cccccc;
+  --color-fill: #e4e4e4;
+  --color-frame: #2b2b2b;
+  --color-accent: #b3390b;
+}
+
+@layer base {
+  html {
+    @apply bg-paper font-sans text-ink;
+  }
+
+  /* Tailwind 4 leaves buttons with the default cursor */
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* Removes the browser's outline and rings a control focused from the keyboard */
+@utility focus-ring {
+  @apply outline-none;
+
+  &[data-focus-visible] {
+    @apply ring-2 ring-accent ring-offset-2;
+  }
+}

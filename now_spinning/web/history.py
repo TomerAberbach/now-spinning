@@ -66,7 +66,7 @@ def history_routes(install: Install) -> list[Route]:
         read = await install.collection()
         return await to_thread(_page, read_history, read, before)
 
-    return [Route("/api/history", history)]
+    return [Route("/history", history)]
 
 
 _DAYS = 14

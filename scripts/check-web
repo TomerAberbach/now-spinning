@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Every CI gate of the frontend, end-to-end tests included. Needs Node and pnpm,
+# and a Chromium `pnpm --dir web exec playwright install chromium` downloads.
+# Usage: scripts/check-web
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+(cd web && pnpm install --frozen-lockfile --silent)
+scripts/web-types --check
+cd web
+pnpm check

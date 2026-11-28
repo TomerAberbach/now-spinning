@@ -24,12 +24,22 @@ within five seconds, so one phone cannot keep the others out.
 The app answers over IPv4 alone, because an IPv6 client on the network has a
 public address. No other origin may read an answer.
 
+## The pages
+
+Every other path answers the frontend's one page, which routes between its pages
+itself. The page's
+[content security policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP)
+allows its own files, its inline scripts by their hashes, and covers from
+Discogs. Covers load from Discogs on the phone, and everything else from this
+machine.
+
 ## The live stream
 
 `GET /api/live` streams the [live state](debugging.md) as
 [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events):
-the state now, then at each change. The state is `null` while the listening
-process cannot be reached. Every client shares one watch of that process.
+the state now, then at each change, and again after 15 seconds without one. The
+state is `null` while the listening process cannot be reached. Every client
+shares one watch of that process.
 
 ## The panel
 
@@ -111,6 +121,10 @@ or the `web` extra is missing.
 - `now_spinning/web/history.py` and `now_spinning/stats/timeline.py`: the
   timeline
 - `now_spinning/web/suggestions.py`: the suggestions
+- `now_spinning/web/pages.py`: the frontend's page, its policy and its files
+- `web/`: the frontend, which `scripts/build-web` builds into
+  `now_spinning/web/static/`
+- `scripts/web-types`: the frontend's types, from what the routes answer
 - `now_spinning/web/panel.py`: the panel's picture and previews
 - `now_spinning/web/previews.py`: the idle screens drawn for a preview
 - `now_spinning/web/relay.py`: waiting on the listening process

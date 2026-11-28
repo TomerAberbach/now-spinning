@@ -41,6 +41,6 @@ def panel_routes(control: ControlClient, previews: Previews) -> list[Route]:
         )
 
     return [
-        Route("/api/panel/picture", picture),
-        Route("/api/panel/previews/{name}", preview),
+        Route("/panel/picture", picture),
+        Route("/panel/previews/{name}", preview),
     ]

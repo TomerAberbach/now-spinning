@@ -3,6 +3,7 @@
 # all. Each gate's output is held until it ends and then printed in gate order,
 # so the reports never interleave. The suite runs across every core, which
 # scripts/test leaves off so a single file starts no workers.
+# The frontend has gates of its own, scripts/check-web, which need Node.
 # Usage: scripts/check
 set -uo pipefail
 

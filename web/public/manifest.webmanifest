@@ -1,0 +1,9 @@
+{
+  "name": "Now Spinning",
+  "short_name": "Now Spinning",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8f8f8",
+  "theme_color": "#f8f8f8",
+  "icons": [{ "src": "/icon.svg", "type": "image/svg+xml", "sizes": "any" }]
+}

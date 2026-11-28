@@ -14,3 +14,10 @@ __pycache__/
 /history/
 /journals/
 /recordings/
+
+# The frontend, as built into the package.
+/now_spinning/web/static/
+node_modules/
+/web/.react-router/
+/web/build/
+/web/test-results/

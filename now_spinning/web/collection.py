@@ -92,8 +92,8 @@ def collection_routes(install: Install) -> list[Route]:
         return answered(_answer(found, await install.history() or History()))
 
     return [
-        Route("/api/collection", collection),
-        Route("/api/collection/{discogs_id}", release),
+        Route("/collection", collection),
+        Route("/collection/{discogs_id}", release),
     ]
 
 

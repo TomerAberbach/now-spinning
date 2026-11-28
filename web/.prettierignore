@@ -1,0 +1,5 @@
+pnpm-lock.yaml
+app/api/answers.ts
+test-results/
+build/
+.react-router/

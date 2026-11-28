@@ -65,10 +65,10 @@ def change_routes(control: ControlClient) -> list[Route]:
         return await _relayed(control.renew(renewable))
 
     return [
-        Route("/api/panel/show/{name}", show, methods=["POST"]),
-        Route("/api/panel/queue/{name}", queue, methods=["POST"]),
-        Route("/api/panel/unqueue", unqueue, methods=["POST"]),
-        Route("/api/renewals/{name}", renew, methods=["POST"]),
+        Route("/panel/show/{name}", show, methods=["POST"]),
+        Route("/panel/queue/{name}", queue, methods=["POST"]),
+        Route("/panel/unqueue", unqueue, methods=["POST"]),
+        Route("/renewals/{name}", renew, methods=["POST"]),
     ]
 
 
