@@ -105,6 +105,10 @@ subcommands do one thing and exit.
 `durations-report` take `-v`, and a run flag given with a subcommand is an
 error.
 
+A missing or wrong config ends every command but `init`, `service-unit` and
+`web-unit` with one line that contains the reason, and with exit status 1 where
+it is missing and 78 where it is wrong.
+
 A replay runs the same process as a live run: it fetches the collection, calls
 the identifier, posts to the webhook, refreshes the panel and writes the
 history. Only the audio source differs, and a WAV that ends stops the process.
@@ -129,6 +133,7 @@ run's.
 | ---------------- | -------------------------------------------------------- |
 | 0                | A requested stop                                         |
 | 1                | The audio device stops delivering audio for five seconds |
+| 78               | The config is wrong                                      |
 | With a traceback | A crash                                                  |
 
 ## Signals
@@ -160,7 +165,8 @@ the install it is run from. The unit:
   per deadline, so a ping proves the loop is turning. A loop that stops turning
   without exiting, such as a wedged driver call, is restarted.
 - **Restarts always**, five seconds after an exit, with no limit on how often. A
-  device left unplugged for a week must still come back when plugged in.
+  device left unplugged for a week must still come back when plugged in. Only a
+  wrong config, which a restart would read again, leaves it stopped.
 - **Caps memory at 512 MB** as a backstop.
 - **Sets the working directory** to the install directory, because the
   [GPIO](https://en.wikipedia.org/wiki/General-purpose_input/output) library

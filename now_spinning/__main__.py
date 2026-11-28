@@ -12,6 +12,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import TypeVar
 
+from pydantic import ValidationError
+
 from . import __version__, journal
 from .args import (
     DurationsReport,
@@ -95,41 +97,64 @@ from .stats.origins import making_companies
 
 
 def main(argv: list[str] | None = None) -> int:
-    match parse_args(argv):
+    args = parse_args(argv)
+    match args:
         case Init(config_path=config_path):
             return _init(Path(config_path))
         case ServiceUnit(config_path=config_path):
             return _printed_unit(service_unit, Path(config_path))
-        case Web(config_path=config_path):
-            return _web(config_path)
         case WebUnit(config_path=config_path):
             return _printed_unit(web_unit, Path(config_path))
-        case DurationsReport() as report:
-            return _durations_report(report)
-        case Record() as record:
-            return _record(record)
-        case Snapshot() as snapshot:
-            return _snapshot(snapshot)
-        case Watch(config_path=config_path):
-            return _watch(config_path)
-        case Renew(renewable=renewable, config_path=config_path):
+        case _:
+            pass
+    try:
+        config = load_config(args.config_path)
+    except FileNotFoundError as error:
+        # Not EX_CONFIG, which is never tried again: a config on a disk mounted
+        # late is found by a later start.
+        print(error, file=sys.stderr)
+        return 1
+    except ValueError as error:
+        # Starting again would read the same configuration.
+        print(f"The config is wrong: {_in_one_line(error)}", file=sys.stderr)
+        return os.EX_CONFIG
+    match args:
+        case Web(config_path=config_path):
+            return _web(config, config_path)
+        case DurationsReport(verbose=verbose):
+            return _durations_report(config, verbose)
+        case Record(record_s=record_s):
+            return _record(config.control_socket, record_s)
+        case Snapshot(journal=journal_name):
+            return _snapshot(config.control_socket, journal_name)
+        case Watch():
+            return _watch(config.control_socket)
+        case Renew(renewable=renewable):
             return _renewing(
-                _asked(config_path, lambda path: request_renewal(path, renewable))
+                _asked(
+                    config.control_socket, lambda path: request_renewal(path, renewable)
+                )
             )
-        case NextScreen(config_path=config_path):
-            return _screen_shown(_asked(config_path, request_next_screen))
-        case SetScreen(slot=slot, config_path=config_path):
+        case NextScreen():
+            return _screen_shown(_asked(config.control_socket, request_next_screen))
+        case SetScreen(slot=slot):
             return _screen_shown(
-                _asked(config_path, lambda path: request_set_screen(path, slot))
+                _asked(
+                    config.control_socket, lambda path: request_set_screen(path, slot)
+                )
             )
-        case QueueScreen(slot=slot, config_path=config_path):
+        case QueueScreen(slot=slot):
             return _queue_answered(
-                _asked(config_path, lambda path: request_queue_screen(path, slot))
+                _asked(
+                    config.control_socket, lambda path: request_queue_screen(path, slot)
+                )
             )
-        case UnqueueScreen(config_path=config_path):
-            return _queue_answered(_asked(config_path, request_unqueue_screen))
+        case UnqueueScreen():
+            return _queue_answered(
+                _asked(config.control_socket, request_unqueue_screen)
+            )
         case Run() as run:
-            return asyncio.run(_main(run))
+            return asyncio.run(_main(run, config))
 
 
 def _init(config_path: Path) -> int:
@@ -159,14 +184,17 @@ def _printed_unit(unit_for: Callable[[Path], str], config_path: Path) -> int:
     return 0
 
 
-def _web(config_path: str) -> int:
+def _in_one_line(error: Exception) -> str:
+    if not isinstance(error, ValidationError):
+        return str(error)
+    return "; ".join(
+        ": ".join((".".join(map(str, fault["loc"])), fault["msg"])).removeprefix(": ")
+        for fault in error.errors()
+    )
+
+
+def _web(config: Config, config_path: str) -> int:
     _configure_logging(verbose=False)
-    try:
-        config = load_config(config_path)
-    except (FileNotFoundError, ValueError) as error:
-        # Starting again would read the same configuration.
-        print(f"The config is wrong: {error}", file=sys.stderr)
-        return os.EX_CONFIG
     if not config.web.enabled:
         print(f"[web] is off in {config_path}", file=sys.stderr)
         return os.EX_CONFIG
@@ -181,19 +209,17 @@ def _web(config_path: str) -> int:
     return 0 if serve(config) else 1
 
 
-def _durations_report(report: DurationsReport) -> int:
-    _configure_logging(report.verbose)
-    config = load_config(report.config_path)
+def _durations_report(config: Config, verbose: bool) -> int:
+    _configure_logging(verbose)
     print(
         asyncio.run(durations_report(config.discogs, config.cache_dir, config.secrets))
     )
     return 0
 
 
-def _record(args: Record) -> int:
-    control_socket = load_config(args.config_path).control_socket
+def _record(control_socket: Path, record_s: float) -> int:
     try:
-        for reply in request_recording(control_socket, args.record_s):
+        for reply in request_recording(control_socket, record_s):
             if (status := _report(reply)) is not None:
                 return status
     except NotListening as error:
@@ -238,16 +264,16 @@ def _unanswered(control_socket: Path, error: NotListening) -> int:
     return 1
 
 
-def _snapshot(args: Snapshot) -> int:
-    reply = _asked(args.config_path, request_snapshot)
+def _snapshot(control_socket: Path, journal_name: str | None) -> int:
+    reply = _asked(control_socket, request_snapshot)
     if isinstance(reply, int):
         return reply
     if isinstance(reply, NoJournal):
         print("The process writes no journal files", file=sys.stderr)
         return 1
-    if args.journal is not None and reply.path.name != args.journal:
+    if journal_name is not None and reply.path.name != journal_name:
         print(
-            f"The open journal is {reply.path.name}, not {args.journal}",
+            f"The open journal is {reply.path.name}, not {journal_name}",
             file=sys.stderr,
         )
         return 1
@@ -256,8 +282,7 @@ def _snapshot(args: Snapshot) -> int:
     return 0
 
 
-def _watch(config_path: str) -> int:
-    control_socket = load_config(config_path).control_socket
+def _watch(control_socket: Path) -> int:
     try:
         for live_state in request_watch(control_socket):
             try:
@@ -327,10 +352,9 @@ def _queue_answered(reply: QueueReply | int) -> int:
     return 0
 
 
-def _asked(config_path: str, request: Callable[[Path], _Reply]) -> _Reply | int:
+def _asked(control_socket: Path, request: Callable[[Path], _Reply]) -> _Reply | int:
     """The running process's one reply to ``request``, or the exit status of
     a request it never answered."""
-    control_socket = load_config(config_path).control_socket
     try:
         return request(control_socket)
     except NotListening as error:
@@ -339,10 +363,9 @@ def _asked(config_path: str, request: Callable[[Path], _Reply]) -> _Reply | int:
         return _broken(error)
 
 
-async def _main(run: Run) -> int:
+async def _main(run: Run, config: Config) -> int:
     _configure_logging(run.verbose)
     started_at = utc_now()
-    config = load_config(run.config_path)
     _open_journal(config, started_at)
     try:
         await _start_and_run(run, config)

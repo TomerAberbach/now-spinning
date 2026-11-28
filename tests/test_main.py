@@ -283,13 +283,54 @@ def test_web_is_refused_while_it_is_off(
     assert "[web] is off" in capsys.readouterr().err
 
 
-def test_web_with_a_config_that_is_wrong_is_not_worth_starting_again(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    "command",
+    [
+        [],
+        ["web"],
+        ["durations-report"],
+        ["record", "60"],
+        ["snapshot"],
+        ["watch"],
+        ["renew", "works"],
+        ["next-screen"],
+        ["set-screen", "origins"],
+        ["queue-screen", "origins"],
+        ["unqueue-screen"],
+    ],
+)
+@pytest.mark.parametrize(
+    ("contents", "fault"),
+    [
+        ("[web\n", "Expected ']'"),
+        ("[web]\nport = 0\n", "web.port: Input should be"),
+        ("[facts]\nenabled = true\n", "Value error, [facts] needs"),
+    ],
+    ids=["not TOML", "out of bounds", "inconsistent"],
+)
+def test_a_wrong_config_is_reported_in_one_line_and_not_worth_starting_again(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+    contents: str,
+    fault: str,
 ) -> None:
     config_path = tmp_path / "config.toml"
-    config_path.write_text("[web]\nport = 0\n", encoding="utf-8")
+    config_path.write_text(contents, encoding="utf-8")
 
-    status = main(["-c", str(config_path), "web"])
+    status = main(["-c", str(config_path), *command])
 
     assert status == os.EX_CONFIG
-    assert "port" in capsys.readouterr().err
+    [line] = capsys.readouterr().err.splitlines()
+    assert line.startswith(f"The config is wrong: {fault}")
+
+
+@pytest.mark.parametrize("command", [[], ["web"], ["next-screen"]])
+def test_a_missing_config_is_reported_in_one_line_and_worth_starting_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: list[str]
+) -> None:
+    status = main(["-c", str(tmp_path / "config.toml"), *command])
+
+    assert status == 1
+    [line] = capsys.readouterr().err.splitlines()
+    assert line.startswith("Config file not found")

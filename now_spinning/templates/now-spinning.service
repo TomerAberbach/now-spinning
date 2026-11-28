@@ -35,6 +35,8 @@ User=@USER@
 # directory containing a space needs no quoting here, unlike in ExecStart.
 WorkingDirectory=@WORKDIR@
 ExecStart=@EXECUTABLE@ --config @CONFIG@
+# The configuration is wrong, and starting again would not change it.
+RestartPreventExitStatus=78
 Restart=always
 RestartSec=5
 # Secrets are read from the .env beside the config file; no need to duplicate

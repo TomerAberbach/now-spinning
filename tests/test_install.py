@@ -1,3 +1,4 @@
+import os
 import shlex
 import tomllib
 from collections.abc import Callable
@@ -112,6 +113,16 @@ def test_a_units_start_limit_is_in_the_section_systemd_reads_it_from(
 
     [unit_section, _] = unit.split("[Service]")
     assert "StartLimitIntervalSec=0" in unit_section
+
+
+@pytest.mark.parametrize("unit_for", [service_unit, web_unit])
+def test_only_a_wrong_config_keeps_a_unit_from_starting_again(
+    tmp_path: Path, unit_for: Callable[[Path], str]
+) -> None:
+    unit = unit_for(_config_at(tmp_path / "config.toml"))
+
+    assert _setting(unit, "Restart") == "always"
+    assert _setting(unit, "RestartPreventExitStatus") == str(os.EX_CONFIG)
 
 
 def test_the_unit_names_an_executable_by_absolute_path(tmp_path: Path) -> None:
