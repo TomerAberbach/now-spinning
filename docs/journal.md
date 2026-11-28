@@ -440,7 +440,7 @@ boundary of its own.
 | `eink.queued`        | info    | `slot`, `replaced`                   |
 | `eink.unqueued`      | info    | `slot`, `reason`                     |
 | `eink.slept`         | debug   |                                      |
-| `eink.render_failed` | error   | `error`, `traceback`                 |
+| `eink.render_failed` | error   | `slot`, `error`, `traceback`         |
 | `eink.panel_failed`  | error   | `action`, `error`, `traceback`       |
 | `eink.unshaped_text` | warning |                                      |
 | `eink.cs_unparkable` | debug   |                                      |
@@ -459,7 +459,10 @@ takes over. `eink.night` records the idle rotation standing still for the night,
 and how long until it moves. `eink.queued` records a screen queued by
 `now-spinning queue-screen` and the one it replaced. `eink.unqueued` records a
 queued screen dropped, because it was `canceled`, had `nothing_to_show`, or
-`failed` to build or paint.
+`failed` to build or paint. `eink.render_failed`'s `slot` is the idle screen
+that could not be built or rendered and was passed over. It is null for any
+other paint that failed and is tried again. Each is written once per streak of
+failures, a streak per slot.
 
 ### Renewals
 

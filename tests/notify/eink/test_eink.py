@@ -38,7 +38,7 @@ from now_spinning.notify.eink.draw.typeset import (
     SERIF_TEXT,
     Typesetter,
 )
-from now_spinning.notify.eink.idle import IdleScreens
+from now_spinning.notify.eink.idle import IdleScreens, UndrawableScreen
 from now_spinning.notify.eink.panel import (
     ChipSelectStillParked,
     Panel,
@@ -2184,7 +2184,8 @@ async def test_a_queued_screen_that_cannot_be_built_gives_way_to_the_rotation(
     idle_screens = idle_screens_over_a_history(tmp_path)
     sink = sink_with(FakePanel(), idle_screens=idle_screens)
     await show(sink, identified_event(), lifted())
-    monkeypatch.setattr(idle_screens, "screen_of", _raising(ValueError("no screen")))
+    undrawable = UndrawableScreen(IdleSlot.LISTENING, ValueError("no screen"))
+    monkeypatch.setattr(idle_screens, "screen_of", _raising(undrawable))
     sink.queue_screen(IdleSlot.LISTENING)
 
     reply = await requested_screen(sink)
@@ -2224,6 +2225,149 @@ async def test_a_screen_dropped_while_it_is_built_is_not_painted(
     reply = await requested_screen(sink)
 
     assert reply == ScreenShown("distance")
+
+
+BUILD_DISTANCE = "now_spinning.notify.eink.idle.distance_screen"
+DRAW_DISTANCE = "now_spinning.notify.eink.render.draw_distance"
+DRAW_LISTENING = "now_spinning.notify.eink.render.draw_listening"
+
+
+@pytest.mark.parametrize("broken", [BUILD_DISTANCE, DRAW_DISTANCE])
+async def test_the_rotation_goes_on_past_a_screen_that_cannot_be_drawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, journal_file: Path, broken: str
+) -> None:
+    clock = fakes.Clock()
+    statuses: list[PanelStatus] = []
+    panel = FakePanel()
+    sink = sink_with(
+        panel,
+        policy=replace(POLICY, idle_interval_s=300),
+        clock=clock,
+        idle_screens=idle_screens_over_a_history(tmp_path),
+        show_status=statuses.append,
+    )
+    await show(sink, identified_event(), lifted())
+    painted = len(panel.full)
+    monkeypatch.setattr(broken, _raising(ValueError("no screen")))
+
+    clock.advance(300)
+    await sink.step()
+    clock.advance(300)
+    await sink.step()
+
+    assert len(panel.full) == painted + 2
+    assert isinstance(painted_screen(sink), ListeningScreen)
+    assert not statuses[-1].failed
+    assert render_failures(journal_file) == ["distance"]
+
+
+@pytest.mark.parametrize("broken", [BUILD_DISTANCE, DRAW_DISTANCE])
+async def test_a_screen_request_goes_on_past_a_screen_that_cannot_be_drawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+    monkeypatch.setattr(broken, _raising(ValueError("no screen")))
+
+    reply = await requested_screen(sink)
+
+    assert reply == ScreenShown("listening")
+
+
+@pytest.mark.parametrize("broken", [BUILD_DISTANCE, DRAW_DISTANCE])
+async def test_a_set_screen_request_that_cannot_be_drawn_says_it_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    statuses: list[PanelStatus] = []
+    sink = sink_with(
+        FakePanel(),
+        idle_screens=idle_screens_over_a_history(tmp_path),
+        show_status=statuses.append,
+    )
+    await show(sink, identified_event(), lifted())
+    monkeypatch.setattr(broken, _raising(ValueError("no screen")))
+
+    reply = await requested_screen(sink, IdleSlot.DISTANCE)
+
+    assert reply == ScreenRefused("the screen failed to paint; the journal says why")
+    assert isinstance(painted_screen(sink), ListeningScreen)
+    assert not statuses[-1].failed
+
+
+async def test_a_queued_screen_that_cannot_be_rendered_gives_way_to_the_rotation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+    monkeypatch.setattr(DRAW_DISTANCE, _raising(ValueError("no screen")))
+    sink.queue_screen(IdleSlot.DISTANCE)
+
+    reply = await requested_screen(sink)
+
+    assert reply == ScreenShown("listening")
+    assert sink.unqueue_screen() == ScreenUnqueued(None)
+
+
+async def test_a_rotation_none_of_whose_screens_can_be_drawn_blanks_until_the_next_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, journal_file: Path
+) -> None:
+    clock = fakes.Clock()
+    sink = sink_rotating_every_300_s(tmp_path, clock)
+    with monkeypatch.context() as broken:
+        broken.setattr(DRAW_DISTANCE, _raising(ValueError("no screen")))
+        broken.setattr(DRAW_LISTENING, _raising(ValueError("no screen")))
+        await show(sink, identified_event(), lifted())
+        assert painted_screen(sink) == BlankScreen()
+        worked = await sink.step()
+        clock.advance(300)
+        await sink.step()  # the move
+        await sink.step()  # the sleep
+        worked_after_the_move = await sink.step()
+    clock.advance(300)
+    await sink.step()
+
+    assert (worked, worked_after_the_move) == (False, False)
+    assert isinstance(painted_screen(sink), ListeningScreen)
+    assert render_failures(journal_file) == ["listening", "distance"]
+
+
+async def test_a_screen_request_none_of_whose_screens_can_be_drawn_says_it_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+    monkeypatch.setattr(DRAW_DISTANCE, _raising(ValueError("no screen")))
+    monkeypatch.setattr(DRAW_LISTENING, _raising(ValueError("no screen")))
+
+    reply = await requested_screen(sink)
+
+    assert reply == ScreenRefused("the screen failed to paint; the journal says why")
+
+
+async def test_a_screen_that_fails_again_after_it_was_drawn_is_journaled_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, journal_file: Path
+) -> None:
+    sink = sink_with(FakePanel(), idle_screens=idle_screens_over_a_history(tmp_path))
+    await show(sink, identified_event(), lifted())
+
+    with monkeypatch.context() as broken:
+        broken.setattr(DRAW_DISTANCE, _raising(ValueError("no screen")))
+        await requested_screen(sink)
+    await requested_screen(sink)
+    await requested_screen(sink)
+    monkeypatch.setattr(DRAW_DISTANCE, _raising(ValueError("no screen")))
+    await requested_screen(sink)
+
+    assert render_failures(journal_file) == ["distance", "distance"]
+
+
+def render_failures(journal_file: Path) -> list[str | None]:
+    """The slot of each failure journaled."""
+    return [
+        entry["slot"]
+        for entry in journaled(journal_file)
+        if entry["kind"] == "eink.render_failed"
+    ]
 
 
 async def test_a_screen_queued_on_a_blank_panel_is_shown(tmp_path: Path) -> None:

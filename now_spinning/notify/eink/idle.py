@@ -4,7 +4,7 @@ listening history."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from typing import NamedTuple
@@ -52,6 +52,7 @@ from .screen import (
     TraceScreen,
     is_end_of_record,
     is_idle,
+    slot_of,
 )
 
 
@@ -97,24 +98,40 @@ class IdleScreens:
     def now(self) -> datetime:
         return self._wall_clock()
 
-    async def next_screen(self, showing: Drawable | None, first: IdleSlot) -> Drawable:
-        """The slots are tried in rotation order from ``first``, passing over a
-        screen too sparse to read. Where no slot has a screen left, an end of
-        record is painted again and anything else gives way to a blank."""
+    async def next_screen(
+        self,
+        showing: Drawable | None,
+        first: IdleSlot,
+        *,
+        without: Container[IdleSlot] = (),
+    ) -> Drawable:
+        """The slots but those in ``without`` are tried in rotation order from
+        ``first``, passing over a screen too sparse to read. Where no slot has
+        a screen left, an end of record is painted again and anything else
+        gives way to a blank.
+
+        Raises :class:`UndrawableScreen` for the first slot whose screen
+        cannot be built."""
         screen = await self._first_of(
-            slots_from(first), lambda screen: not is_sparse(screen)
+            (slot for slot in slots_from(first) if slot not in without),
+            lambda screen: not is_sparse(screen),
         )
         if screen is not None:
             return screen
         if showing is not None and (
-            is_end_of_record(showing) or (is_idle(showing) and not is_sparse(showing))
+            is_end_of_record(showing)
+            or (
+                is_idle(showing)
+                and not is_sparse(showing)
+                and slot_of(showing) not in without
+            )
         ):
             return showing
         return BlankScreen()
 
     async def screen_of(self, slot: IdleSlot) -> IdleDrawable | None:
         """``slot``'s screen, however sparse, or None where it has nothing to
-        show."""
+        show. Raises :class:`UndrawableScreen` where it cannot be built."""
         return await self._first_of((slot,), lambda _: True)
 
     async def _first_of(
@@ -128,7 +145,10 @@ class IdleScreens:
         history = await to_thread(self._history_reader.read)
         now = self._wall_clock()
         for slot in slots:
-            screen = await self._screen(slot, history, releases, now)
+            try:
+                screen = await self._screen(slot, history, releases, now)
+            except Exception as error:
+                raise UndrawableScreen(slot, error) from error
             if screen is not None and accepts(screen):
                 return screen
         return None
@@ -223,6 +243,16 @@ class IdleScreens:
         if (lookups := self._lookups) is not None:
             lookups.cancel()
             await asyncio.gather(lookups, return_exceptions=True)
+
+
+class UndrawableScreen(Exception):
+    """The screen of one slot cannot be built or rendered, whatever the panel
+    does."""
+
+    def __init__(self, slot: IdleSlot, error: Exception):
+        super().__init__(f"{slot} screen: {error!r}")
+        self.slot = slot
+        self.error = error
 
 
 def is_sparse(screen: IdleDrawable) -> bool:

@@ -214,6 +214,11 @@ because a distance is one number and few records credit four companies. Where
 every screen is passed over, an end of record is painted again and anything else
 gives way to a blank.
 
+A screen that cannot be built or rendered is passed over too, and the journal
+records it once until the screen is drawn again. Where that leaves no screen to
+show, the rotation tries again 3 hours later. A refresh the panel fails is
+retried after a minute, as is a move made while the history cannot be read.
+
 A lift starts the rotation at once, and so does a process that starts with the
 history on. `now-spinning next-screen` moves it on at once, even at night, and
 `now-spinning set-screen NAME` shows the screen of that slot, such as `origins`
@@ -226,8 +231,8 @@ panel stays as it was.
 ahead of the rotation's own order and even while a record is playing. One screen
 is queued at a time, so queueing another replaces it, and
 `now-spinning unqueue-screen` drops it. A queued screen that has nothing to show
-or fails to paint when its turn comes is dropped, and a restart drops it too.
-Queueing is refused where the history is off.
+or cannot be drawn when its turn comes is dropped, as is one the panel fails to
+paint, and a restart drops it too. Queueing is refused where the history is off.
 
 ### The night
 

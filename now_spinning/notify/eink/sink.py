@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum
 from itertools import takewhile
+from typing import Generic, TypeVar
 
 from ... import journal
 from ...config import EinkConfig
@@ -28,7 +29,7 @@ from ...playback import PlaybackEnded, PlaybackEvent
 from ...thread import to_thread
 from ..sinks import STOP_DEADLINE_S, EventSink
 from .draw.typeset import shaping_available
-from .idle import IdleScreens
+from .idle import IdleScreens, UndrawableScreen
 from .panel import Panel, open_panel
 from .render import Frame, FrameRenderer
 from .schedule import (
@@ -58,6 +59,8 @@ from .screen import (
     screen_for,
     slot_of,
 )
+
+D = TypeVar("D", bound=Drawable, covariant=True)
 
 
 class EinkSink(EventSink, ScreenControl):
@@ -97,6 +100,8 @@ class EinkSink(EventSink, ScreenControl):
         self._queued_slot: IdleSlot | None = None
         """What the rotation shows next, ahead of its own order. Kept apart from the
         panel's state, which a paint under way replaces when it ends."""
+        self._undrawable: set[IdleSlot] = set()
+        """The slots whose screen failed the last time it was built or rendered."""
         self._show_status = show_status
         self._painting: str | None = None
         """What a full refresh under way paints."""
@@ -307,8 +312,8 @@ class EinkSink(EventSink, ScreenControl):
             return _HISTORY_OFF
         painted = await self._paint_idle(cause="request", slot=slot)
         if painted is _Unpainted.FAILED:
-            return ScreenRefused("the panel failed to paint; the journal says why")
-        if painted is _Unpainted.NOTHING or not is_idle(painted):
+            return ScreenRefused("the screen failed to paint; the journal says why")
+        if painted is _Unpainted.NOTHING:
             subject = "idle rotation" if slot is None else f"{slot} screen"
             return ScreenRefused(f"the {subject} has nothing to show")
         return ScreenShown(_screen_name(painted))
@@ -368,64 +373,122 @@ class EinkSink(EventSink, ScreenControl):
 
     async def _paint_idle(
         self, *, cause: str, slot: IdleSlot | None = None
-    ) -> Drawable | _Unpainted:
-        """The screen painted, or why none was: ``slot``'s, or with None the
-        rotation's next."""
-        showing = self.showing
-        queued = await self._queued_screen() if slot is None else None
+    ) -> IdleDrawable | _Unpainted:
+        """The idle screen painted, or why none was: ``slot``'s, or with None
+        the rotation's next."""
+        queued: _Drawn[IdleDrawable] | None = None
+        passed_over: set[IdleSlot] = set()
         try:
-            screen = queued or await self._idle_screen(slot)
+            if slot is not None:
+                drawn = await self._draw_slot(slot)
+            else:
+                queued = await self._draw_queued()
+                drawn = queued or await self._draw_next(passed_over)
+        except UndrawableScreen as error:
+            self._pass_over(error)
+            return _Unpainted.FAILED
         except Exception as error:
             self._failed(error)
             return _Unpainted.FAILED
-        if screen is None:
+        if drawn is None:
             return _Unpainted.NOTHING
-        if isinstance(screen, BlankScreen) and isinstance(showing, BlankScreen | None):
+        screen = drawn.screen
+        if isinstance(screen, BlankScreen) and isinstance(
+            self.showing, BlankScreen | None
+        ):
             # Nothing to show and nothing shown: a blank would only flash.
             self._state = self._state.rotating_at(None)
-            return _Unpainted.NOTHING
         # Forced, so the rotation's time restarts even where the screen is the
         # one it replaces.
-        if not await self._paint(screen, cause=cause, force=True):
+        elif not await self._paint_drawn(drawn, cause=cause, force=True):
             if queued is not None:
-                _unqueued(slot_of(queued), reason="failed")
+                _unqueued(slot_of(queued.screen), reason="failed")
             return _Unpainted.FAILED
-        return screen
+        if is_idle(screen):
+            return screen
+        if not passed_over:
+            return _Unpainted.NOTHING
+        # A blank has no move due, and a screen that failed may draw later.
+        self._state = self._state.rotating_at(
+            self._clock() + self._policy.idle_interval_s
+        )
+        return _Unpainted.FAILED
 
-    async def _queued_screen(self) -> IdleDrawable | None:
+    async def _draw_slot(self, slot: IdleSlot) -> _Drawn[IdleDrawable] | None:
+        screen = await self._idle_screens.screen_of(slot)
+        return None if screen is None else await self._draw_idle(screen)
+
+    async def _draw_next(self, passed_over: set[IdleSlot]) -> _Drawn[Drawable]:
+        """The rotation's next screen. A slot whose screen cannot be drawn is
+        added to ``passed_over`` and never tried again, so this ends."""
+        first = self._state.first_slot(self._policy)
+        while True:
+            try:
+                screen = await self._idle_screens.next_screen(
+                    self.showing, first, without=passed_over
+                )
+                if is_idle(screen):
+                    return await self._draw_idle(screen)
+                return await self._draw(screen)
+            except UndrawableScreen as error:
+                self._pass_over(error)
+                passed_over.add(error.slot)
+
+    async def _draw_queued(self) -> _Drawn[IdleDrawable] | None:
         """The queued slot's screen, taken off the queue. One that cannot be
-        built is dropped, so it never stands between the rotation and its
+        drawn is dropped, so it never stands between the rotation and its
         next."""
         while (slot := self._queued_slot) is not None:
             try:
-                screen = await self._idle_screens.screen_of(slot)
-            except Exception as error:
-                self._failed(error)
-                screen, reason = None, "failed"
+                drawn = await self._draw_slot(slot)
+            except UndrawableScreen as error:
+                self._pass_over(error)
+                drawn, reason = None, "failed"
             else:
                 reason = "nothing_to_show"
             if self._queued_slot is not slot:
                 # Replaced or dropped while it was built.
                 continue
             self._queued_slot = None
-            if screen is not None:
-                return screen
+            if drawn is not None:
+                return drawn
             _unqueued(slot, reason=reason)
         return None
 
-    async def _idle_screen(self, slot: IdleSlot | None) -> Drawable | None:
-        if slot is not None:
-            return await self._idle_screens.screen_of(slot)
-        return await self._idle_screens.next_screen(
-            self.showing, self._state.first_slot(self._policy)
-        )
+    async def _draw_idle(self, screen: IdleDrawable) -> _Drawn[IdleDrawable]:
+        slot = slot_of(screen)
+        try:
+            drawn = await self._draw(screen)
+        except Exception as error:
+            raise UndrawableScreen(slot, error) from error
+        self._undrawable.discard(slot)
+        return drawn
+
+    def _pass_over(self, undrawable: UndrawableScreen) -> None:
+        slot = undrawable.slot
+        if slot not in self._undrawable:
+            journal.write(entries.EinkRenderFailed.of(undrawable.error, slot=slot))
+        self._undrawable.add(slot)
 
     async def _paint(
         self, screen: Drawable, *, cause: str, force: bool = False
     ) -> bool:
         """False where the paint failed."""
         try:
-            frame = await to_thread(self._frame_renderer.frame, screen)
+            drawn = await self._draw(screen)
+        except Exception as error:
+            self._failed(error)
+            return False
+        return await self._paint_drawn(drawn, cause=cause, force=force)
+
+    async def _draw(self, screen: D) -> _Drawn[D]:
+        return _Drawn(screen, await to_thread(self._frame_renderer.frame, screen))
+
+    async def _paint_drawn(
+        self, drawn: _Drawn[Drawable], *, cause: str, force: bool
+    ) -> bool:
+        screen, frame = drawn.screen, drawn.frame
+        try:
             state = self._state
             refresh = state.refresh_for(
                 screen,
@@ -571,6 +634,12 @@ class _ScreenRequest:
     slot: IdleSlot | None
     """None for the idle rotation's next screen."""
     reply: asyncio.Future[ScreenReply]
+
+
+@dataclass(frozen=True)
+class _Drawn(Generic[D]):
+    screen: D
+    frame: Frame
 
 
 class _Unpainted(Enum):

@@ -1567,9 +1567,11 @@ class EinkSlept(Entry):
 class EinkRenderFailed(Failure):
     kind = "eink.render_failed"
     log_level = logging.ERROR
+    slot: str | None = None
+    """The idle screen passed over, or None for a paint that is tried again."""
 
     def message(self) -> str:
-        return "e-ink render failed" + detail(error=self.error)
+        return "e-ink render failed" + detail(slot=self.slot, error=self.error)
 
 
 @dataclass(frozen=True, kw_only=True)
