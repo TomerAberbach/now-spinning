@@ -102,7 +102,9 @@ for an identification not in the collection, or `REJECTED`, with the readings
 the collection found.
 
 The releases come from the collection cache, with the tracklists the journal
-itself holds added, so a record no longer in the collection still replays. Each
+itself holds added, so a record no longer in the collection still replays. The
+observed durations are laid over them, and what was learned from MusicBrainz is
+where `[musicbrainz]` is on, both from the config's cache directory. Each
 identification is judged against the playhead the journal had seeded before it,
 which is what constrains a weak acceptance. With no `--config` the defaults
 apply, and with no `--collection` the cache is read from the default cache

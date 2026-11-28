@@ -161,6 +161,7 @@ now-spinning
 │   ├── fakes.py              # The stubs an album session is built from
 │   ├── goldens.py            # Compares renders to committed PNGs
 │   ├── paths.py              # REPO_ROOT and EXAMPLES
+│   ├── scripts/              # Runs the offline scripts over a made-up install
 │   └── test_examples.py      # Replays every example and checks its expected.json
 │
 ├── examples/                 # Real album sessions as journals + truth (see examples/readme.md)

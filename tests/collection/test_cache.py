@@ -10,7 +10,7 @@ from now_spinning.collection.cache import (
     Fetched,
     JsonReleaseCache,
     load_or_fetch_collection,
-    read_cache,
+    read_fetched,
 )
 from now_spinning.collection.release import Release, Track
 from now_spinning.collection.source import AsPublished
@@ -65,7 +65,7 @@ def test_the_whole_cache_is_read_back_whatever_its_age(tmp_path: Path) -> None:
     path = tmp_path / "cache.json"
     release_cache_at(path, ["tomer"]).save(fetched(_release()))
 
-    assert read_cache(path) == [_release()]
+    assert read_fetched(path).published == (_release(),)
 
 
 def release_cache_at(
@@ -84,7 +84,7 @@ def test_a_file_that_is_not_a_cache_is_refused(tmp_path: Path) -> None:
     path.write_text("[]", encoding="utf-8")
 
     with pytest.raises(ValueError, match="not a collection cache"):
-        read_cache(path)
+        read_fetched(path)
 
 
 def test_a_cache_loads_what_it_saved(tmp_path: Path) -> None:

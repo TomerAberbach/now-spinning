@@ -27,12 +27,10 @@ from now_spinning.analyze.acceptance import (
 from now_spinning.analyze.identify_scheduler import Identified
 from now_spinning.analyze.playhead import NowPlaying
 from now_spinning.analyze.resolve import best_resolution
-from now_spinning.collection.cache import read_cache, release_cache_path
+from now_spinning.collection.cache import read_fetched, release_cache_path
 from now_spinning.collection.collection import InMemoryCollection
-from now_spinning.collection.durations import DurationCache, duration_cache_path
-from now_spinning.collection.live import overlaid
+from now_spinning.collection.reader import overlaid_from
 from now_spinning.collection.release import Release, by_id, releases_in
-from now_spinning.collection.works import WorkCache, work_cache_path
 from now_spinning.config import Config
 from now_spinning.identify import identifications_in
 from now_spinning.identify.identification import Identification
@@ -90,21 +88,17 @@ def main() -> int:
 def _releases(
     collection_path: Path | None, config: Config, journal_lines: list[Line]
 ) -> tuple[Release, ...]:
-    """The collection cache plus the journal's tracklists it lacks, overlaid as
-    the process overlays them."""
+    """The collection cache plus the journal's tracklists it lacks, overlaid
+    as the process overlays them."""
     cache_path = collection_path or release_cache_path(config.cache_dir)
-    releases = read_cache(cache_path) if cache_path.exists() else []
+    releases = list(read_fetched(cache_path).published) if cache_path.exists() else []
     known = {release.discogs_id for release in releases}
     releases += [
         release
         for release in releases_in(journal_lines).values()
         if release.discogs_id not in known
     ]
-    return overlaid(
-        releases,
-        DurationCache(duration_cache_path(config.cache_dir)),
-        WorkCache(work_cache_path(config.cache_dir)),
-    )
+    return overlaid_from(config.cache_dir, releases, works=config.musicbrainz.enabled)
 
 
 def _print_preamble(releases: Sequence[Release], journal_lines: list[Line]) -> None:

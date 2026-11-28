@@ -32,16 +32,18 @@ class CollectionReader:
         tracklists. ``releases_path`` is the collection cache, where it is not
         the one in ``cache_dir``."""
         self._releases_path = releases_path or release_cache_path(cache_dir)
-        self._durations_path = duration_cache_path(cache_dir)
-        self._works_path = work_cache_path(cache_dir) if works else None
+        self._cache_dir = cache_dir
+        self._works = works
+        self._cache_paths = (
+            self._releases_path,
+            duration_cache_path(cache_dir),
+            work_cache_path(cache_dir) if works else None,
+        )
         self._last: tuple[_Versions, CollectionRead] | None = None
 
     def read(self) -> CollectionRead:
         # Before the files, so one replaced while they are read is read again.
-        versions = tuple(
-            _version(path)
-            for path in (self._releases_path, self._durations_path, self._works_path)
-        )
+        versions = tuple(_version(path) for path in self._cache_paths)
         last = self._last
         if last is not None and last[0] == versions:
             return last[1]
@@ -55,13 +57,21 @@ class CollectionReader:
         except (KeyError, TypeError, ValueError):
             return CollectionRead()
         return CollectionRead(
-            overlaid(
-                fetched.published,
-                DurationCache(self._durations_path),
-                None if self._works_path is None else WorkCache(self._works_path),
-            ),
+            overlaid_from(self._cache_dir, fetched.published, works=self._works),
             fetched.fetched_at,
         )
+
+
+def overlaid_from(
+    cache_dir: Path, published: Sequence[Release], *, works: bool
+) -> tuple[Release, ...]:
+    """``published`` with what the caches in ``cache_dir`` hold now laid over,
+    what is filed on MusicBrainz only where ``works``."""
+    return overlaid(
+        published,
+        DurationCache(duration_cache_path(cache_dir)),
+        WorkCache(work_cache_path(cache_dir)) if works else None,
+    )
 
 
 _Versions = tuple[tuple[int, int, int] | None, ...]

@@ -12,7 +12,7 @@ from ..clock import utc_now
 from ..files import CacheFile, as_array, as_object, number, read_json
 from ..journal import entries
 from ..thread import to_thread
-from .release import Release, as_cached, from_cached
+from .release import as_cached, from_cached
 from .source import AsPublished, ReleaseSource
 
 
@@ -67,10 +67,6 @@ class JsonReleaseCache:
 _CACHE_VERSION = 4
 """Moved when a field is added that a process must have now rather than once the TTL
 expires. A missing field otherwise loads as its default."""
-
-
-def read_cache(path: Path) -> list[Release]:
-    return list(read_fetched(path).published)
 
 
 def read_fetched(path: Path) -> Fetched:
