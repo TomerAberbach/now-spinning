@@ -183,6 +183,8 @@ enabled = true
 # as a process of its own, `now-spinning web`, and needs the `web` extra. See
 # docs/web.md.
 enabled = false
+# 80 leaves the port out of the address. The unit `now-spinning web-unit` prints
+# may listen on it, and a foreground `now-spinning web` may not.
 port = 8080
 # Names the app is reached by, beyond this machine's own name and its
 # addresses. A request addressed to any other name is refused.

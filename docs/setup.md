@@ -239,6 +239,9 @@ sudo systemctl enable --now now-spinning-web
 
 Open `http://now-spinning.local:8080` on a phone.
 
+With `[web] port = 80` the address is `http://now-spinning.local`. The unit may
+listen on port 80, and a `now-spinning web` run by hand may not.
+
 ## Updating later
 
 On the Pi:

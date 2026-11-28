@@ -98,6 +98,12 @@ def test_the_web_unit_serves_the_config_it_was_given(tmp_path: Path) -> None:
     assert "@" not in unit
 
 
+def test_the_web_unit_may_listen_on_a_port_below_1024(tmp_path: Path) -> None:
+    unit = web_unit(_config_at(tmp_path / "config.toml"))
+
+    assert _setting(unit, "AmbientCapabilities") == "CAP_NET_BIND_SERVICE"
+
+
 @pytest.mark.parametrize("unit_for", [service_unit, web_unit])
 def test_a_units_start_limit_is_in_the_section_systemd_reads_it_from(
     tmp_path: Path, unit_for: Callable[[Path], str]
