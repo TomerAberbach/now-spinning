@@ -10,7 +10,7 @@ from pathlib import Path
 
 from now_spinning import journal
 from now_spinning.audio.recorder import Recorder
-from now_spinning.collection.cache import JsonReleaseCache, release_cache_path
+from now_spinning.collection.cache import Fetched, JsonReleaseCache, release_cache_path
 from now_spinning.collection.release import (
     RECORDED_AT,
     Company,
@@ -47,7 +47,7 @@ def main() -> None:
     directory = Path(tempfile.mkdtemp(dir="/tmp"))
     releases = collection()
     JsonReleaseCache(release_cache_path(directory / "cache"), []).save(
-        AsPublished(releases)
+        Fetched(AsPublished(releases), NOW)
     )
     for days, release in enumerate(releases):
         for play in range(2):

@@ -7,12 +7,12 @@ import pytest
 
 from now_spinning.collection.cache import JsonReleaseCache, release_cache_path
 from now_spinning.collection.release import Release, Track
-from now_spinning.collection.source import AsPublished
 from now_spinning.history.lines import (
     write_listen,
     write_playback,
     write_suggestion,
 )
+from tests.collection.fakes import fetched
 from tests.fakes import history_listen, history_playback
 from tests.web.clients import client_of
 
@@ -101,7 +101,7 @@ async def test_the_answer_says_where_suggestions_are_off(tmp_path: Path) -> None
 async def requested(
     directory: Path, params: dict[str, str], *more: Release
 ) -> httpx2.Response:
-    releases = AsPublished([BEBOP, DISCO, UNTIMED, *more])
+    releases = fetched(BEBOP, DISCO, UNTIMED, *more)
     JsonReleaseCache(release_cache_path(directory), []).save(releases)
     async with client_of(
         cache_dir=directory,

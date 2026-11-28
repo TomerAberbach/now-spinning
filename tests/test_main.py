@@ -20,7 +20,6 @@ from now_spinning.collection.cache import JsonReleaseCache
 from now_spinning.collection.discogs import DiscogsSource
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.live import LiveCollection
-from now_spinning.collection.source import AsPublished
 from now_spinning.config import AudioConfig, DiscogsConfig, load_config
 from now_spinning.control import ControlServer
 from now_spinning.live_state import LiveObserver
@@ -256,7 +255,7 @@ def an_install(tmp_path: Path) -> Path:
         "ACR_ACCESS_KEY=key\nACR_ACCESS_SECRET=secret\n", encoding="utf-8"
     )
     release_cache = JsonReleaseCache(tmp_path / "cache/discogs.json", [])
-    release_cache.save(AsPublished([]))
+    release_cache.save(fetched())
     with wave.open(str(tmp_path / "side-a.wav"), "wb") as wav:
         wav.setnchannels(1)
         wav.setsampwidth(2)

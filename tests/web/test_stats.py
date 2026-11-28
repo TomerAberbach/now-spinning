@@ -9,8 +9,8 @@ import pytest
 from now_spinning.collection.cache import JsonReleaseCache, release_cache_path
 from now_spinning.collection.places import place_cache_path
 from now_spinning.collection.release import Company, Personnel, Release, Track
-from now_spinning.collection.source import AsPublished
 from now_spinning.history.lines import write_listen, write_playback
+from tests.collection.fakes import fetched
 from tests.fakes import history_listen, history_playback
 from tests.web.clients import client_of
 
@@ -160,7 +160,7 @@ async def range_of(directory: Path, **params: str) -> httpx2.Response:
 
 
 async def got(directory: Path, path: str, **params: str) -> httpx2.Response:
-    releases = AsPublished([BLUE, DEBBY, DISCO])
+    releases = fetched(BLUE, DEBBY, DISCO)
     JsonReleaseCache(release_cache_path(directory), []).save(releases)
     config: dict[str, Any] = {
         "cache_dir": directory,

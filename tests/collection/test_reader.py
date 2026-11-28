@@ -4,7 +4,7 @@ from now_spinning.collection.cache import JsonReleaseCache, release_cache_path
 from now_spinning.collection.durations import DurationCache, duration_cache_path
 from now_spinning.collection.reader import CollectionRead, CollectionReader
 from now_spinning.collection.release import Release, Track
-from now_spinning.collection.source import AsPublished
+from tests.collection.fakes import fetched
 
 
 def test_the_collection_is_read_with_the_observed_durations_laid_over(
@@ -57,7 +57,7 @@ def test_a_cache_of_another_shape_is_no_collection(tmp_path: Path) -> None:
 
 
 def keep(cache_dir: Path, *releases: Release) -> None:
-    JsonReleaseCache(release_cache_path(cache_dir), []).save(AsPublished(releases))
+    JsonReleaseCache(release_cache_path(cache_dir), []).save(fetched(*releases))
 
 
 def a_release(discogs_id: int, *, duration_ms: int | None = 100_000) -> Release:

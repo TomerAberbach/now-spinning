@@ -214,7 +214,7 @@ def test_the_first_full_fetch_falls_due_on_the_ttl_from_the_cached_fetch(
         config=config,
     )
 
-    assert collection.first_full_delay() == pytest.approx(4 * 3600.0)
+    assert collection.first_full_delay() == pytest.approx(4 * 3600.0, abs=60.0)
 
 
 def test_a_cache_past_the_ttl_is_fetched_at_once(config: DiscogsConfigAt) -> None:
@@ -234,7 +234,7 @@ def test_a_fresh_fetch_waits_the_whole_ttl(config: DiscogsConfigAt) -> None:
     config.cache_ttl_hours = 24.0
     collection = collection_fetching(config, [])
 
-    assert collection.first_full_delay() == 24 * 3600.0
+    assert collection.first_full_delay() == pytest.approx(24 * 3600.0, abs=60.0)
 
 
 def collection_fetching(

@@ -6,7 +6,6 @@ import httpx2
 
 from now_spinning.collection.cache import JsonReleaseCache, release_cache_path
 from now_spinning.collection.release import Release
-from now_spinning.collection.source import AsPublished
 from now_spinning.history.lines import (
     write_fact,
     write_listen,
@@ -14,6 +13,7 @@ from now_spinning.history.lines import (
     write_suggestion,
 )
 from now_spinning.playback import Fact, ReleaseInfo
+from tests.collection.fakes import fetched
 from tests.fakes import history_listen, history_playback
 from tests.web.clients import client_of
 
@@ -102,7 +102,7 @@ def own(directory: Path) -> None:
     release = Release(
         1, "Kind of Blue", "Miles Davis", cover_image=KIND_OF_BLUE.cover_image
     )
-    JsonReleaseCache(release_cache_path(directory), []).save(AsPublished([release]))
+    JsonReleaseCache(release_cache_path(directory), []).save(fetched(release))
 
 
 def play_on(directory: Path, at: datetime) -> None:

@@ -14,7 +14,6 @@ from now_spinning.collection.release import (
     Release,
     Track,
 )
-from now_spinning.collection.source import AsPublished
 from now_spinning.history.lines import (
     write_fact,
     write_listen,
@@ -22,6 +21,7 @@ from now_spinning.history.lines import (
     write_suggestion,
 )
 from now_spinning.playback import Fact
+from tests.collection.fakes import fetched
 from tests.fakes import history_listen, history_playback
 from tests.web.clients import client_of
 
@@ -113,7 +113,7 @@ async def test_a_release_not_in_the_collection_is_not_found(tmp_path: Path) -> N
 
 
 def keep(directory: Path, *releases: Release) -> None:
-    JsonReleaseCache(release_cache_path(directory), []).save(AsPublished(releases))
+    JsonReleaseCache(release_cache_path(directory), []).save(fetched(*releases))
 
 
 def play_kind_of_blue(directory: Path) -> None:

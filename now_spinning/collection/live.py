@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Self
 
 from .. import journal
+from ..clock import utc_now
 from ..config import DiscogsConfig
 from ..journal import entries
 from ..progress import Report, unreported
@@ -43,11 +44,10 @@ class LiveCollection(Collection):
         and learns it for the titles it lacks."""
         self._source = source
         self._works = works
-        self._cache_age_s = fetched.age_s
         self._release_cache = release_cache
         self._duration_cache = duration_cache
         self._config = config
-        self._published = fetched.published
+        self._fetched = fetched
         self._generation = 0
         # One tuple, so a reader never sees a new generation beside a stale view.
         self._view = (self._generation, self._overlaid())
@@ -79,7 +79,7 @@ class LiveCollection(Collection):
 
     def _overlaid(self) -> tuple[Release, ...]:
         return overlaid(
-            self._published,
+            self._fetched.published,
             self._duration_cache,
             None if self._works is None else self._works.cache,
         )
@@ -167,7 +167,8 @@ class LiveCollection(Collection):
     def first_full_delay(self) -> float:
         """The TTL less the age of what was loaded, and no delay once it has
         expired."""
-        return max(0.0, self.next_full_delay(succeeded=True) - self._cache_age_s)
+        age_s = self._fetched.age_s(utc_now())
+        return max(0.0, self.next_full_delay(succeeded=True) - age_s)
 
     def next_full_delay(self, *, succeeded: bool) -> float:
         interval_s = self._config.cache_ttl_hours * 3600.0
@@ -183,14 +184,13 @@ class LiveCollection(Collection):
         except Exception as error:
             journal.write(entries.CollectionFetchFailed.of(error))
             return type(error).__name__
-        await to_thread(self._release_cache.save, published)
-        self._swap(published)
+        await self._swap(Fetched(published, utc_now()))
         journal.write(entries.CollectionFetched(releases=len(published)))
         return None
 
     async def fetch_additions(self) -> bool:
         """Never run beside another fetch, like :meth:`fetch_full`."""
-        published = self._published
+        published = self._fetched.published
         try:
             added_releases = await self._source.fetch_added(
                 {release.discogs_id for release in published}
@@ -202,8 +202,7 @@ class LiveCollection(Collection):
             journal.write(entries.CollectionNoAdditions())
             return False
         all_published = AsPublished((*published, *added_releases))
-        await to_thread(self._release_cache.save, all_published)
-        self._swap(all_published)
+        await self._swap(Fetched(all_published, utc_now()))
         journal.write(
             entries.CollectionAdditions(
                 added=len(added_releases),
@@ -212,8 +211,9 @@ class LiveCollection(Collection):
         )
         return True
 
-    def _swap(self, published: AsPublished) -> None:
-        self._published = published
+    async def _swap(self, fetched: Fetched) -> None:
+        await to_thread(self._release_cache.save, fetched)
+        self._fetched = fetched
         self._generation += 1
         self._learn_wake.set()
 
@@ -231,7 +231,7 @@ class LiveCollection(Collection):
             self._learn_wake.clear()
             asked, self._pass_asked = self._pass_asked, None
             learned = await works.learn(
-                self._published,
+                self._fetched.published,
                 again=asked is not None,
                 report=asked.report if asked else unreported,
             )

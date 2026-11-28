@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from .. import journal
 from ..clock import utc_now
@@ -21,8 +23,14 @@ def release_cache_path(cache_dir: Path) -> Path:
 @dataclass(frozen=True)
 class Fetched:
     published: AsPublished
-    age_s: float
-    """How long ago ``published`` was fetched."""
+    fetched_at: datetime | None
+    """None where it was not kept."""
+
+    def age_s(self, now: datetime) -> float:
+        """Infinite where when it was fetched was not kept."""
+        if self.fetched_at is None:
+            return math.inf
+        return max(0.0, (now - self.fetched_at).total_seconds())
 
 
 class JsonReleaseCache:
@@ -35,32 +43,23 @@ class JsonReleaseCache:
     def load(self, ttl_hours: float) -> Fetched | None:
         """None where nothing was kept within ``ttl_hours``."""
         payload = as_object(self._file.read())
-        if not payload:
+        if payload.get("usernames", []) != self._usernames:
+            return None
+        if payload.get("version") != _CACHE_VERSION:
             return None
         try:
-            age_s = max(0.0, utc_now().timestamp() - payload.get("fetched_at", 0))
-            if age_s > ttl_hours * 3600.0:
-                return None
-            if payload.get("usernames", []) != self._usernames:
-                return None
-            if payload.get("version") != _CACHE_VERSION:
-                return None
-            return Fetched(
-                AsPublished(
-                    from_cached(cached_release)
-                    for cached_release in payload.get("releases", [])
-                ),
-                age_s,
-            )
-        except (KeyError, TypeError):
+            fetched = _fetched_in(payload)
+        except (KeyError, TypeError, ValueError):
             return None
+        return None if fetched.age_s(utc_now()) > ttl_hours * 3600.0 else fetched
 
-    def save(self, published: AsPublished) -> None:
+    def save(self, fetched: Fetched) -> None:
+        fetched_at = fetched.fetched_at
         payload = {
             "version": _CACHE_VERSION,
-            "fetched_at": utc_now().timestamp(),
+            "fetched_at": None if fetched_at is None else fetched_at.timestamp(),
             "usernames": self._usernames,
-            "releases": [as_cached(release) for release in published],
+            "releases": [as_cached(release) for release in fetched.published],
         }
         self._file.write(payload)
 
@@ -71,21 +70,28 @@ expires. A missing field otherwise loads as its default."""
 
 
 def read_cache(path: Path) -> list[Release]:
-    return read_fetch(path)[0]
+    return list(read_fetched(path).published)
 
 
-def read_fetch(path: Path) -> tuple[list[Release], datetime | None]:
-    """The releases and when they were fetched, where that was kept."""
-    payload = as_object(read_json(path))
+def read_fetched(path: Path) -> Fetched:
+    """What the cache at ``path`` holds, whatever its age and whoever it was
+    fetched for."""
+    try:
+        return _fetched_in(as_object(read_json(path)))
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from error
+
+
+def _fetched_in(payload: dict[str, Any]) -> Fetched:
     cached_releases = payload.get("releases")
     if cached_releases is None:
-        raise ValueError(f"{path}: not a collection cache")
+        raise ValueError("not a collection cache")
     fetched_at = number(payload.get("fetched_at"))
-    return (
-        [
+    return Fetched(
+        AsPublished(
             from_cached(as_object(cached_release))
             for cached_release in as_array(cached_releases)
-        ],
+        ),
         None if fetched_at is None else datetime.fromtimestamp(fetched_at, UTC),
     )
 
@@ -96,7 +102,7 @@ async def load_or_fetch_collection(
     fetched = release_cache.load(ttl_hours)
     if fetched is None:
         try:
-            fetched = Fetched(await source.fetch_all(), age_s=0.0)
+            fetched = Fetched(await source.fetch_all(), utc_now())
         except Exception as error:
             fetched = release_cache.load(float("inf"))
             if fetched is None:
@@ -105,6 +111,6 @@ async def load_or_fetch_collection(
                 entries.CollectionCacheStale.of(error, releases=len(fetched.published))
             )
         else:
-            await to_thread(release_cache.save, fetched.published)
+            await to_thread(release_cache.save, fetched)
     journal.write(entries.CollectionLoaded(releases=len(fetched.published)))
     return fetched

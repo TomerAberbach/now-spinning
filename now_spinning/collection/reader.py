@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from .cache import read_fetch, release_cache_path
+from .cache import read_fetched, release_cache_path
 from .durations import DurationCache, duration_cache_path
 from .live import overlaid
 from .release import Release
@@ -46,16 +46,16 @@ class CollectionReader:
 
     def _read(self) -> CollectionRead:
         try:
-            published, fetched_at = read_fetch(self._releases_path)
+            fetched = read_fetched(self._releases_path)
         except (KeyError, TypeError, ValueError):
             return CollectionRead()
         return CollectionRead(
             overlaid(
-                published,
+                fetched.published,
                 DurationCache(self._durations_path),
                 None if self._works_path is None else WorkCache(self._works_path),
             ),
-            fetched_at,
+            fetched.fetched_at,
         )
 
 

@@ -9,8 +9,8 @@ from PIL import Image
 from now_spinning.collection.cache import JsonReleaseCache, release_cache_path
 from now_spinning.collection.places import place_cache_path
 from now_spinning.collection.release import Company, Release
-from now_spinning.collection.source import AsPublished
 from now_spinning.history.lines import write_listen, write_playback
+from tests.collection.fakes import fetched
 from tests.fakes import history_listen, history_playback
 from tests.web.clients import client_of
 
@@ -87,7 +87,7 @@ def play_a_record(directory: Path) -> None:
             Company(8, "An Unplaced Plant", "Pressed By"),
         ),
     )
-    JsonReleaseCache(release_cache_path(directory), []).save(AsPublished([release]))
+    JsonReleaseCache(release_cache_path(directory), []).save(fetched(release))
     began = datetime.now(UTC) - timedelta(hours=1)
     ended = began + timedelta(minutes=20)
     history = directory / "history"

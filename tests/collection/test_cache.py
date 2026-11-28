@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from now_spinning.clock import utc_now
 from now_spinning.collection.cache import (
     Fetched,
     JsonReleaseCache,
@@ -14,14 +15,14 @@ from now_spinning.collection.cache import (
 from now_spinning.collection.release import Release, Track
 from now_spinning.collection.source import AsPublished
 from now_spinning.journal.reader import of_kind
-from tests.collection.fakes import FakeReleaseSource
+from tests.collection.fakes import FakeReleaseSource, fetched
 
 
 def test_cache_is_ignored_when_the_configured_collections_change(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "cache.json"
-    release_cache_at(path, ["tomer"]).save(AsPublished([_release()]))
+    release_cache_at(path, ["tomer"]).save(fetched(_release()))
 
     assert loaded(release_cache_at(path, ["tomer"]), ttl_hours=24.0) is not None
     assert loaded(release_cache_at(path, ["tomer", "partner"]), ttl_hours=24.0) is None
@@ -30,7 +31,7 @@ def test_cache_is_ignored_when_the_configured_collections_change(
 def test_a_cached_release_comes_back_filed_as_it_was(tmp_path: Path) -> None:
     release_cache = release_cache_at(tmp_path / "cache.json")
     filed_release = replace(_release(), genres=("Rock",), styles=("Prog Rock",))
-    release_cache.save(AsPublished([filed_release]))
+    release_cache.save(fetched(filed_release))
 
     assert loaded(release_cache, ttl_hours=24.0) == (filed_release,)
 
@@ -40,7 +41,7 @@ def test_a_cache_written_before_genres_and_styles_were_kept_still_loads(
 ) -> None:
     path = tmp_path / "cache.json"
     release_cache = release_cache_at(path)
-    release_cache.save(AsPublished([_release()]))
+    release_cache.save(fetched(_release()))
     payload = json.loads(path.read_text(encoding="utf-8"))
     for cached_release in payload["releases"]:
         del cached_release["genres"], cached_release["styles"]
@@ -62,7 +63,7 @@ def test_a_missing_or_unreadable_file_is_no_cache(tmp_path: Path) -> None:
 
 def test_the_whole_cache_is_read_back_whatever_its_age(tmp_path: Path) -> None:
     path = tmp_path / "cache.json"
-    release_cache_at(path, ["tomer"]).save(AsPublished([_release()]))
+    release_cache_at(path, ["tomer"]).save(fetched(_release()))
 
     assert read_cache(path) == [_release()]
 
@@ -74,8 +75,8 @@ def release_cache_at(
 
 
 def loaded(release_cache: JsonReleaseCache, *, ttl_hours: float) -> AsPublished | None:
-    fetched = release_cache.load(ttl_hours)
-    return None if fetched is None else fetched.published
+    loaded = release_cache.load(ttl_hours)
+    return None if loaded is None else loaded.published
 
 
 def test_a_file_that_is_not_a_cache_is_refused(tmp_path: Path) -> None:
@@ -88,7 +89,7 @@ def test_a_file_that_is_not_a_cache_is_refused(tmp_path: Path) -> None:
 
 def test_a_cache_loads_what_it_saved(tmp_path: Path) -> None:
     release_cache = JsonReleaseCache(tmp_path / "cache.json", ["tomer"])
-    release_cache.save(AsPublished([_release()]))
+    release_cache.save(fetched(_release()))
 
     assert loaded(release_cache, ttl_hours=24.0) == (_release(),)
     assert loaded(release_cache, ttl_hours=0.0) is None
@@ -96,14 +97,14 @@ def test_a_cache_loads_what_it_saved(tmp_path: Path) -> None:
 
 async def test_a_fresh_cache_saves_the_startup_a_fetch(tmp_path: Path) -> None:
     release_cache = JsonReleaseCache(tmp_path / "cache.json", [])
-    release_cache.save(AsPublished([_release()]))
+    release_cache.save(fetched(_release()))
     release_source = FakeReleaseSource(all_releases=ConnectionError("never asked"))
 
-    fetched = await load_or_fetch_collection(
+    loaded = await load_or_fetch_collection(
         release_source, release_cache, ttl_hours=24.0
     )
 
-    assert [release.discogs_id for release in fetched.published] == [
+    assert [release.discogs_id for release in loaded.published] == [
         _release().discogs_id
     ]
 
@@ -135,7 +136,7 @@ class ThreadRecordingCache(JsonReleaseCache):
     def load(self, ttl_hours: float) -> Fetched | None:
         return None
 
-    def save(self, published: AsPublished) -> None:
+    def save(self, fetched: Fetched) -> None:
         self.saved_on.append(threading.current_thread())
 
 
@@ -143,14 +144,14 @@ async def test_expired_cache_is_used_when_discogs_cannot_be_reached(
     tmp_path: Path,
 ) -> None:
     release_cache = JsonReleaseCache(tmp_path / "cache.json", [])
-    release_cache.save(AsPublished([_release()]))
+    release_cache.save(fetched(_release()))
     release_source = FakeReleaseSource(all_releases=ConnectionError("discogs is down"))
 
-    fetched = await load_or_fetch_collection(
+    loaded = await load_or_fetch_collection(
         release_source, release_cache, ttl_hours=0.0
     )
 
-    assert [release.discogs_id for release in fetched.published] == [
+    assert [release.discogs_id for release in loaded.published] == [
         _release().discogs_id
     ]
 
@@ -171,11 +172,11 @@ async def test_an_unwritable_cache_does_not_stop_a_fetched_collection(
     release_cache = JsonReleaseCache(tmp_path / "missing" / "cache.json", [])
     release_source = FakeReleaseSource(all_releases=[_release()])
 
-    fetched = await load_or_fetch_collection(
+    loaded = await load_or_fetch_collection(
         release_source, release_cache, ttl_hours=24.0
     )
 
-    assert [release.discogs_id for release in fetched.published] == [
+    assert [release.discogs_id for release in loaded.published] == [
         _release().discogs_id
     ]
 
@@ -185,13 +186,13 @@ async def test_a_fetch_the_cache_could_not_keep_is_as_old_as_the_fetch(
 ) -> None:
     path = tmp_path / "cache" / "cache.json"
     release_cache = JsonReleaseCache(path, [])
-    release_cache.save(AsPublished([_release()]))
+    release_cache.save(fetched(_release()))
     payload = json.loads(path.read_text(encoding="utf-8"))
     payload["fetched_at"] -= 48 * 3600.0
     path.write_text(json.dumps(payload), encoding="utf-8")
     path.parent.chmod(0o555)
     try:
-        fetched = await load_or_fetch_collection(
+        loaded = await load_or_fetch_collection(
             FakeReleaseSource(all_releases=[_release()]),
             release_cache,
             ttl_hours=24.0,
@@ -199,7 +200,7 @@ async def test_a_fetch_the_cache_could_not_keep_is_as_old_as_the_fetch(
     finally:
         path.parent.chmod(0o755)
 
-    assert fetched.age_s == 0.0
+    assert loaded.age_s(utc_now()) == pytest.approx(0.0, abs=60.0)
     assert release_cache.load(float("inf")) is not None
 
 
