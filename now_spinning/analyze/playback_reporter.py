@@ -83,6 +83,8 @@ class PlaybackReporter:
 
     async def _begin_playback(self, occurred_at: datetime) -> None:
         self._playback_started_at = occurred_at
+        self._told = None
+        self._side_closed = None
         await self._event_outlet.dispatch(PlaybackStarted(occurred_at=occurred_at))
 
     async def _end_playback(self, occurred_at: datetime, *, record_ended: bool) -> None:
@@ -108,8 +110,6 @@ class PlaybackReporter:
         self, occurred_at: datetime, *, started_at: datetime, record_ended: bool
     ) -> None:
         closed = self._side_closed
-        self._told = None
-        self._side_closed = None
         ending: Ending
         if closed is None:
             ending = Lifted()

@@ -889,16 +889,17 @@ async def test_nothing_is_looked_up_again_while_the_collection_is_unchanged() ->
     assert under_test.sink.sent == []
 
 
-async def test_a_held_identification_is_dropped_once_playback_ends() -> None:
+@pytest.mark.parametrize("ended_in", [TurntableState.IDLE, TurntableState.STOPPED])
+async def test_a_held_identification_is_dropped_once_playback_ends(
+    ended_in: TurntableState,
+) -> None:
     collection = _GrowingCollection()
     under_test = await album_session_over(
         collection, _CountingIdentifier(IDENTIFICATION)
     )
     await identify_once(under_test, 0.0)
 
-    await transition_at(
-        under_test, TurntableState.PLAYING, TurntableState.IDLE, now=3.0
-    )
+    await transition_at(under_test, TurntableState.PLAYING, ended_in, now=3.0)
     collection.finds_the_release(BOUGHT_TODAY)
     await look_again_at(under_test, now=5.0)
 

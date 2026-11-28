@@ -347,6 +347,7 @@ class AlbumSession:
             self._identify_scheduler.schedule(now, ScheduleReason.NEEDLE_DOWN)
         else:
             self._identify_scheduler.abandon(ScheduleReason.PLAYBACK_ENDED)
+            self._held_identification.cancel()
             self._duration_observer.discard()
 
         # Stamped before the playhead is reset: only it can say the side and

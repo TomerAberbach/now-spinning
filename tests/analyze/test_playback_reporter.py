@@ -212,6 +212,41 @@ async def test_a_needle_lifted_mid_side_ends_as_a_lift() -> None:
     assert ended(sink) == Lifted()
 
 
+async def test_a_record_told_after_playback_ended_is_not_the_next_playbacks() -> None:
+    event_dispatcher, sink = fakes.dispatcher_with_sink()
+    playhead = Playhead()
+    playback_reporter = PlaybackReporter(event_dispatcher, playhead, wall_clock=utc_now)
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 0.0
+    )
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.NEEDLE_DOWN, TurntableState.IDLE), 5.0
+    )
+    playhead.seed(
+        Readings(Reading(release=RELEASE, track=FIRST_TRACK, similarity=0.9)),
+        IDENTIFICATION,
+        now=0.0,
+    )
+    await playback_reporter.report_now_playing(6.0)
+    playhead.reset()
+    sink.received.clear()
+
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.IDLE, TurntableState.NEEDLE_DOWN), 10.0
+    )
+    await playback_reporter.report(
+        IntoPlaying(TurntableState.NEEDLE_DOWN, music_since=10.0), 10.0
+    )
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.RUN_OUT), 200.0
+    )
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.RUN_OUT, TurntableState.IDLE), 220.0
+    )
+
+    assert ended(sink) == Lifted()
+
+
 async def test_an_ending_says_when_its_playback_began() -> None:
     began_at = datetime(2026, 8, 8, 20, tzinfo=UTC)
     wall_clock = [began_at]
