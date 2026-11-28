@@ -4,6 +4,7 @@ until the process closes the connection."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import json
 import os
@@ -58,6 +59,11 @@ class ScreenControl(ABC):
     @abstractmethod
     def unqueue_screen(self) -> QueueReply: ...
 
+    @abstractmethod
+    async def picture(self) -> PanelPicture:
+        """What the panel was last painted with."""
+        ...
+
 
 @dataclass(frozen=True)
 class ScreenShown:
@@ -85,6 +91,12 @@ class ScreenUnqueued:
 
 
 QueueReply = ScreenQueued | ScreenUnqueued | ScreenRefused
+
+
+@dataclass(frozen=True)
+class PanelPicture:
+    png: bytes | None
+    """Upright, and None before the first paint."""
 
 
 @dataclass(frozen=True)
@@ -185,13 +197,16 @@ class ControlServer:
                     'send one line of {"record_s": <seconds>}, {"snapshot": true}, '
                     '{"next_screen": true}, {"set_screen": <slot>}, '
                     '{"queue_screen": <slot>}, {"unqueue_screen": true}, '
-                    '{"watch": true} or {"renew": <cache>}',
+                    '{"watch": true}, {"picture": true} or {"renew": <cache>}',
                 ).journaled()
             case _SnapshotRequest():
                 snapshot = await to_thread(journal.snapshot)
                 yield NoJournal() if snapshot is None else snapshot
             case Renewable() as renewable:
                 yield self._renewals.request(renewable)
+            case _PictureRequest():
+                screens = self._screens
+                yield _PANEL_OFF if screens is None else await screens.picture()
             case _ScreenRequest() | _QueueRequest() as panel_request:
                 yield await self._panel_reply(panel_request)
             case _WatchRequest():
@@ -213,7 +228,7 @@ class ControlServer:
     ) -> ScreenReply | QueueReply:
         screens = self._screens
         if screens is None:
-            return ScreenRefused("the e-ink panel is off")
+            return _PANEL_OFF
         match request:
             case _ScreenRequest(slot=IdleSlot() as slot):
                 return await screens.set_screen(slot)
@@ -260,6 +275,9 @@ class ControlServer:
                 self._path.unlink()
 
 
+_PANEL_OFF = ScreenRefused("the e-ink panel is off")
+
+
 def _keep_while_running(tasks: set[asyncio.Task[None]]) -> None:
     """Adds the current task to ``tasks`` until it ends."""
     task = asyncio.current_task()
@@ -295,6 +313,10 @@ class _WatchRequest: ...
 
 
 @dataclass(frozen=True)
+class _PictureRequest: ...
+
+
+@dataclass(frozen=True)
 class _ScreenRequest:
     slot: IdleSlot | None
     """None for the idle rotation's next screen."""
@@ -312,13 +334,14 @@ def _parsed(
     float
     | _SnapshotRequest
     | _WatchRequest
+    | _PictureRequest
     | _ScreenRequest
     | _QueueRequest
     | Renewable
     | None
 ):
-    """The seconds a recording is asked for, a snapshot, watch, screen, queue
-    or renewal request, or None for anything else."""
+    """The seconds a recording is asked for, a snapshot, watch, picture, screen,
+    queue or renewal request, or None for anything else."""
     try:
         raw = as_object(json.loads(request))
     except (ValueError, RecursionError):
@@ -329,6 +352,8 @@ def _parsed(
         return Renewable(name)
     if raw.get("watch") is True:
         return _WatchRequest()
+    if raw.get("picture") is True:
+        return _PictureRequest()
     if raw.get("next_screen") is True:
         return _ScreenRequest(None)
     if (name := raw.get("set_screen")) in ROTATION:
@@ -453,6 +478,12 @@ class ControlClient:
     async def renew(self, renewable: Renewable) -> RenewalReply:
         return _as_renewal_reply(await self._reply({"renew": renewable}))
 
+    async def picture(self) -> PanelPicture | ScreenRefused:
+        reply = await self._reply({"picture": True})
+        if not isinstance(reply, PanelPicture | ScreenRefused):
+            raise ValueError(f"not a picture: {reply}")
+        return reply
+
     async def _reply(self, request: dict[str, Any]) -> Reply:
         async with contextlib.aclosing(self._replies(request)) as replies:
             async for reply in replies:
@@ -517,6 +548,7 @@ Reply = (
     | ScreenReply
     | QueueReply
     | LiveUpdate
+    | PanelPicture
     | RenewalReply
 )
 
@@ -547,6 +579,8 @@ def _encode(reply: Reply) -> bytes:
             raw = {"renewing": renewable}
         case RenewalRefused(detail=detail):
             raw = {"renewal_refused": detail}
+        case PanelPicture(png=png):
+            raw = {"picture": None if png is None else base64.b64encode(png).decode()}
         case LiveUpdate(raw=live):
             raw = {"live": live}
     return json.dumps(raw).encode() + b"\n"
@@ -582,6 +616,10 @@ def _decode(raw: dict[str, Any]) -> Reply:
             return RenewalStarted(Renewable(renewable))
         case {"renewal_refused": str(detail)}:
             return RenewalRefused(detail)
+        case {"picture": None}:
+            return PanelPicture(None)
+        case {"picture": str(png)}:
+            return PanelPicture(base64.b64decode(png, validate=True))
         case {"live": dict()}:
             return LiveUpdate(as_object(raw["live"]))
         case _:

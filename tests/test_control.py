@@ -18,8 +18,10 @@ from now_spinning.audio.recorder import (
 )
 from now_spinning.config import AudioConfig
 from now_spinning.control import (
+    ControlClient,
     ControlServer,
     NoJournal,
+    PanelPicture,
     QueueReply,
     Reply,
     ScreenControl,
@@ -400,6 +402,9 @@ class HungScreens(ScreenControl):
     def unqueue_screen(self) -> QueueReply:
         raise NotImplementedError
 
+    async def picture(self) -> PanelPicture:
+        raise NotImplementedError
+
 
 async def test_a_server_exits_while_a_watcher_has_stopped_reading(
     socket_path: Path,
@@ -459,6 +464,27 @@ class FakeScreens(ScreenControl):
     def unqueue_screen(self) -> QueueReply:
         slot, self.queued = self.queued, None
         return ScreenUnqueued(slot)
+
+    async def picture(self) -> PanelPicture:
+        return PanelPicture(b"a png")
+
+
+async def test_a_picture_request_is_answered_with_the_panels(socket_path: Path) -> None:
+    screens = FakeScreens(ScreenShown("genres"))
+
+    async with ControlServer(
+        socket_path, Recorder(None), LiveObserver(), no_renewals(), screens=screens
+    ):
+        picture = await ControlClient(socket_path).picture()
+
+    assert picture == PanelPicture(b"a png")
+
+
+async def test_a_picture_request_with_no_panel_is_refused(socket_path: Path) -> None:
+    async with a_server(socket_path):
+        picture = await ControlClient(socket_path).picture()
+
+    assert picture == ScreenRefused("the e-ink panel is off")
 
 
 async def test_a_reply_missing_a_field_is_malformed(socket_path: Path) -> None:

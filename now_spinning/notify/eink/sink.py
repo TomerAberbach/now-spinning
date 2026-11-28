@@ -12,6 +12,7 @@ from itertools import takewhile
 from ... import journal
 from ...config import EinkConfig
 from ...control import (
+    PanelPicture,
     QueueReply,
     ScreenControl,
     ScreenQueued,
@@ -101,6 +102,11 @@ class EinkSink(EventSink, ScreenControl):
         """What a full refresh under way paints."""
         self._painted_at: datetime | None = None
         """On the wall clock, of the last full refresh."""
+        self._painted_frame: Frame | None = None
+        self._picture_of: tuple[Frame, PanelPicture] | None = None
+        """Kept, so a frame is encoded once however often its picture is asked
+        for."""
+        self._encoding = asyncio.Lock()
         self._move: _Move | None = None
         """The rotation's next move. Kept, because working its wall clock out again at
         each status would make every status differ."""
@@ -254,6 +260,15 @@ class EinkSink(EventSink, ScreenControl):
             _unqueued(slot, reason="canceled")
             self._publish()
         return ScreenUnqueued(slot)
+
+    async def picture(self) -> PanelPicture:
+        async with self._encoding:
+            frame = self._painted_frame
+            if frame is None:
+                return PanelPicture(None)
+            if self._picture_of is None or self._picture_of[0] is not frame:
+                self._picture_of = (frame, PanelPicture(await to_thread(frame.png)))
+            return self._picture_of[1]
 
     async def _requested(self, slot: IdleSlot | None) -> ScreenReply:
         if not self._running:
@@ -427,6 +442,7 @@ class EinkSink(EventSink, ScreenControl):
                 self._painting = _screen_name(screen)
                 self._publish()
             in_part = await self._drive(frame, refresh)
+            self._painted_frame = frame
             at = self._clock()
             self._state = state = state.after_paint(screen, at, in_part=in_part)
             if not in_part:

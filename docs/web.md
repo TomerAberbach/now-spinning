@@ -31,6 +31,12 @@ public address. No other origin may read an answer.
 the state now, then at each change. The state is `null` while the listening
 process cannot be reached. Every client shares one watch of that process.
 
+## The panel
+
+`GET /api/panel/picture` answers with a PNG of what the panel was last painted
+with, from the listening process. It is 404 before the first paint, 409 where
+the panel is off, and 503 where the listening process does not answer.
+
 ## Changes
 
 | Request                        | What it does                                           |
@@ -60,7 +66,17 @@ or the `web` extra is missing.
 - `now_spinning/web/guard.py`: the checks on every request
 - `now_spinning/web/changes.py`: the changes, relayed to the listening process
 - `now_spinning/web/answers.py`: the shape of an answer and a refusal
+  \<<\<<\<<\< xksrovlv bfebb3cc "Change the panel and renew caches from the web"
+  (rebase destination)
+- `now_spinning/web/relay.py`: waiting on the listening process ||||||| yrzolkqq
+  72ce26fd "Serve the live state to the network from a web process" (rebase
+  destination) =======
+- `now_spinning/web/panel.py`: the panel's picture
 - `now_spinning/web/relay.py`: waiting on the listening process
+
+> > > > > > > mmntssxy d97da328 "Show the panel's picture on the web" (rebased
+> > > > > > > revision)
+
 - `now_spinning/web/live.py`: the one watch the clients share
 - `now_spinning/control.py`: `ControlClient`, which asks the listening process
 - `tests/web/`

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import random
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -42,6 +43,11 @@ if TYPE_CHECKING:
 class Frame(NamedTuple):
     image: Image
     strip: Strip | None
+
+    def png(self) -> bytes:
+        png = io.BytesIO()
+        self.image.save(png, "PNG")
+        return png.getvalue()
 
 
 class FrameRenderer:

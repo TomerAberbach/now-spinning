@@ -15,6 +15,7 @@ from .answers import Unknown, refused
 from .changes import change_routes
 from .guard import Guard, own_hosts
 from .live import LiveFeed
+from .panel import panel_routes
 from .relay import Unreachable
 
 
@@ -33,6 +34,7 @@ def build_app(config: Config) -> ASGIApp:
     app = Starlette(
         routes=[
             Route("/api/live", live),
+            *panel_routes(control),
             *change_routes(control),
         ],
         exception_handlers={Unreachable: _unreachable, Unknown: _unknown},

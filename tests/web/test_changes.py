@@ -9,6 +9,7 @@ import pytest
 from now_spinning.audio.recorder import Recorder
 from now_spinning.control import (
     ControlServer,
+    PanelPicture,
     QueueReply,
     ScreenControl,
     ScreenQueued,
@@ -127,6 +128,9 @@ class ScriptedScreens(ScreenControl):
 
     def unqueue_screen(self) -> QueueReply:
         return ScreenUnqueued(None)
+
+    async def picture(self) -> PanelPicture:
+        raise AssertionError("no change asks for a picture")
 
 
 @asynccontextmanager

@@ -7,6 +7,7 @@ import types
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
 
@@ -2340,6 +2341,36 @@ async def test_the_panels_status_says_a_paint_failed() -> None:
 
     assert statuses[-1].failed
     assert statuses[-1].painting is None
+
+
+async def test_the_picture_is_of_the_last_frame_painted() -> None:
+    panel = FakePanel()
+    sink = sink_with(panel)
+
+    await show(sink, identified_event())
+    picture = await sink.picture()
+
+    assert picture.png is not None
+    with ImageModule.open(BytesIO(picture.png)) as image:
+        assert image.tobytes() == panel.full[-1].tobytes()
+
+
+async def test_there_is_no_picture_before_the_first_paint() -> None:
+    picture = await sink_with(FakePanel()).picture()
+
+    assert picture.png is None
+
+
+async def test_a_failed_paint_leaves_the_picture_as_it_was() -> None:
+    panel = FakePanel()
+    sink = sink_with(panel)
+    await show(sink, identified_event())
+    before = await sink.picture()
+    panel.paint_full = _raising(OSError(5, "Input/output error"))
+
+    await show(sink, identified_event(), lifted())
+
+    assert await sink.picture() == before
 
 
 async def requested_screen(sink: EinkSink, slot: IdleSlot | None = None) -> ScreenReply:
