@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from bisect import bisect_right
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 
 from ..history import History
-from ..history.lines import ListenLine, PlaybackLine, SuggestionLine
+from ..history.lines import ListenLine, SuggestionLine
+from ..history.sides import assigned, of_one_record
 from ..playback import ReleaseInfo
 from .day_range import local_day
 
@@ -47,12 +47,7 @@ def timeline(history: History, zone: tzinfo | None) -> list[TimelineDay]:
 
 def _sides(history: History) -> Iterable[TimelineSide]:
     playbacks = sorted(history.playbacks, key=lambda playback: playback.started_at)
-    starts = [playback.started_at for playback in playbacks]
-    on_playback: dict[int, list[ListenLine]] = {}
-    apart: list[ListenLine] = []
-    for listen in sorted(history.listens, key=lambda listen: listen.started_at):
-        at = _heard_on(listen, playbacks, starts)
-        (apart if at is None else on_playback.setdefault(at, [])).append(listen)
+    on_playbacks, apart = assigned(playbacks, history.listens)
     # Each is stamped with the moment its side ended.
     facts: dict[tuple[int | None, datetime], str | None] = {
         (fact.release_id, fact.started_at): fact.text for fact in history.facts
@@ -61,7 +56,7 @@ def _sides(history: History) -> Iterable[TimelineSide]:
         (suggestion.after_release_id, suggestion.started_at): suggestion
         for suggestion in history.suggestions
     }
-    for at, playback in enumerate(playbacks):
+    for playback, listens in zip(playbacks, on_playbacks, strict=True):
         ending = (playback.release_id, playback.ends_at)
         yield TimelineSide(
             started_at=playback.started_at,
@@ -69,7 +64,7 @@ def _sides(history: History) -> Iterable[TimelineSide]:
             release_id=playback.release_id,
             release=playback.release,
             side=playback.side,
-            listens=tuple(on_playback.get(at, ())),
+            listens=tuple(listens),
             ended_early=playback.ended_at is not None and not playback.ended_side,
             fact=facts.get(ending),
             suggestion=(
@@ -77,34 +72,6 @@ def _sides(history: History) -> Iterable[TimelineSide]:
             ),
         )
     yield from map(_unended, _joined(apart))
-
-
-def _heard_on(
-    listen: ListenLine, playbacks: Sequence[PlaybackLine], starts: Sequence[datetime]
-) -> int | None:
-    """Which playback the listen overlaps most. A fingerprint can date a track
-    dropped into partway from before the needle drop, or from inside the side
-    before."""
-    after = bisect_right(starts, listen.ends_at)
-    overlaps = {
-        at: min(listen.ends_at, playbacks[at].ends_at)
-        - max(listen.started_at, playbacks[at].started_at)
-        for at in range(max(0, after - _SIDES_A_LISTEN_REACHES), after)
-        if _of_one_record(playbacks[at].release_id, listen.release_id)
-    }
-    most = max(overlaps, key=overlaps.__getitem__, default=None)
-    if most is None or overlaps[most] < timedelta(0):
-        return None
-    return most
-
-
-_SIDES_A_LISTEN_REACHES = 3
-"""Back from its end, past a needle lifted and dropped again within the track."""
-
-
-def _of_one_record(release_id: int | None, other_id: int | None) -> bool:
-    """Whether the two can be of one record, which an unidentified one can."""
-    return release_id is None or other_id is None or release_id == other_id
 
 
 def _joined(listens: Iterable[ListenLine]) -> list[list[ListenLine]]:
@@ -115,7 +82,7 @@ def _joined(listens: Iterable[ListenLine]) -> list[list[ListenLine]]:
         last = sides[-1][-1] if sides else None
         if (
             last is not None
-            and _of_one_record(_release_id(sides[-1]), listen.release_id)
+            and of_one_record(_release_id(sides[-1]), listen.release_id)
             and listen.started_at - last.ends_at <= _LONGEST_GAP
         ):
             sides[-1].append(listen)

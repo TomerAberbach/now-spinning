@@ -93,7 +93,8 @@ now-spinning
 │   ├── stats/                # What the idle screens count, with none of their wording. Reads only
 │   │                         # the history, releases, places and journal it is handed
 │   ├── history/              # The listening history: a line per listen, a file per month;
-│   │                         # lines.py writes and reads every line kind
+│   │                         # lines.py writes and reads every line kind, and sides.py says
+│   │                         # which side each listen was on
 │   │
 │   ├── web/                  # The web app's process, apart from the one that listens. See
 │   │   │                     # docs/web.md

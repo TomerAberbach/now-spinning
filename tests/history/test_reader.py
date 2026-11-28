@@ -253,6 +253,24 @@ def test_a_track_with_no_duration_played_through_is_heard(tmp_path: Path) -> Non
     assert read(tmp_path).plays[12345].plays == 2
 
 
+def test_a_side_put_back_on_is_heard_by_a_track_dated_from_before_the_lift(
+    tmp_path: Path,
+) -> None:
+    written(
+        tmp_path,
+        "2026-07",
+        playback_line(at="2026-07-02T20:00:00Z", until="2026-07-02T20:05:00Z"),
+        playback_line(at="2026-07-02T20:06:00Z", until="2026-07-02T20:10:00Z"),
+        listen_line(
+            at="2026-07-02T20:00:00Z", until="2026-07-02T20:10:00Z", ended_side=True
+        ),
+    )
+
+    [play] = read(tmp_path).plays[12345].at
+
+    assert play == datetime(2026, 7, 2, 20, 6, tzinfo=UTC)
+
+
 def test_a_track_heard_on_the_side_counts_past_an_overlapping_one(
     tmp_path: Path,
 ) -> None:
@@ -267,6 +285,19 @@ def test_a_track_heard_on_the_side_counts_past_an_overlapping_one(
     )
 
     assert read(tmp_path).plays[12345].plays == 1
+
+
+def test_a_track_of_another_record_is_not_heard_on_the_side(tmp_path: Path) -> None:
+    written(
+        tmp_path,
+        "2026-07",
+        playback_line(at="2026-07-02T20:00:00Z", until="2026-07-02T20:20:00Z"),
+        listen_line(
+            at="2026-07-02T20:00:00Z", until="2026-07-02T20:10:00Z", release_id=999
+        ),
+    )
+
+    assert read(tmp_path).plays == {}
 
 
 def test_a_track_shorter_than_half_a_minute_is_never_heard(tmp_path: Path) -> None:

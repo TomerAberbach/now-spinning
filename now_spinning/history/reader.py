@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-from bisect import bisect_left
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from itertools import accumulate
 from pathlib import Path
 
 from ..config import HistoryConfig
@@ -13,6 +11,7 @@ from ..playback import SAME_PLAY
 from . import lines
 from .files import month_files
 from .lines import FactLine, Lines, ListenLine, PlaybackLine, SuggestionLine
+from .sides import assigned
 
 HEARD_SHARE = 0.5
 """The share of a track that must play for it to count as heard, as Last.fm
@@ -216,44 +215,16 @@ def _history(written: Lines) -> History:
 
 
 def _plays(written: Lines) -> dict[int, ReleasePlays]:
-    listens = _ListensByStart(written.listens)
+    playbacks = sorted(written.playbacks, key=lambda playback: playback.started_at)
+    on_playbacks, _ = assigned(playbacks, written.listens)
     playbacks_by_release_id: dict[int, list[PlaybackLine]] = {}
-    for playback in written.playbacks:
-        if playback.release_id is not None and _side_heard(
-            listens.on_side(playback), playback
-        ):
+    for playback, on_side in zip(playbacks, on_playbacks, strict=True):
+        if playback.release_id is not None and _side_heard(on_side, playback):
             playbacks_by_release_id.setdefault(playback.release_id, []).append(playback)
     return {
         release_id: _played(heard_playbacks)
         for release_id, heard_playbacks in playbacks_by_release_id.items()
     }
-
-
-class _ListensByStart:
-    """The listens sorted by start, beside the latest end among each prefix of
-    them, so the scan for a side's listens stops where no earlier listen can
-    reach into the side even when listens overlap."""
-
-    def __init__(self, listens: Iterable[ListenLine]):
-        self._listens = sorted(listens, key=lambda listen: listen.started_at)
-        self._ended_by = list(
-            accumulate((listen.ends_at for listen in self._listens), max)
-        )
-
-    def on_side(self, playback: PlaybackLine) -> list[ListenLine]:
-        """The listens overlapping the side, oldest first, whatever release each
-        was written with: a listen written while the record was in doubt has
-        none."""
-        on_side: list[ListenLine] = []
-        index = bisect_left(
-            self._listens, playback.ends_at, key=lambda listen: listen.started_at
-        )
-        for earlier in range(index - 1, -1, -1):
-            if self._ended_by[earlier] <= playback.started_at:
-                break
-            if self._listens[earlier].ends_at > playback.started_at:
-                on_side.append(self._listens[earlier])
-        return on_side[::-1]
 
 
 def _side_heard(on_side: list[ListenLine], playback: PlaybackLine) -> bool:
@@ -293,7 +264,7 @@ def _played(heard_playbacks: list[PlaybackLine]) -> ReleasePlays:
     plays: list[datetime] = []
     sides: dict[str | None, list[datetime]] = {}
     ended_at: datetime | None = None
-    for playback in sorted(heard_playbacks, key=lambda playback: playback.started_at):
+    for playback in heard_playbacks:
         if ended_at is None or not _same_play(ended_at, playback.started_at):
             plays.append(playback.started_at)
         sides.setdefault(playback.side or None, []).append(playback.started_at)

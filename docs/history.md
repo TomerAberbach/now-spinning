@@ -204,7 +204,8 @@ end up anywhere in the file. Skip it, and everything around it is intact.
   values a listen and a playback are written from (`listens.py`), the durable
   append and the line replacement (`files.py`), and the reader that counts plays
   from heard tracks (`reader.py`, `playback.SAME_PLAY`, `HEARD_SHARE`,
-  `HEARD_AFTER_AT_MOST`, `HEARD_SHORTEST`).
+  `HEARD_AFTER_AT_MOST`, `HEARD_SHORTEST`) and which side each listen was on
+  (`sides.py`).
 - `now_spinning/notify/history.py`: the sink, the only writer of the history
   directory, and the bookkeeping that turns events into lines (`HistoryTally`),
   the `suggestion` and `fact` lines among them.
