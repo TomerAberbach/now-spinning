@@ -321,7 +321,7 @@ def _parsed(
     or renewal request, or None for anything else."""
     try:
         raw = as_object(json.loads(request))
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if raw.get("snapshot") is True:
         return _SnapshotRequest()
@@ -340,7 +340,10 @@ def _parsed(
     record_s = raw.get("record_s")
     if isinstance(record_s, bool) or not isinstance(record_s, int | float):
         return None
-    return float(record_s)
+    try:
+        return float(record_s)
+    except OverflowError:
+        return None
 
 
 _REQUEST_GRACE_S = 5.0

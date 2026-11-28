@@ -85,6 +85,18 @@ async def test_a_refused_recording_is_answered_with_why(socket_path: Path) -> No
         b'{"set_screen": "card"}',
         b'{"set_screen": []}',
         b'{"queue_screen": "card"}',
+        b'{"renew": []}',
+        b"[" * 60_000,
+        b'{"record_s": 1' + b"0" * 400 + b"}",
+    ],
+    ids=[
+        "not JSON",
+        "no idle screen",
+        "a slot of another type",
+        "no idle screen to queue",
+        "a cache of another type",
+        "nested too deep",
+        "a number too large",
     ],
 )
 @pytest.mark.usefixtures("journal_file")
