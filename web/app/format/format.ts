@@ -39,7 +39,7 @@ export const dayOf = (at: string | Date, now = new Date()): string => {
 /** A calendar day, with its year where that isn't this one. A bare date would
  * be read as UTC's */
 export const longDay = (day: string, now = new Date()): string => {
-  const date = new Date(`${day}T00:00`)
+  const date = dayFrom(day)
   return new Intl.DateTimeFormat(undefined, {
     weekday: `long`,
     month: `long`,
@@ -58,3 +58,36 @@ export const counted = (count: number, noun: string): string =>
 
 export const capitalized = (text: string): string =>
   text.charAt(0).toUpperCase() + text.slice(1)
+
+export const addDays = (date: Date, days: number): Date => {
+  const moved = new Date(date)
+  moved.setDate(moved.getDate() + days)
+  return moved
+}
+
+/** A calendar day in the browser's zone */
+export const isoDay = (date: Date): string =>
+  [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, `0`),
+    String(date.getDate()).padStart(2, `0`),
+  ].join(`-`)
+
+/** A calendar day from its ISO form, at the browser's midnight */
+export const dayFrom = (iso: string): Date => new Date(`${iso}T00:00`)
+
+/** The longest time between two moments next to each other, oldest first */
+export const longestWait = (moments: readonly string[]): number =>
+  Math.max(
+    ...moments
+      .slice(1)
+      .map((at, index) => Date.parse(at) - Date.parse(moments[index] ?? at)),
+  )
+
+const DAY_MS = 86_400_000
+
+/** A wait in days, or in hours below two */
+export const longWaitText = (ms: number): string =>
+  ms < 2 * DAY_MS
+    ? counted(Math.max(1, Math.round(ms / 3_600_000)), `hour`)
+    : counted(Math.round(ms / DAY_MS), `day`)

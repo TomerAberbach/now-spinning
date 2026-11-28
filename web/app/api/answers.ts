@@ -188,8 +188,22 @@ export interface SideAnswer {
   title: string | null;
   artist: string | null;
   cover_image: string | null;
-  in_collection: boolean;
+  ended_early: boolean;
+  past_midnight: boolean;
+  fact: string | null;
+  suggested: SuggestedAnswer | null;
   listens: ListenAnswer[];
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "SuggestedAnswer".
+ */
+export interface SuggestedAnswer {
+  discogs_id: number;
+  title: string;
+  artist: string | null;
+  cover_image: string | null;
+  in_collection: boolean;
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
@@ -200,6 +214,7 @@ export interface ListenAnswer {
   ended_at: string | null;
   position: string | null;
   title: string | null;
+  corrected: boolean;
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
@@ -217,6 +232,14 @@ export interface Fact {
   text: string;
   shape: string;
   group: string;
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "FactAnswer".
+ */
+export interface FactAnswer {
+  text: string;
+  told_at: string;
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
@@ -241,6 +264,7 @@ export interface GenreStats {
 export interface HistoryAnswer {
   history: boolean;
   days: DayAnswer[];
+  played_days: string[];
   before: string | null;
 }
 /**
@@ -465,12 +489,17 @@ export interface Refusal {
  * via the `definition` "ReleaseAnswer".
  */
 export interface ReleaseAnswer {
+  in_collection: boolean;
   summary: ReleaseSummary;
   year: number | null;
   rating: number | null;
   tracks: TrackAnswer[];
   companies: CompanyAnswer[];
   played_at: string[];
+  facts: FactAnswer[];
+  suggested: SuggestedAfterAnswer[];
+  origins: OriginAnswer[];
+  home: Place | null;
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
@@ -482,7 +511,16 @@ export interface TrackAnswer {
   title: string;
   duration_ms: number | null;
   artists: string[];
+  listens: number;
   personnel: PersonnelAnswer[];
+}
+/**
+ * This interface was referenced by `Answers`'s JSON-Schema
+ * via the `definition` "SuggestedAfterAnswer".
+ */
+export interface SuggestedAfterAnswer {
+  title: string | null;
+  at: string;
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema

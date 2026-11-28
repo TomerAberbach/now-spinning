@@ -7,16 +7,33 @@ import type {
 import { fetchAnswer, isNotFound } from '../api/fetch-answer.ts'
 import { QUIET_BUTTON, ROW } from '../components/classes.ts'
 import { Cover } from '../components/cover.tsx'
-import { Empty } from '../components/notices.tsx'
+import { Empty, Note } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
-import { clock, counted, dayOf } from '../format/format.ts'
+import {
+  clock,
+  counted,
+  dayOf,
+  longestWait,
+  longWaitText,
+} from '../format/format.ts'
 import { useNow } from '../live/use-now.ts'
+import type { Land } from '../stats/map.ts'
+import { OriginsMap } from '../stats/origins-map.tsx'
 import type { Route } from './+types/record.ts'
 
-export const clientLoader = ({ params }: Route.ClientLoaderArgs) =>
-  fetchAnswer<ReleaseAnswer>(`/api/collection/${params.id}`)
+export const clientLoader = async ({ params }: Route.ClientLoaderArgs) => {
+  const release = await fetchAnswer<ReleaseAnswer>(
+    `/api/collection/${params.id}`,
+  )
+  // The map is the least of the page, so the page stands without it
+  const land =
+    release.origins.length === 0
+      ? null
+      : await fetchAnswer<Land>(`/api/stats/land`).catch(() => null)
+  return { release, land }
+}
 
-const Record = ({ loaderData: release }: Route.ComponentProps) => {
+const Record = ({ loaderData: { release, land } }: Route.ComponentProps) => {
   const { summary, tracks, companies, played_at: playedAt } = release
   return (
     <Page title='Record'>
@@ -42,6 +59,11 @@ const Record = ({ loaderData: release }: Route.ComponentProps) => {
           </p>
         </div>
       </div>
+      {release.in_collection ? null : (
+        <Note title='No longer in your collection'>
+          <p>Its plays are kept, but its tracklist and credits are gone.</p>
+        </Note>
+      )}
       <Plays playedAt={playedAt} />
       {sidesOf(tracks).map(([side, sideTracks]) => (
         <section key={side}>
@@ -61,27 +83,69 @@ const Record = ({ loaderData: release }: Route.ComponentProps) => {
                   )}
                 </span>
                 <span className='font-mono text-sm text-muted'>
-                  {track.duration_ms === null ? `` : clock(track.duration_ms)}
+                  {[
+                    track.listens === 0
+                      ? null
+                      : counted(track.listens, `listen`),
+                    track.duration_ms === null
+                      ? `length unknown`
+                      : clock(track.duration_ms),
+                  ]
+                    .filter(Boolean)
+                    .join(` · `)}
                 </span>
               </li>
             ))}
           </ol>
         </section>
       ))}
-      <section>
-        <Heading>Credits</Heading>
-        <Pairs
-          pairs={creditsIn(tracks)}
-          empty='Discogs lists no personnel for this record.'
-        />
-      </section>
-      <section>
-        <Heading>Made by</Heading>
-        <Pairs
-          pairs={companies.map(({ name, role }) => [name, role])}
-          empty='Discogs lists no companies for this record.'
-        />
-      </section>
+      <Told title='Facts told' empty='No fact has been told of it.'>
+        {release.facts.map(({ text, told_at: at }) => ({ text, at }))}
+      </Told>
+      <Told title='Suggested' empty='It has not been suggested.'>
+        {release.suggested.map(({ title, at }) => ({
+          text:
+            title === null ? `After a record with no title` : `After ${title}`,
+          at,
+        }))}
+      </Told>
+      {release.in_collection ? (
+        <>
+          <section>
+            <Heading>Credits</Heading>
+            <Pairs
+              pairs={creditsIn(tracks)}
+              empty='Discogs lists no personnel for this record.'
+            />
+          </section>
+          <section>
+            <Heading>Made by</Heading>
+            <Pairs
+              pairs={companies.map(({ name, role }) => [name, role])}
+              empty='Discogs lists no companies for this record.'
+            />
+          </section>
+          <section className='flex flex-col gap-3.5'>
+            <Heading>Origins</Heading>
+            {land === null ? (
+              <p className='text-muted'>
+                {release.origins.length === 0
+                  ? `No place is known for the companies that made it.`
+                  : `The map couldn’t be loaded.`}
+              </p>
+            ) : (
+              <>
+                <OriginsMap
+                  origins={release.origins}
+                  home={release.home}
+                  land={land}
+                />
+                <p className='text-muted'>Map data from Natural Earth.</p>
+              </>
+            )}
+          </section>
+        </>
+      ) : null}
     </Page>
   )
 }
@@ -94,7 +158,9 @@ export const ErrorBoundary = ({ error }: Route.ErrorBoundaryProps) => {
   return (
     <Page title='Record'>
       <Empty title='No such record'>
-        <p className='text-muted'>The collection doesn’t hold it.</p>
+        <p className='text-muted'>
+          Neither the collection nor the history holds it.
+        </p>
         <Link to='/collection' className={QUIET_BUTTON}>
           Browse the collection
         </Link>
@@ -113,11 +179,16 @@ const Plays = ({ playedAt }: { playedAt: readonly string[] }) => {
     <p className='text-muted'>No play since the history began.</p>
   ) : (
     <section className='flex flex-col gap-2'>
-      <Heading>Plays</Heading>
+      <Heading>{playedAt.length < 2 ? `Plays` : `Plays and waits`}</Heading>
       <p>
         {counted(playedAt.length, `play`)}, the last on {dayOf(last)}
       </p>
       <PlayMarks playedAt={playedAt} />
+      {playedAt.length < 2 ? null : (
+        <p className='font-mono text-sm text-muted'>
+          Longest wait: {longWaitText(longestWait(playedAt))}
+        </p>
+      )}
     </section>
   )
 }
@@ -148,6 +219,32 @@ const PlayMarks = ({ playedAt }: { playedAt: readonly string[] }) => {
     </svg>
   )
 }
+
+const Told = ({
+  title,
+  empty,
+  children,
+}: {
+  title: string
+  empty: string
+  children: readonly { text: string; at: string }[]
+}) => (
+  <section>
+    <Heading>{title}</Heading>
+    {children.length === 0 ? (
+      <p className='text-muted'>{empty}</p>
+    ) : (
+      <ul>
+        {children.map(({ text, at }) => (
+          <li key={at} className={ROW}>
+            <span className='flex-1'>{text}</span>
+            <span className='font-mono text-sm text-muted'>{dayOf(at)}</span>
+          </li>
+        ))}
+      </ul>
+    )}
+  </section>
+)
 
 const Pairs = ({
   pairs,

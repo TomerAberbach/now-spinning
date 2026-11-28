@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, tzinfo
 from pathlib import Path
@@ -12,7 +12,7 @@ from starlette.responses import FileResponse, Response
 from starlette.routing import Route
 
 from ..clock import utc_now
-from ..collection.places import Place, PlaceCache, place_cache_path
+from ..collection.places import Place
 from ..collection.reader import CollectionRead
 from ..collection.release import Release
 from ..config import Config
@@ -26,13 +26,13 @@ from ..stats.decades import seconds_by_decade, seconds_by_year
 from ..stats.genres import weekly_seconds
 from ..stats.groove import groove_traced
 from ..stats.listening import seconds_by_day
-from ..stats.origins import Stage, making_companies, origins_of
 from ..stats.plays import plays_of
 from ..stats.trace import Traced, TraceLine, traced
 from ..thread import to_thread
 from ..units import Units
 from .answers import answered, refused
 from .install import Install
+from .origins import OriginAnswer, home_of, origins_known, place_cache
 
 
 class RangeQuery(BaseModel):
@@ -110,12 +110,6 @@ class ConnectionsAnswer(BaseModel):
     """By the year each first came out."""
     credits: tuple[CreditAnswer, ...]
     """The names on more than one, the one on the most first."""
-
-
-class OriginAnswer(BaseModel):
-    company: str
-    stages: tuple[Stage, ...]
-    place: Place
 
 
 class ReleaseOrigins(BaseModel):
@@ -315,7 +309,7 @@ def _connections(read: CollectionRead) -> Response:
 
 
 def _origins(config: Config, read: CollectionRead, history: History) -> Response:
-    places = PlaceCache(place_cache_path(config.cache_dir))
+    places = place_cache(config)
     played = sorted(
         read.releases,
         key=lambda release: (
@@ -323,11 +317,10 @@ def _origins(config: Config, read: CollectionRead, history: History) -> Response
         ),
         reverse=True,
     )
-    known = [(release, _origins_of(release, places)) for release in played]
-    home = config.home.location
+    known = [(release, origins_known(release, places)) for release in played]
     return answered(
         OriginsAnswer(
-            home=None if home is None else Place(*home),
+            home=home_of(config),
             releases=tuple(
                 ReleaseOrigins(
                     discogs_id=release.discogs_id,
@@ -339,16 +332,6 @@ def _origins(config: Config, read: CollectionRead, history: History) -> Response
                 if origins
             ),
         )
-    )
-
-
-def _origins_of(release: Release, places: PlaceCache) -> tuple[OriginAnswer, ...]:
-    known: Mapping[int, Place] = places.placed(
-        company.discogs_id for company in making_companies(release)
-    )
-    return tuple(
-        OriginAnswer(company=one.company, stages=one.stages, place=one.place)
-        for one in origins_of(release, known)
     )
 
 

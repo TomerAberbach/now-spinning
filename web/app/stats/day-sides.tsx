@@ -5,8 +5,13 @@ import { fetchAnswer } from '../api/fetch-answer.ts'
 import { ROW } from '../components/classes.ts'
 import { Cover } from '../components/cover.tsx'
 import { Note, Spinner } from '../components/notices.tsx'
-import { longDay, timeOfDay } from '../format/format.ts'
-import { addDays, dayFrom, isoDay } from './range.ts'
+import {
+  addDays,
+  dayFrom,
+  isoDay,
+  longDay,
+  timeOfDay,
+} from '../format/format.ts'
 
 /** The sides played on a day */
 export const DaySides = ({ day }: { day: string }) => {
@@ -73,17 +78,17 @@ const Sides = ({
             className='size-11'
           />
           <span className='flex min-w-0 flex-1 flex-col'>
-            {side.in_collection ? (
+            {side.discogs_id === null || side.title === null ? (
+              <span className='font-semibold'>
+                {side.title ?? `Not identified`}
+              </span>
+            ) : (
               <Link
                 to={`/collection/${side.discogs_id}`}
                 className='font-semibold text-ink'
               >
                 {side.title}
               </Link>
-            ) : (
-              <span className='font-semibold'>
-                {side.title ?? `Not identified`}
-              </span>
             )}
             <span className='text-muted'>
               {side.side === null ? `` : `Side ${side.side}`}

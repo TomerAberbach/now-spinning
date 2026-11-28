@@ -11,13 +11,13 @@ import { fetchAnswer } from '../api/fetch-answer.ts'
 import { QUIET_BUTTON } from '../components/classes.ts'
 import { Empty } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
-import { dayOf } from '../format/format.ts'
+import { dayFrom, dayOf } from '../format/format.ts'
 import { screenName, SLOTS } from '../panel/slots.ts'
 import { Connections } from '../stats/connections.tsx'
 import type { Land } from '../stats/map.ts'
 import { Origins } from '../stats/origins.tsx'
 import { RangePicker } from '../stats/range-picker.tsx'
-import { dayFrom, rangeQuery } from '../stats/range.ts'
+import { rangeQuery } from '../stats/range.ts'
 import {
   Clock,
   CollectionGrid,

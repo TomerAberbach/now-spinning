@@ -159,6 +159,8 @@ class ListenLine(_Timed):
     position: str | None = None
     title: str | None = None
     """The track's."""
+    corrected: bool = False
+    """A later identification named it or placed its start."""
 
 
 @dataclass(frozen=True)
@@ -167,6 +169,8 @@ class PlaybackLine(_Timed):
     side: str | None
     release: ReleaseInfo | None = None
     """None where the line names the release without a title."""
+    ended_side: bool = False
+    """Whether it played to the run-out."""
 
 
 @dataclass(frozen=True)
@@ -176,6 +180,8 @@ class SuggestionLine:
     release: ReleaseInfo | None = None
     """None where the line names the release without an artist and a title."""
     after_release_id: int | None = None
+    after: ReleaseInfo | None = None
+    """None where the line names it without a title."""
 
 
 @dataclass(frozen=True)
@@ -184,6 +190,7 @@ class FactLine:
     release_id: int
     shape: str | None
     group: str | None
+    text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -251,6 +258,7 @@ def _line(document: dict[str, Any], started_at: datetime) -> _Line | None:
             _release_info(document.get("release")),
             _text(track, "position"),
             _text(track, "title"),
+            document.get("corrected") is True,
         )
     if kind == PLAYBACK:
         return PlaybackLine(
@@ -259,6 +267,7 @@ def _line(document: dict[str, Any], started_at: datetime) -> _Line | None:
             release_id,
             _text(document, "side"),
             _release_info(document.get("release")),
+            document.get("ended_side") is True,
         )
     if release_id is None:
         return None
@@ -268,6 +277,7 @@ def _line(document: dict[str, Any], started_at: datetime) -> _Line | None:
             release_id,
             _release_info(document.get("release")),
             _release_id(document, "after"),
+            _release_info(document.get("after")),
         )
     if kind == FACT:
         fact_document = as_object(document.get("fact"))
@@ -276,6 +286,7 @@ def _line(document: dict[str, Any], started_at: datetime) -> _Line | None:
             release_id,
             _text(fact_document, "shape"),
             _text(fact_document, "group"),
+            _text(fact_document, "text"),
         )
     return None
 

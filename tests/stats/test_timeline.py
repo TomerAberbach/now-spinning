@@ -1,7 +1,10 @@
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone
 
+import pytest
+
 from now_spinning.history import History
-from now_spinning.history.lines import ListenLine, PlaybackLine
+from now_spinning.history.lines import FactLine, ListenLine, PlaybackLine
 from now_spinning.stats.timeline import timeline
 
 EVENING = datetime(2026, 1, 2, 20, tzinfo=UTC)
@@ -106,3 +109,23 @@ def test_an_unidentified_track_stays_with_the_side_it_is_heard_in() -> None:
     [day] = timeline(History(listens=listens), UTC)
 
     assert [(side.release_id, side.listens) for side in day.sides] == [(1, listens)]
+
+
+@pytest.mark.parametrize(("ended_side", "ended_early"), [(True, False), (False, True)])
+def test_a_side_that_stopped_before_the_run_out_ended_early(
+    ended_side: bool, ended_early: bool
+) -> None:
+    playback = replace(a_playback(at=0, minutes=20), ended_side=ended_side)
+
+    [day] = timeline(History(playbacks=(playback,)), UTC)
+
+    assert day.sides[0].ended_early is ended_early
+
+
+def test_a_fact_told_at_another_sides_end_is_not_on_this_one() -> None:
+    playback = a_playback(at=0, minutes=20)
+    fact = FactLine(EVENING + timedelta(minutes=50), 1, "shape", "group", "A fact")
+
+    [day] = timeline(History(playbacks=(playback,), facts=(fact,)), UTC)
+
+    assert day.sides[0].fact is None

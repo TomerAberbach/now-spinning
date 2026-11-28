@@ -6,6 +6,7 @@ import httpx2
 import pytest
 
 from now_spinning.collection.cache import JsonReleaseCache, release_cache_path
+from now_spinning.collection.places import place_cache_path
 from now_spinning.collection.release import (
     RECORDED_AT,
     Company,
@@ -14,7 +15,13 @@ from now_spinning.collection.release import (
     Track,
 )
 from now_spinning.collection.source import AsPublished
-from now_spinning.history.lines import write_listen, write_playback
+from now_spinning.history.lines import (
+    write_fact,
+    write_listen,
+    write_playback,
+    write_suggestion,
+)
+from now_spinning.playback import Fact
 from tests.fakes import history_listen, history_playback
 from tests.web.clients import client_of
 
@@ -131,3 +138,64 @@ async def test_an_id_of_no_release_is_not_found(
     keep(tmp_path, KIND_OF_BLUE)
 
     assert (await got(tmp_path, f"/api/collection/{discogs_id}")).status_code == 404
+
+
+async def test_a_record_that_left_the_collection_answers_what_the_history_holds(
+    tmp_path: Path,
+) -> None:
+    keep(tmp_path, UNPLAYED)
+    play_kind_of_blue(tmp_path)
+
+    answer = (await got(tmp_path, "/api/collection/1")).json()
+
+    assert answer["in_collection"] is False
+    assert answer["summary"]["title"] == "Kind of Blue"
+    assert answer["tracks"] == []
+    assert answer["played_at"] == ["2026-01-02T20:00:00Z"]
+
+
+async def test_a_release_answers_what_was_told_of_it_and_when_it_was_suggested(
+    tmp_path: Path,
+) -> None:
+    keep(tmp_path, KIND_OF_BLUE, UNPLAYED)
+    play_kind_of_blue(tmp_path)
+    history = tmp_path / "history"
+    write_fact(
+        history, KIND_OF_BLUE.info(), Fact("Played once", "plays", "history"), ENDED_AT
+    )
+    write_suggestion(
+        history, KIND_OF_BLUE.info(), after_release=UNPLAYED.info(), at=PLAYED_AT
+    )
+
+    answer = (await got(tmp_path, "/api/collection/1")).json()
+
+    assert [fact["text"] for fact in answer["facts"]] == ["Played once"]
+    assert [one["title"] for one in answer["suggested"]] == ["Big Talk"]
+    assert [track["listens"] for track in answer["tracks"]] == [1, 0]
+
+
+async def test_a_release_answers_the_places_known_of_its_making(
+    tmp_path: Path,
+) -> None:
+    keep(tmp_path, KIND_OF_BLUE)
+    place_cache_path(tmp_path).write_text(
+        '{"7": {"latitude": 40.7, "longitude": -74.0}}', encoding="utf-8"
+    )
+
+    answer = (await got(tmp_path, "/api/collection/1")).json()
+
+    assert [origin["company"] for origin in answer["origins"]] == ["30th Street Studio"]
+
+
+async def test_a_record_the_history_only_suggested_is_answered(tmp_path: Path) -> None:
+    write_suggestion(
+        tmp_path / "history",
+        KIND_OF_BLUE.info(),
+        after_release=UNPLAYED.info(),
+        at=PLAYED_AT,
+    )
+
+    answer = (await got(tmp_path, "/api/collection/1")).json()
+
+    assert answer["summary"]["title"] == "Kind of Blue"
+    assert [one["title"] for one in answer["suggested"]] == ["Big Talk"]

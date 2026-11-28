@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 
 from ..history import History
-from ..history.lines import ListenLine, PlaybackLine
+from ..history.lines import ListenLine, PlaybackLine, SuggestionLine
 from ..playback import ReleaseInfo
 from .day_range import local_day
 
@@ -22,6 +22,12 @@ class TimelineSide:
     side: str | None
     listens: tuple[ListenLine, ...]
     """Oldest first."""
+    ended_early: bool = False
+    """The needle was lifted, or the process stopped, before the run-out."""
+    fact: str | None = None
+    """What the side was told at its end."""
+    suggestion: SuggestionLine | None = None
+    """What was suggested at its end."""
 
 
 @dataclass(frozen=True)
@@ -47,7 +53,16 @@ def _sides(history: History) -> Iterable[TimelineSide]:
     for listen in sorted(history.listens, key=lambda listen: listen.started_at):
         at = _heard_on(listen, playbacks, starts)
         (apart if at is None else on_playback.setdefault(at, [])).append(listen)
+    # Each is stamped with the moment its side ended.
+    facts: dict[tuple[int | None, datetime], str | None] = {
+        (fact.release_id, fact.started_at): fact.text for fact in history.facts
+    }
+    suggestions = {
+        (suggestion.after_release_id, suggestion.started_at): suggestion
+        for suggestion in history.suggestions
+    }
     for at, playback in enumerate(playbacks):
+        ending = (playback.release_id, playback.ends_at)
         yield TimelineSide(
             started_at=playback.started_at,
             ended_at=playback.ended_at,
@@ -55,6 +70,11 @@ def _sides(history: History) -> Iterable[TimelineSide]:
             release=playback.release,
             side=playback.side,
             listens=tuple(on_playback.get(at, ())),
+            ended_early=playback.ended_at is not None and not playback.ended_side,
+            fact=facts.get(ending),
+            suggestion=(
+                None if playback.release_id is None else suggestions.get(ending)
+            ),
         )
     yield from map(_unended, _joined(apart))
 

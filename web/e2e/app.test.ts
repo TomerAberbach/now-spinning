@@ -66,6 +66,20 @@ test(`a side in the timeline opens to its tracks`, async ({ page }) => {
   await expect(page.getByText(`Kind of Blue A1`).first()).toBeVisible()
 })
 
+test(`a day is jumped to in the timeline`, async ({ page }) => {
+  await page.goto(`/history`)
+  await page.getByRole(`button`, { name: `Jump to a date` }).click()
+  await page
+    .getByRole(`dialog`)
+    .getByRole(`button`, { disabled: false, name: /\d/u })
+    .first()
+    .click()
+
+  await expect(page).toHaveURL(/to=\d{4}-\d\d-\d\d/u)
+  await page.getByRole(`button`, { name: `Back to the newest` }).click()
+  await expect(page).not.toHaveURL(/to=/u)
+})
+
 test(`suggestions are narrowed to a side's length`, async ({ page }) => {
   await page.goto(`/pick`)
   await page.getByRole(`radio`, { name: `A side in 15 min` }).click()

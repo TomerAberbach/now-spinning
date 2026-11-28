@@ -1,5 +1,12 @@
 import { expect, test } from 'vitest'
-import { clock, counted, minutesText, waitText } from './format.ts'
+import {
+  clock,
+  counted,
+  longestWait,
+  longWaitText,
+  minutesText,
+  waitText,
+} from './format.ts'
 
 test.each([
   [0, `0:00`],
@@ -31,4 +38,16 @@ test.each([
   [0, `0 records`],
 ])(`%d is counted as %s`, (count, text) => {
   expect(counted(count, `record`)).toBe(text)
+})
+
+test(`the longest wait is between plays next to each other`, () => {
+  expect(
+    longWaitText(
+      longestWait([
+        `2026-01-01T00:00:00Z`,
+        `2026-01-03T00:00:00Z`,
+        `2026-01-13T00:00:00Z`,
+      ]),
+    ),
+  ).toBe(`10 days`)
 })

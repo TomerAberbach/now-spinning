@@ -11,6 +11,8 @@ from starlette.routing import Route
 from ..collection.reader import CollectionRead
 from ..collection.release import Release
 from ..history import History
+from ..history.lines import SuggestionLine
+from ..stats.day_range import local_day
 from ..stats.timeline import TimelineSide, timeline
 from ..thread import to_thread
 from .answers import answered, refused
@@ -23,6 +25,16 @@ class ListenAnswer(BaseModel):
     position: str | None
     title: str | None
     """None where nothing identified the track."""
+    corrected: bool
+    """A later identification named it or placed its start."""
+
+
+class SuggestedAnswer(BaseModel):
+    discogs_id: int
+    title: str
+    artist: str | None
+    cover_image: str | None
+    in_collection: bool
 
 
 class SideAnswer(BaseModel):
@@ -35,8 +47,14 @@ class SideAnswer(BaseModel):
     title: str | None
     artist: str | None
     cover_image: str | None
-    in_collection: bool
-    """Whether the record has a page of its own."""
+    ended_early: bool
+    """The needle was lifted, or the process stopped, before the run-out."""
+    past_midnight: bool
+    """Whether it ended on a later day than it went on."""
+    fact: str | None
+    """What the side was told at its end."""
+    suggested: SuggestedAnswer | None
+    """What was suggested at its end."""
     listens: tuple[ListenAnswer, ...]
 
 
@@ -50,6 +68,8 @@ class HistoryAnswer(BaseModel):
     """Whether the history is on."""
     days: tuple[DayAnswer, ...]
     """Newest first."""
+    played_days: tuple[date, ...]
+    """Every day with a side on it, newest first."""
     before: date | None
     """What to ask for the days before these with. None at the first day."""
 
@@ -62,7 +82,9 @@ def history_routes(install: Install) -> list[Route]:
             return refused(400, "before is not a date")
         read_history = await install.history()
         if read_history is None:
-            return answered(HistoryAnswer(history=False, days=(), before=None))
+            return answered(
+                HistoryAnswer(history=False, days=(), played_days=(), before=None)
+            )
         read = await install.collection()
         return await to_thread(_page, read_history, read, before)
 
@@ -80,9 +102,8 @@ def _before(request: Request) -> date | None:
 
 def _page(history: History, read: CollectionRead, before: date | None) -> Response:
     releases = {release.discogs_id: release for release in read.releases}
-    days = [
-        day for day in timeline(history, None) if before is None or day.day < before
-    ]
+    every = timeline(history, None)
+    days = [day for day in every if before is None or day.day < before]
     page = days[:_DAYS]
     return answered(
         HistoryAnswer(
@@ -94,6 +115,7 @@ def _page(history: History, read: CollectionRead, before: date | None) -> Respon
                 )
                 for day in page
             ),
+            played_days=tuple(day.day for day in every),
             before=page[-1].day if len(days) > len(page) else None,
         )
     )
@@ -111,14 +133,37 @@ def _side(side: TimelineSide, releases: Mapping[int, Release]) -> SideAnswer:
         title=None if release is None else release.title,
         artist=None if release is None else release.artist,
         cover_image=None if release is None else release.cover_image,
-        in_collection=owned is not None,
+        ended_early=side.ended_early,
+        past_midnight=side.ended_at is not None
+        and local_day(side.started_at, None) != local_day(side.ended_at, None),
+        fact=side.fact,
+        suggested=_suggested(side.suggestion, releases),
         listens=tuple(
             ListenAnswer(
                 started_at=listen.started_at,
                 ended_at=listen.ended_at,
                 position=listen.position,
                 title=listen.title,
+                corrected=listen.corrected,
             )
             for listen in side.listens
         ),
+    )
+
+
+def _suggested(
+    suggestion: SuggestionLine | None, releases: Mapping[int, Release]
+) -> SuggestedAnswer | None:
+    if suggestion is None:
+        return None
+    owned = releases.get(suggestion.release_id)
+    release = suggestion.release if owned is None else owned.info()
+    if release is None:
+        return None
+    return SuggestedAnswer(
+        discogs_id=release.discogs_id,
+        title=release.title,
+        artist=release.artist,
+        cover_image=release.cover_image,
+        in_collection=owned is not None,
     )

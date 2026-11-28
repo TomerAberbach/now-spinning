@@ -1,16 +1,27 @@
 import { useState } from 'react'
 import { Button, Disclosure, DisclosurePanel } from 'react-aria-components'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import type { DayAnswer, HistoryAnswer, SideAnswer } from '../api/answers.ts'
 import { fetchAnswer } from '../api/fetch-answer.ts'
-import { QUIET_BUTTON, ROW } from '../components/classes.ts'
+import { CHIP, QUIET_BUTTON, ROW } from '../components/classes.ts'
 import { Cover } from '../components/cover.tsx'
 import { HistoryTabs } from '../components/history-tabs.tsx'
-import { Empty } from '../components/notices.tsx'
+import { JumpSheet } from '../components/jump-sheet.tsx'
+import { Empty, Label, Note } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
-import { counted, longDay, timeOfDay } from '../format/format.ts'
+import { ReleaseLink } from '../components/release-link.tsx'
+import { Tag } from '../components/tag.tsx'
+import {
+  addDays,
+  counted,
+  dayFrom,
+  isoDay,
+  longDay,
+  timeOfDay,
+} from '../format/format.ts'
 import { isPlaying, lastHeard } from '../live/connection.ts'
 import { useConnection } from '../live/live-provider.tsx'
+import { useSetParam } from '../routing.ts'
 import type { Route } from './+types/history.ts'
 
 const historyBefore = (before: string | null) =>
@@ -18,17 +29,83 @@ const historyBefore = (before: string | null) =>
     `/api/history${before === null ? `` : `?before=${before}`}`,
   )
 
-export const clientLoader = () => historyBefore(null)
+export const clientLoader = ({ request }: Route.ClientLoaderArgs) => {
+  const to = dayIn(new URL(request.url).searchParams)
+  return historyBefore(to === null ? null : isoDay(addDays(dayFrom(to), 1)))
+}
+
+/** The day jumped to, null where the address holds none */
+const dayIn = (params: URLSearchParams): string | null => {
+  const to = params.get(`to`)
+  return to !== null && !Number.isNaN(dayFrom(to).getTime()) ? to : null
+}
 
 const History = ({ loaderData: newest }: Route.ComponentProps) => {
+  const [params] = useSearchParams()
+  const to = dayIn(params)
+  const [isJumping, setIsJumping] = useState(false)
+  const setParam = useSetParam()
+  if (!newest.history) {
+    return (
+      <Page title='History'>
+        <HistoryTabs />
+        <Empty title='The history is off'>
+          <p className='text-muted'>Turn on [history] in config.toml.</p>
+        </Empty>
+      </Page>
+    )
+  }
+  if (newest.played_days.length === 0) {
+    return (
+      <Page title='History'>
+        <HistoryTabs />
+        <Empty title='Nothing played yet'>
+          <p className='text-muted'>Put a record on.</p>
+        </Empty>
+      </Page>
+    )
+  }
+  return (
+    <Page title='History'>
+      <div className='flex flex-wrap gap-2'>
+        <HistoryTabs />
+        <Button className={CHIP} onPress={() => setIsJumping(true)}>
+          Jump to a date
+        </Button>
+        {to === null ? null : (
+          <Button className={CHIP} onPress={() => setParam(`to`, null)}>
+            Back to the newest
+          </Button>
+        )}
+      </div>
+      {isJumping ? (
+        <JumpSheet
+          playedDays={newest.played_days}
+          onClose={() => setIsJumping(false)}
+          onJump={day => {
+            setIsJumping(false)
+            setParam(`to`, day)
+          }}
+        />
+      ) : null}
+      {/* Keyed, so older days loaded under one date aren't kept under another */}
+      <Timeline key={to} newest={newest} />
+    </Page>
+  )
+}
+export default History
+
+const Timeline = ({ newest }: { newest: HistoryAnswer }) => {
   const [older, setOlder] = useState<HistoryAnswer[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [hasFailed, setHasFailed] = useState(false)
   const pages = [newest, ...older]
   const before = pages.at(-1)?.before ?? null
   const { connection } = useConnection()
+  const newestDay = newest.days[0]
+  const newestSide =
+    newestDay?.day === newest.played_days[0] ? newestDay?.sides[0] : undefined
   // A side cut off by a stop has no end either
-  const newestSide = newest.days[0]?.sides[0]
   const playingSince =
     isPlaying(lastHeard(connection)?.live) && newestSide?.ended_at === null
       ? newestSide.started_at
@@ -44,29 +121,8 @@ const History = ({ loaderData: newest }: Route.ComponentProps) => {
     }
     setIsLoading(false)
   }
-  if (!newest.history) {
-    return (
-      <Page title='History'>
-        <HistoryTabs />
-        <Empty title='The history is off'>
-          <p className='text-muted'>Turn on [history] in config.toml.</p>
-        </Empty>
-      </Page>
-    )
-  }
-  if (newest.days.length === 0) {
-    return (
-      <Page title='History'>
-        <HistoryTabs />
-        <Empty title='Nothing played yet'>
-          <p className='text-muted'>Put a record on.</p>
-        </Empty>
-      </Page>
-    )
-  }
   return (
-    <Page title='History'>
-      <HistoryTabs />
+    <>
       {pages
         .flatMap(({ days }) => days)
         .map(day => (
@@ -88,10 +144,9 @@ const History = ({ loaderData: newest }: Route.ComponentProps) => {
           {isLoading ? `Loading` : `Older days`}
         </Button>
       )}
-    </Page>
+    </>
   )
 }
-export default History
 
 const Day = ({
   day: { day, sides },
@@ -143,9 +198,10 @@ const Side = ({
         </span>
         <span className='font-mono text-sm text-muted'>
           {isPlaying ? `Playing` : timeOfDay(side.started_at)}
+          <SideTags side={side} />
         </span>
       </Button>
-      <DisclosurePanel className='pl-4'>
+      <DisclosurePanel className='flex flex-col gap-2.5 pl-4'>
         <ol>
           {side.listens.map(listen => (
             <li key={listen.started_at} className={ROW}>
@@ -153,21 +209,47 @@ const Side = ({
                 {listen.position}
               </span>
               <span className='flex-1'>{listen.title ?? `Not identified`}</span>
+              {listen.corrected ? <Tag>Corrected</Tag> : null}
               <span className='font-mono text-sm text-muted'>
                 {timeOfDay(listen.started_at)}
               </span>
             </li>
           ))}
         </ol>
-        {side.in_collection ? (
+        {side.listens.some(({ corrected }) => corrected) ? (
+          <p className='py-2 text-muted'>
+            A corrected track was named, or its start placed, by a later
+            identification.
+          </p>
+        ) : null}
+        {side.fact === null ? null : (
+          <Note>
+            <Label>Fact told</Label>
+            <p>{side.fact}</p>
+          </Note>
+        )}
+        {side.suggested === null ? null : (
+          <Note>
+            <Label>Suggested after</Label>
+            <ReleaseLink release={side.suggested} />
+          </Note>
+        )}
+        {side.discogs_id === null || side.title === null ? null : (
           <Link
             to={`/collection/${side.discogs_id}`}
             className='flex min-h-11 items-center font-semibold text-ink'
           >
             Open the record
           </Link>
-        ) : null}
+        )}
       </DisclosurePanel>
     </Disclosure>
   )
 }
+
+const SideTags = ({ side }: { side: SideAnswer }) => (
+  <span className='flex flex-col items-end gap-1 empty:hidden'>
+    {side.ended_early ? <Tag>Ended early</Tag> : null}
+    {side.past_midnight ? <Tag>Past midnight</Tag> : null}
+  </span>
+)

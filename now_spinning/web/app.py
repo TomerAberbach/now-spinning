@@ -47,7 +47,7 @@ def build_app(config: Config) -> ASGIApp:
                 routes=[
                     Route("/live", live),
                     *panel_routes(control, Previews(config, install)),
-                    *collection_routes(install),
+                    *collection_routes(config, install),
                     *history_routes(install),
                     *stats_routes(config, install),
                     *suggestion_routes(config, install),

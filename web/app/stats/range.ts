@@ -1,3 +1,5 @@
+import { addDays, isoDay } from '../format/format.ts'
+
 export const PRESETS = [
   { id: `30`, text: `30 days` },
   { id: `365`, text: `Year` },
@@ -18,20 +20,3 @@ export const rangeQuery = (params: URLSearchParams, now: Date): string => {
   }
   return query.toString()
 }
-
-export const addDays = (date: Date, days: number): Date => {
-  const moved = new Date(date)
-  moved.setDate(moved.getDate() + days)
-  return moved
-}
-
-/** A calendar day in the browser's zone */
-export const isoDay = (date: Date): string =>
-  [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, `0`),
-    String(date.getDate()).padStart(2, `0`),
-  ].join(`-`)
-
-/** A calendar day from its ISO form, at the browser's midnight */
-export const dayFrom = (iso: string): Date => new Date(`${iso}T00:00`)

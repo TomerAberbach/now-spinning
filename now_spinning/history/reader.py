@@ -119,6 +119,8 @@ class History:
     playbacks: tuple[PlaybackLine, ...] = ()
     """Every side played, identified or not, in the order written."""
     suggestions: tuple[SuggestionLine, ...] = ()
+    facts: tuple[FactLine, ...] = ()
+    """Every fact told, in the order written."""
 
     def last_played(self, release_id: int) -> datetime | None:
         release_plays = self.plays.get(release_id)
@@ -198,6 +200,7 @@ def _history(written: Lines) -> History:
         told_facts=_told_facts(written.facts),
         listens=written.listens,
         playbacks=written.playbacks,
+        facts=written.facts,
     )
 
 

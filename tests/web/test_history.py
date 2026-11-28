@@ -7,12 +7,18 @@ import httpx2
 from now_spinning.collection.cache import JsonReleaseCache, release_cache_path
 from now_spinning.collection.release import Release
 from now_spinning.collection.source import AsPublished
-from now_spinning.history.lines import write_listen, write_playback
-from now_spinning.playback import ReleaseInfo
+from now_spinning.history.lines import (
+    write_fact,
+    write_listen,
+    write_playback,
+    write_suggestion,
+)
+from now_spinning.playback import Fact, ReleaseInfo
 from tests.fakes import history_listen, history_playback
 from tests.web.clients import client_of
 
 NOON = datetime(2026, 1, 2, 12, tzinfo=UTC)
+MOANIN = ReleaseInfo(2, "Art Blakey", "Moanin'", None)
 KIND_OF_BLUE = ReleaseInfo(1, "Miles Davis", "Kind of Blue", "https://cover")
 
 
@@ -23,11 +29,7 @@ async def test_the_timeline_names_each_side_and_its_tracks(tmp_path: Path) -> No
     answer = await timeline_of(tmp_path)
 
     [side] = answer["days"][0]["sides"]
-    assert (side["title"], side["side"], side["in_collection"]) == (
-        "Kind of Blue",
-        "A",
-        True,
-    )
+    assert (side["title"], side["side"]) == ("Kind of Blue", "A")
     assert side["cover_image"] == "https://cover"
     assert [listen["title"] for listen in side["listens"]] == ["Opener"]
 
@@ -40,7 +42,7 @@ async def test_a_record_that_left_the_collection_keeps_its_name(
     answer = await timeline_of(tmp_path)
 
     [side] = answer["days"][0]["sides"]
-    assert (side["title"], side["in_collection"]) == ("Kind of Blue", False)
+    assert side["title"] == "Kind of Blue"
 
 
 async def test_the_days_before_a_page_are_asked_for_with_its_before(
@@ -54,6 +56,33 @@ async def test_the_days_before_a_page_are_asked_for_with_its_before(
 
     assert [len(newest["days"]), len(rest["days"])] == [14, 2]
     assert rest["before"] is None
+
+
+async def test_every_page_answers_every_day_played_on(tmp_path: Path) -> None:
+    for day in range(16):
+        play_on(tmp_path, NOON + timedelta(days=day))
+
+    answer = await timeline_of(tmp_path, before="2026-01-04")
+
+    assert len(answer["played_days"]) == 16
+
+
+async def test_a_side_answers_the_fact_and_the_suggestion_at_its_end(
+    tmp_path: Path,
+) -> None:
+    play_on(tmp_path, NOON)
+    ended_at = NOON + timedelta(minutes=20)
+    history = tmp_path / "history"
+    write_fact(
+        history, KIND_OF_BLUE, Fact("Played twice", "plays", "history"), ended_at
+    )
+    write_suggestion(history, MOANIN, after_release=KIND_OF_BLUE, at=ended_at)
+
+    answer = await timeline_of(tmp_path)
+
+    [side] = answer["days"][0]["sides"]
+    assert side["fact"] == "Played twice"
+    assert side["suggested"]["title"] == "Moanin'"
 
 
 async def test_a_before_that_is_no_date_is_refused(tmp_path: Path) -> None:

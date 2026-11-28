@@ -5,11 +5,17 @@ import type { RangeStatsAnswer, ReleaseStats } from '../api/answers.ts'
 import { CHIP } from '../components/classes.ts'
 import { Empty } from '../components/notices.tsx'
 import { ReleaseRow } from '../components/release-row.tsx'
-import { counted, longDay, minutesText } from '../format/format.ts'
+import {
+  addDays,
+  counted,
+  dayFrom,
+  isoDay,
+  longDay,
+  minutesText,
+} from '../format/format.ts'
 import { DaySides } from './day-sides.tsx'
 import { hourPath, shadeOf, streamBands } from './geometry.ts'
 import { Bar, Behind, FILLS, Headline, partProps } from './parts.tsx'
-import { addDays, dayFrom, isoDay } from './range.ts'
 
 type Props = { stats: RangeStatsAnswer }
 

@@ -55,10 +55,10 @@ left off the map, because the listening process looks companies up.
 
 ## The collection
 
-| Request                    | What it answers                                                                   |
-| -------------------------- | --------------------------------------------------------------------------------- |
-| `GET /api/collection`      | Every release, with what it is searched by and its plays, and when it was fetched |
-| `GET /api/collection/{id}` | One release by its Discogs ID, with its tracklist, companies and plays            |
+| Request                    | What it answers                                                                                                                                                             |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/collection`      | Every release, with what it is searched by and its plays, and when it was fetched                                                                                           |
+| `GET /api/collection/{id}` | One release by its Discogs ID, with its tracklist, companies, origins, plays, facts told and suggestions. A release that has left the collection has what the history holds |
 
 Each is read from the caches as they are now, with the same durations the
 listening process tracks by. A cover is the Discogs image's address, which the
@@ -71,7 +71,8 @@ each side in the day it went on, with the record and its tracks.
 `?before=YYYY-MM-DD` answers the days before one, and each answer's `before` is
 the next to ask with. Days are the machine's own. A side still playing has no
 end, and a record that has left the collection keeps the name the history gave
-it.
+it. A side that stopped before the run-out ended early: the needle was lifted or
+the process stopped, which the history does not tell apart.
 
 ## Suggestions
 
@@ -136,6 +137,7 @@ or the `web` extra is missing.
 - `now_spinning/collection/reader.py`: the collection another process keeps
 - `now_spinning/web/history.py` and `now_spinning/stats/timeline.py`: the
   timeline
+- `now_spinning/web/origins.py`: where a record was made
 - `now_spinning/web/suggestions.py`: the suggestions
 - `now_spinning/web/stats.py`: the stats
 - `now_spinning/web/pages.py`: the frontend's page, its policy and its files
