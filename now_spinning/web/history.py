@@ -24,7 +24,6 @@ class ListenAnswer(BaseModel):
     started_at: datetime
     day: date
     """It began on."""
-    ended_at: datetime | None
     position: str | None
     title: str | None
     """None where nothing identified the track."""
@@ -135,7 +134,6 @@ def _side(side: TimelineSide, releases: Mapping[int, Release]) -> SideAnswer:
             ListenAnswer(
                 started_at=listen.started_at,
                 day=local_day(listen.started_at, None),
-                ended_at=listen.ended_at,
                 position=listen.position,
                 title=listen.title,
                 corrected=listen.corrected,

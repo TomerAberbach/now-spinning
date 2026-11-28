@@ -59,18 +59,11 @@ async def test_the_suggestions_are_the_records_that_fit_the_choices(
     assert {one["discogs_id"] for one in answer["suggestions"]} == discogs_ids
 
 
-async def test_a_suggestion_answers_its_duration_and_what_it_shares(
-    tmp_path: Path,
-) -> None:
-    like_bebop = Release(4, "Moanin'", "Art Blakey", genres=("Jazz",))
-
-    answer = (
-        await requested(tmp_path, {"after": "4", "tag": "Bop"}, like_bebop)
-    ).json()
+async def test_a_suggestion_answers_its_duration(tmp_path: Path) -> None:
+    answer = (await requested(tmp_path, {"tag": "Bop"})).json()
 
     [suggestion] = answer["suggestions"]
     assert suggestion["duration_ms"] == 25 * 60_000
-    assert suggestion["shared"] == ["Jazz"]
 
 
 async def test_an_untimed_record_has_no_duration(tmp_path: Path) -> None:
@@ -123,18 +116,19 @@ async def requested(
 async def test_the_record_suggested_after_this_plays_side_is_not_held_back(
     tmp_path: Path, since_it_ended: timedelta
 ) -> None:
+    like_bebop = Release(4, "Moanin'", "Art Blakey", genres=("Jazz",))
     ended = datetime.now(UTC) - since_it_ended
     began = ended - timedelta(minutes=20)
     history = tmp_path / "history"
     write_listen(history, history_listen(BEBOP.info(), began, ended))
     write_playback(history, history_playback(BEBOP.info(), began, ended))
-    write_suggestion(history, DISCO.info(), after_release=BEBOP.info(), at=ended)
+    write_suggestion(history, like_bebop.info(), after_release=BEBOP.info(), at=ended)
 
-    after_it = (await requested(tmp_path, {"after": "1", "tag": "Disco"})).json()
-    otherwise = (await requested(tmp_path, {"tag": "Disco"})).json()
+    after_it = (await requested(tmp_path, {"after": "1"}, like_bebop)).json()
+    otherwise = (await requested(tmp_path, {}, like_bebop)).json()
 
-    assert after_it["suggestions"][0]["held_back"] is False
-    assert otherwise["suggestions"][0]["held_back"] is True
+    assert after_it["suggestions"][0]["discogs_id"] == 4
+    assert otherwise["suggestions"][-1]["discogs_id"] == 4
 
 
 async def test_the_records_an_unknown_duration_leaves_out_are_counted(

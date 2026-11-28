@@ -79,14 +79,6 @@ async def test_an_install_yet_to_fetch_answers_an_empty_collection(
     assert answer["fetched_at"] is None
 
 
-async def test_the_answer_says_where_the_history_is_off(tmp_path: Path) -> None:
-    keep(tmp_path, KIND_OF_BLUE)
-
-    answer = (await got(tmp_path, "/api/collection", history=False)).json()
-
-    assert answer["history"] is False
-
-
 async def test_a_release_answers_its_tracklist_companies_and_plays(
     tmp_path: Path,
 ) -> None:
@@ -122,10 +114,10 @@ def play_kind_of_blue(directory: Path) -> None:
     write_playback(directory / "history", history_playback(info, PLAYED_AT, ENDED_AT))
 
 
-async def got(directory: Path, path: str, *, history: bool = True) -> httpx2.Response:
+async def got(directory: Path, path: str) -> httpx2.Response:
     settings: dict[str, Any] = {
         "cache_dir": directory,
-        "history": {"enabled": history, "dir": directory / "history"},
+        "history": {"enabled": True, "dir": directory / "history"},
     }
     async with client_of(**settings) as http:
         return await http.get(path)

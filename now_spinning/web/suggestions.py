@@ -46,17 +46,11 @@ class SuggestionAnswer(BaseModel):
     title: str
     artist: str | None
     cover_image: str | None
-    tags: tuple[str, ...]
-    """Its genres, then its styles."""
     duration_ms: int | None
     fitting_side: SideDuration | None
     """The longest of its sides that fits the time asked for. None where none
     was asked for, or none is known to."""
     last_played_at: datetime | None
-    shared: tuple[str, ...]
-    """The tags it has in common with the record that just played."""
-    held_back: bool
-    """Whether it was suggested too recently to be put forward first."""
 
 
 class SuggestionsAnswer(BaseModel):
@@ -176,14 +170,11 @@ def _answer(suggestion: Suggestion, side_minutes: int | None) -> SuggestionAnswe
         title=release.title,
         artist=release.artist,
         cover_image=release.cover_image,
-        tags=release.tags,
         duration_ms=release.duration_ms,
         fitting_side=_fitting_side(release, side_minutes),
         last_played_at=(
             last_played.at if isinstance(last_played, PlayedInWindow) else None
         ),
-        shared=suggestion.shared,
-        held_back=suggestion.held_back,
     )
 
 

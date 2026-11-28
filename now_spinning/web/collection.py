@@ -38,15 +38,12 @@ class ReleaseSummary(BaseModel):
 class CollectionAnswer(BaseModel):
     fetched_at: datetime | None
     """None where no collection has been fetched."""
-    history: bool
-    """Whether plays are counted at all."""
     releases: tuple[ReleaseSummary, ...]
 
 
 class PersonnelAnswer(BaseModel):
     name: str
     role: str
-    uncredited: bool
 
 
 class TrackAnswer(BaseModel):
@@ -61,7 +58,6 @@ class TrackAnswer(BaseModel):
 
 
 class CompanyAnswer(BaseModel):
-    discogs_id: int
     name: str
     role: str
 
@@ -83,7 +79,6 @@ class ReleaseAnswer(BaseModel):
     summary: ReleaseSummary
     year: int | None
     """The pressing's."""
-    rating: int | None
     tracks: tuple[TrackAnswer, ...]
     companies: tuple[CompanyAnswer, ...]
     played_at: tuple[datetime, ...]
@@ -99,7 +94,7 @@ class ReleaseAnswer(BaseModel):
 def collection_routes(config: Config, install: Install) -> list[Route]:
     async def collection(_: Request) -> Response:
         read = await install.collection()
-        history = await install.history()
+        history = await install.history() or History()
         return await to_thread(_collection, read, history)
 
     async def release(request: Request) -> Response:
@@ -117,14 +112,11 @@ def collection_routes(config: Config, install: Install) -> list[Route]:
     ]
 
 
-def _collection(read: CollectionRead, history: History | None) -> Response:
+def _collection(read: CollectionRead, history: History) -> Response:
     return answered(
         CollectionAnswer(
             fetched_at=read.fetched_at,
-            history=history is not None,
-            releases=tuple(
-                _summary(release, history or History()) for release in read.releases
-            ),
+            releases=tuple(_summary(release, history) for release in read.releases),
         )
     )
 
@@ -173,14 +165,11 @@ def _release(
             in_collection=owned is not None,
             summary=_summary(release, history),
             year=release.year,
-            rating=release.rating,
             tracks=tuple(
                 _track(track, listens[track.position]) for track in release.tracks
             ),
             companies=tuple(
-                CompanyAnswer(
-                    discogs_id=company.discogs_id, name=company.name, role=company.role
-                )
+                CompanyAnswer(name=company.name, role=company.role)
                 for company in release.companies
             ),
             played_at=() if plays is None else plays.at,
@@ -224,9 +213,7 @@ def _track(track: Track, listens: int) -> TrackAnswer:
         artists=track.artists,
         listens=listens,
         personnel=tuple(
-            PersonnelAnswer(
-                name=person.name, role=person.role, uncredited=person.uncredited
-            )
+            PersonnelAnswer(name=person.name, role=person.role)
             for person in track.personnel
         ),
     )

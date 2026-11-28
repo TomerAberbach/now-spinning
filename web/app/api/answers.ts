@@ -122,7 +122,6 @@ export interface TrackInfo {
  */
 export interface CollectionAnswer {
   fetched_at: string | null;
-  history: boolean;
   releases: ReleaseSummary[];
 }
 /**
@@ -147,7 +146,6 @@ export interface ReleaseSummary {
  * via the `definition` "CompanyAnswer".
  */
 export interface CompanyAnswer {
-  discogs_id: number;
   name: string;
   role: string;
 }
@@ -158,7 +156,6 @@ export interface CompanyAnswer {
 export interface ConnectedRelease {
   discogs_id: number;
   title: string;
-  artist: string | null;
   original_year: number | null;
 }
 /**
@@ -215,7 +212,6 @@ export interface SuggestedAnswer {
 export interface ListenAnswer {
   started_at: string;
   day: string;
-  ended_at: string | null;
   position: string | null;
   title: string | null;
   corrected: boolean;
@@ -420,7 +416,6 @@ export interface OriginsAnswer {
 export interface ReleaseOrigins {
   discogs_id: number;
   title: string;
-  artist: string | null;
   origins: OriginAnswer[];
 }
 /**
@@ -430,7 +425,6 @@ export interface ReleaseOrigins {
 export interface PersonnelAnswer {
   name: string;
   role: string;
-  uncredited: boolean;
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
@@ -488,7 +482,6 @@ export interface ReleaseAnswer {
   in_collection: boolean;
   summary: ReleaseSummary;
   year: number | null;
-  rating: number | null;
   tracks: TrackAnswer[];
   companies: CompanyAnswer[];
   played_at: string[];
@@ -535,12 +528,9 @@ export interface SuggestionAnswer {
   title: string;
   artist: string | null;
   cover_image: string | null;
-  tags: string[];
   duration_ms: number | null;
   fitting_side: SideDuration | null;
   last_played_at: string | null;
-  shared: string[];
-  held_back: boolean;
 }
 /**
  * This interface was referenced by `Answers`'s JSON-Schema
@@ -557,9 +547,7 @@ export interface SuggestionsAnswer {
  * via the `definition` "TraceAnswer".
  */
 export interface TraceAnswer {
-  discogs_id: number;
   title: string;
-  artist: string | null;
   tracks: TraceTrack[];
 }
 /**

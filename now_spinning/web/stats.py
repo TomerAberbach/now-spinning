@@ -104,7 +104,6 @@ class CreditAnswer(BaseModel):
 class ConnectedRelease(BaseModel):
     discogs_id: int
     title: str
-    artist: str | None
     original_year: int | None
 
 
@@ -118,7 +117,6 @@ class ConnectionsAnswer(BaseModel):
 class ReleaseOrigins(BaseModel):
     discogs_id: int
     title: str
-    artist: str | None
     origins: tuple[OriginAnswer, ...]
 
 
@@ -136,9 +134,7 @@ class TraceTrack(BaseModel):
 
 
 class TraceAnswer(BaseModel):
-    discogs_id: int
     title: str
-    artist: str | None
     tracks: tuple[TraceTrack, ...]
 
 
@@ -297,7 +293,6 @@ def _connections(read: CollectionRead) -> Response:
                 ConnectedRelease(
                     discogs_id=release.discogs_id,
                     title=release.title,
-                    artist=release.artist,
                     original_year=release.original_year,
                 )
                 for release in ordered
@@ -327,7 +322,6 @@ def _origins(config: Config, read: CollectionRead, history: History) -> Response
                 ReleaseOrigins(
                     discogs_id=release.discogs_id,
                     title=release.title,
-                    artist=release.artist,
                     origins=origins,
                 )
                 for release, origins in known
@@ -373,9 +367,7 @@ _JOURNALS = 20
 
 def _trace(one: Traced) -> TraceAnswer:
     return TraceAnswer(
-        discogs_id=one.release.discogs_id,
         title=one.release.title,
-        artist=one.release.artist,
         tracks=tuple(
             TraceTrack(position=track.position, title=track.title, line=line)
             for track, line in zip(one.tracks, one.lines, strict=True)
