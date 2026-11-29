@@ -59,7 +59,7 @@ def transitioned(to_state: str) -> Entry:
             AudioState(
                 level_dbfs=-30.0,
                 floor_dbfs=-80.0,
-                levels=LevelBatch(1, 100, (-40.0, -30.0)),
+                levels=(LevelBatch(100, (-40.0, -30.0)),),
             ),
         ),
         (
@@ -243,12 +243,12 @@ ASKED_AGAIN = entries.IdentifyRequest(
 )
 
 
-def test_each_batch_of_levels_is_numbered_apart_from_the_last() -> None:
-    levels = entries.Levels(block_ms=100, dbfs=(-40.0,), floor=-80.0)
+def test_the_levels_kept_cover_the_last_minute() -> None:
+    state = LiveState()
+    for level in (-60.0, -50.0, -40.0):
+        state = after(state, entries.Levels(block_ms=15_000, dbfs=(level, level)))
 
-    once = after(LiveState(), levels)
-    twice = after(once, levels)
-
-    assert [
-        state.audio.levels.number for state in (once, twice) if state.audio.levels
-    ] == [1, 2]
+    assert state.audio.levels == (
+        LevelBatch(15_000, (-50.0, -50.0)),
+        LevelBatch(15_000, (-40.0, -40.0)),
+    )

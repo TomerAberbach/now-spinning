@@ -51,7 +51,7 @@ export interface AudioState {
   turntable: string;
   level_dbfs: number | null;
   floor_dbfs: number | null;
-  levels: LevelBatch | null;
+  levels: LevelBatch[];
   dropped_blocks: number;
   identify: IdentifyProgress | null;
   not_in_collection: Unowned | null;
@@ -61,7 +61,6 @@ export interface AudioState {
  * via the `definition` "LevelBatch".
  */
 export interface LevelBatch {
-  number: number;
   period_ms: number;
   dbfs: number[];
 }

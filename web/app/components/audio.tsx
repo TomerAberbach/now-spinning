@@ -1,8 +1,10 @@
-import type { AudioState, IdentifyProgress } from '../api/answers.ts'
+import type {
+  AudioState,
+  IdentifyProgress,
+  LevelBatch,
+} from '../api/answers.ts'
 import { capitalized } from '../format/format.ts'
 import { levelHeight, levelsPath } from '../live/levels.ts'
-import { useLevels } from '../live/live-provider.tsx'
-import { useNow } from '../live/use-now.ts'
 import { ROW } from './classes.ts'
 
 export const Audio = ({ audio }: { audio: AudioState }) => (
@@ -20,18 +22,21 @@ export const Audio = ({ audio }: { audio: AudioState }) => (
         <Row term='Dropped blocks'>{`${audio.dropped_blocks} since start`}</Row>
       ) : null}
     </dl>
-    <LevelGraph floor={audio.floor_dbfs} />
+    <LevelGraph levels={audio.levels} floor={audio.floor_dbfs} />
   </>
 )
 
 const WIDTH = 350
 const HEIGHT = 110
 
-const LevelGraph = ({ floor }: { floor: number | null }) => {
-  const levels = useLevels()
-  const now = useNow()
-  const newest = levels.at(-1)
-  if (newest === undefined) {
+const LevelGraph = ({
+  levels,
+  floor,
+}: {
+  levels: readonly LevelBatch[]
+  floor: number | null
+}) => {
+  if (levels.length === 0) {
     return (
       <p className='text-muted'>
         No levels yet. Where they stay missing, turn on [journal] levels in
@@ -47,7 +52,7 @@ const LevelGraph = ({ floor }: { floor: number | null }) => {
       >
         <title>The level over the last minute, above the noise floor</title>
         <path
-          d={levelsPath(levels, Math.max(now, newest.at), WIDTH, HEIGHT)}
+          d={levelsPath(levels, WIDTH, HEIGHT)}
           className='stroke-ink'
           strokeWidth='2'
         />

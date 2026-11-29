@@ -47,8 +47,9 @@ class AudioState:
     level_dbfs: float | None = None
     """As last journaled, and None before the first."""
     floor_dbfs: float | None = None
-    levels: LevelBatch | None = None
-    """The levels last journaled, where the level trace is on."""
+    levels: tuple[LevelBatch, ...] = ()
+    """The levels journaled over the last minute, oldest first, and none where the
+    level trace is off."""
     dropped_blocks: int = 0
     identify: IdentifyProgress | None = None
     """Of this playback's last identify, and None before its first."""
@@ -59,8 +60,6 @@ class AudioState:
 
 @dataclass(frozen=True)
 class LevelBatch:
-    number: int
-    """Counted from 1, so a reader tells new levels from the same repeated."""
     period_ms: int
     """How far apart the levels are."""
     dbfs: tuple[float, ...]
@@ -196,12 +195,11 @@ def _audio_after(audio: AudioState, entry: Entry) -> AudioState:
                 ),
             )
         case entries.Levels(block_ms=block_ms, dbfs=dbfs, floor=floor):
-            number = 1 if audio.levels is None else audio.levels.number + 1
             return replace(
                 audio,
                 level_dbfs=dbfs[-1],
                 floor_dbfs=floor,
-                levels=LevelBatch(number, block_ms, dbfs),
+                levels=_last_minute((*audio.levels, LevelBatch(block_ms, dbfs))),
             )
         case entries.AudioDroppedBlocks(total=total):
             return replace(audio, dropped_blocks=total)
@@ -215,6 +213,19 @@ def _audio_after(audio: AudioState, entry: Entry) -> AudioState:
             return replace(audio, identify=_unanswered(audio.identify))
         case _:
             return audio
+
+
+def _last_minute(batches: tuple[LevelBatch, ...]) -> tuple[LevelBatch, ...]:
+    """Without the batches wholly before it."""
+    covered_ms = 0
+    for at in reversed(range(len(batches))):
+        covered_ms += batches[at].period_ms * len(batches[at].dbfs)
+        if covered_ms >= _MINUTE_MS:
+            return batches[at:]
+    return batches
+
+
+_MINUTE_MS = 60_000
 
 
 def _unowned_after(unowned: Unowned | None, entry: Entry) -> Unowned | None:
