@@ -1,0 +1,157 @@
+{
+  "events": [
+    {
+      "t": 1.1,
+      "event": "playback_started"
+    },
+    {
+      "t": 6.6,
+      "event": "track_started"
+    },
+    {
+      "t": 18.7,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "Movin' Out (Anthony's Song)"
+    },
+    {
+      "t": 216.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 216.4,
+      "event": "track_started"
+    },
+    {
+      "t": 216.4,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "The Stranger"
+    },
+    {
+      "t": 527.1,
+      "event": "track_ended"
+    },
+    {
+      "t": 527.1,
+      "event": "track_started"
+    },
+    {
+      "t": 527.1,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "Just The Way You Are"
+    },
+    {
+      "t": 815.8,
+      "event": "track_ended"
+    },
+    {
+      "t": 815.8,
+      "event": "track_started"
+    },
+    {
+      "t": 815.8,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "Scenes From An Italian Restaurant"
+    },
+    {
+      "t": 1276.6,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1280.6,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1321.2,
+      "event": "playback_started"
+    },
+    {
+      "t": 1326.3,
+      "event": "track_started"
+    },
+    {
+      "t": 1338.4,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "Vienna"
+    },
+    {
+      "t": 1540.5,
+      "event": "track_ended"
+    },
+    {
+      "t": 1540.5,
+      "event": "track_started"
+    },
+    {
+      "t": 1540.5,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "Only The Good Die Young"
+    },
+    {
+      "t": 1783.9,
+      "event": "track_ended"
+    },
+    {
+      "t": 1783.9,
+      "event": "track_started"
+    },
+    {
+      "t": 1783.9,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "She's Always A Woman"
+    },
+    {
+      "t": 1981.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 1981.4,
+      "event": "track_started"
+    },
+    {
+      "t": 1981.4,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "Get It Right The First Time"
+    },
+    {
+      "t": 2214.1,
+      "event": "track_ended"
+    },
+    {
+      "t": 2214.1,
+      "event": "track_started"
+    },
+    {
+      "t": 2214.1,
+      "event": "track_identified",
+      "track": "B5",
+      "title": "Everybody Has A Dream"
+    },
+    {
+      "t": 2499.7,
+      "event": "track_identified",
+      "track": "B5",
+      "title": "Everybody Has A Dream"
+    },
+    {
+      "t": 2614.8,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 2618.8,
+      "event": "playback_ended",
+      "record_ended": true
+    }
+  ],
+  "identify_calls": 3,
+  "final_state": "idle"
+}
