@@ -103,6 +103,20 @@ def test_a_session_is_read_on_its_own_origin_with_its_trace_laid_out() -> None:
     assert journal_contents.header == []
 
 
+def test_idle_long_before_the_first_transition_is_left_out() -> None:
+    journal_contents = read_journal(
+        [
+            release_line(t=1000.0),
+            levels_line(1.0, [-100.0] * 10),
+            levels_line(999.0, [-80.0] * 10),
+            transition(1000.0, "needle_down"),
+            levels_line(1000.0, [-40.0] * 10),
+        ]
+    )
+
+    assert journal_contents.levels == [-80.0] * 10 + [-40.0] * 10
+
+
 def test_a_session_with_no_levels_makes_no_example() -> None:
     with pytest.raises(ValueError, match="no level trace"):
         read_journal([release_line()])

@@ -39,7 +39,7 @@ class JournalContents:
 
 
 def read_journal(raws: list[dict[str, Any]]) -> JournalContents:
-    raws = rebase(raws)
+    raws = rebase(without_leading_idle(raws))
     lines = list(parsed(raws))
     header = [raw for raw in raws if raw.get("kind") == entries.ProcessStarted.kind]
     release = played_release(lines)
@@ -53,6 +53,26 @@ def read_journal(raws: list[dict[str, Any]]) -> JournalContents:
             "no level trace; the process ran with [journal] levels = false"
         )
     return JournalContents(lines, header, release, block_ms, levels)
+
+
+def without_leading_idle(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drops the levels well before the first transition."""
+    first_transition_t = next(
+        (raw["t"] for raw in raws if raw.get("kind") == TurntableTransitioned.kind),
+        None,
+    )
+    if first_transition_t is None:
+        return raws
+    return [
+        raw
+        for raw in raws
+        if raw.get("kind") != Levels.kind
+        or raw["t"] >= first_transition_t - _LEADING_IDLE_S
+    ]
+
+
+_LEADING_IDLE_S = 45.0
+"""Long enough to hold the needle's landing, and the turntable's idle before it."""
 
 
 def rebase(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
