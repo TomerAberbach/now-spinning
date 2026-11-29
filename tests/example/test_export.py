@@ -103,6 +103,25 @@ def test_a_session_is_read_on_its_own_origin_with_its_trace_laid_out() -> None:
     assert journal_contents.header == []
 
 
+def test_where_home_is_stays_out_of_the_header() -> None:
+    process_started = {
+        "t": 0.0,
+        "kind": "process.started",
+        "version": "0.1.0",
+        "started_at": "2026-01-01T00:00:00+00:00",
+        "config": {
+            "units": "metric",
+            "home": {"latitude": 52.3676, "longitude": 4.9041},
+        },
+    }
+
+    journal_contents = read_journal(
+        [process_started, release_line(), levels_line(1.0, [-50.0] * 10)]
+    )
+
+    assert [raw["config"] for raw in journal_contents.header] == [{"units": "metric"}]
+
+
 def test_idle_long_before_the_first_transition_is_left_out() -> None:
     journal_contents = read_journal(
         [

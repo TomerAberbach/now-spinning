@@ -41,7 +41,11 @@ class JournalContents:
 def read_journal(raws: list[dict[str, Any]]) -> JournalContents:
     raws = rebase(without_leading_idle(raws))
     lines = list(parsed(raws))
-    header = [raw for raw in raws if raw.get("kind") == entries.ProcessStarted.kind]
+    header = [
+        without_home(raw)
+        for raw in raws
+        if raw.get("kind") == entries.ProcessStarted.kind
+    ]
     release = played_release(lines)
     block_ms, levels = trace(
         LevelRun.ending_at(line.t, line.entry.block_ms, line.entry.dbfs)
@@ -53,6 +57,14 @@ def read_journal(raws: list[dict[str, Any]]) -> JournalContents:
             "no level trace; the process ran with [journal] levels = false"
         )
     return JournalContents(lines, header, release, block_ms, levels)
+
+
+def without_home(process_started: dict[str, Any]) -> dict[str, Any]:
+    """An example is committed, and home is where the user lives."""
+    config = {
+        key: value for key, value in process_started["config"].items() if key != "home"
+    }
+    return {**process_started, "config": config}
 
 
 def without_leading_idle(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
