@@ -112,6 +112,102 @@ def test_seed_keeps_discogs_duration_over_the_identified_one() -> None:
     assert now_playing_of(playhead).seeded_duration_ms is None
 
 
+def test_an_offset_past_the_last_tracks_published_duration_adopts_the_identified() -> (
+    None
+):
+    playhead = playhead_on(RELEASE, track_index=2)
+
+    seeded = playhead.seed(
+        Readings(Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9)),
+        replace(IDENTIFICATION, duration_ms=300_000, play_offset_ms=210_000),
+        now=210.0,
+    )
+
+    assert now_playing_of(playhead).duration_ms == 300_000
+    assert seeded.duration_untold
+    assert not playhead.at_end_of_side(now=215.0)
+    assert playhead.at_end_of_side(now=290.0)
+
+
+@pytest.mark.parametrize(
+    ("play_offset_ms", "identified_ms", "medley_part"),
+    [
+        pytest.param(190_000, 300_000, None, id="offset within the published one"),
+        pytest.param(None, 300_000, None, id="no offset"),
+        pytest.param(210_000, None, None, id="no identified duration"),
+        pytest.param(200_000, 300_000, None, id="offset at the published one"),
+        pytest.param(300_000, 300_000, None, id="offset at the identified one"),
+        pytest.param(203_000, 209_000, None, id="durations within 5%"),
+        pytest.param(210_000, 300_000, 0, id="medley"),
+    ],
+)
+def test_the_published_duration_stands_where_the_offset_does_not_disprove_it(
+    play_offset_ms: int | None, identified_ms: int | None, medley_part: int | None
+) -> None:
+    playhead = playhead_on(RELEASE, track_index=2)
+
+    playhead.seed(
+        Readings(
+            Reading(
+                release=RELEASE,
+                track=RELEASE.tracks[1],
+                similarity=0.9,
+                medley_part=medley_part,
+            )
+        ),
+        replace(
+            IDENTIFICATION, duration_ms=identified_ms, play_offset_ms=play_offset_ms
+        ),
+        now=350.0,
+    )
+
+    assert now_playing_of(playhead).duration_ms == 200_000
+
+
+def test_an_offset_the_playhead_did_not_reach_leaves_the_published_duration() -> None:
+    playhead = playhead_on(RELEASE, track_index=2)
+
+    playhead.seed(
+        Readings(Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9)),
+        replace(IDENTIFICATION, duration_ms=400_000, play_offset_ms=215_000),
+        now=185.0,
+    )
+
+    assert now_playing_of(playhead).duration_ms == 200_000
+
+
+def test_a_duration_that_displaced_the_published_one_outlasts_a_reseed() -> None:
+    playhead = playhead_on(RELEASE, track_index=2)
+    readings = Readings(
+        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9)
+    )
+    playhead.seed(
+        readings,
+        replace(IDENTIFICATION, duration_ms=300_000, play_offset_ms=210_000),
+        now=210.0,
+    )
+
+    seeded = playhead.seed(
+        readings, replace(IDENTIFICATION, play_offset_ms=None), now=230.0
+    )
+
+    assert now_playing_of(playhead).duration_ms == 300_000
+    assert not seeded.duration_untold
+
+
+def test_an_earlier_track_advances_past_its_disproved_published_duration() -> None:
+    playhead = playhead_on(RELEASE, track_index=1)
+    playhead.seed(
+        Readings(Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)),
+        replace(IDENTIFICATION, duration_ms=300_000, play_offset_ms=210_000),
+        now=210.0,
+    )
+
+    verdict = resumed(playhead, now=220.0)
+
+    assert verdict == ResumeVerdict(GapVerdict.REAL, advanced=True)
+
+
 def test_local_advance_clears_stale_identification_fields() -> None:
     playhead = seeded_playhead(track_index=1)
 

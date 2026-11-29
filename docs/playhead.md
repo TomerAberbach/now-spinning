@@ -40,7 +40,9 @@ The playhead trusts a duration by where it came from.
   pressing earlier and overlaid on the tracklist. It proves where the track
   ends.
 - A **seeded** duration is the identification's own duration, adopted when the
-  tracklist lists none or lists one learned from another pressing.
+  tracklist lists none or lists one learned from another pressing. On the side's
+  last track it also replaces a published one that the playhead and the play
+  offset are past.
 - A **learned** duration is one a pressing filed on MusicBrainz lent the
   tracklist.
 

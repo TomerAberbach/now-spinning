@@ -15,9 +15,9 @@ class DurationSource(StrEnum):
     """Where a track's length came from. A ``TRACKLIST`` length is one
     Discogs lists, or one observed on this pressing and overlaid on it. A
     ``FINGERPRINT`` length is the identification's, adopted where the
-    tracklist lists none, and the identifier may have matched another edit,
-    so a moment it places inside the track may be the boundary. A
-    ``LEARNED`` length is one a pressing filed elsewhere lent the tracklist,
+    tracklist lists none, or where a side's last track played past the one it
+    lists. The identifier may have matched another edit, so a moment it places
+    inside the track may be the boundary. A ``LEARNED`` length is one a pressing filed elsewhere lent the tracklist,
     which may be another edit's, so it is trusted as a fingerprint's is."""
 
     TRACKLIST = "tracklist"
@@ -84,9 +84,6 @@ class NowPlaying:
 
 
 def _duration_of(track: Track, seeded_ms: int | None) -> TrackDuration | None:
-    """The identifier's length displaces a learned one: it measured the
-    performance that fingerprinted on the platter, and a learned length is
-    another pressing's. Neither displaces a published one."""
     if seeded_ms is not None:
         return TrackDuration(seeded_ms, DurationSource.FINGERPRINT)
     if track.duration_ms is None:
@@ -118,7 +115,7 @@ class Seeded:
     changed: bool
     duration_untold: bool
     """The track's duration is one the sinks were not told: there was none, or the
-    identifier's own length displaced a lent one."""
+    identifier's own length displaced the tracklist's."""
     narrowed: bool
     """The seed narrowed several readings to one."""
 
@@ -136,16 +133,23 @@ class _Reading:
     anchored some unknown length of earlier parts away from the track's own start."""
 
     @classmethod
-    def of(cls, reading: Reading, identification: Identification) -> _Reading:
-        track = reading.track
-        adopt = (
-            track.duration_ms is None or track.duration_learned
-        ) and reading.medley_part is None
+    def of(
+        cls,
+        reading: Reading,
+        identification: Identification,
+        *,
+        previous: _Reading | None,
+        played_ms: int,
+    ) -> _Reading:
+        """``previous`` is the reading of the same track the playhead held, and
+        ``played_ms`` how far into that track it was, 0 where there is none."""
         return cls(
             release=reading.release,
-            track=track,
+            track=reading.track,
             similarity=reading.similarity,
-            seeded_duration_ms=identification.duration_ms or None if adopt else None,
+            seeded_duration_ms=_seeded_duration_ms(
+                reading, identification, previous=previous, played_ms=played_ms
+            ),
             medley_part=reading.medley_part,
         )
 
@@ -202,6 +206,47 @@ class _Reading:
         return _duration_of(self.track, self.seeded_duration_ms)
 
 
+def _seeded_duration_ms(
+    reading: Reading,
+    identification: Identification,
+    *,
+    previous: _Reading | None,
+    played_ms: int,
+) -> int | None:
+    identified_ms = identification.duration_ms
+    if reading.medley_part is not None:
+        return None
+    track = reading.track
+    # A learned length is another pressing's, and the identifier measured the
+    # performance that fingerprinted on the platter.
+    if track.duration_ms is None or track.duration_learned:
+        return identified_ms or None
+    # Earlier on the side, a resume past the published duration is the next
+    # track. An unproven duration would ask the identifier there instead, and
+    # tell the sinks of that track late.
+    if reading.release.next_on_side(track) is not None:
+        return None
+    if _disproves(identification, track.duration_ms, played_ms=played_ms):
+        return identified_ms
+    return None if previous is None else previous.seeded_duration_ms
+
+
+def _disproves(
+    identification: Identification, published_ms: int, *, played_ms: int
+) -> bool:
+    identified_ms = identification.duration_ms
+    play_offset_ms = identification.play_offset_ms
+    if identified_ms is None or play_offset_ms is None:
+        return False
+    # The play offset alone may be another edit's, so the playhead's own count
+    # has to be past the published duration too.
+    return (
+        published_ms < min(played_ms, play_offset_ms)
+        and play_offset_ms < identified_ms
+        and identified_ms > published_ms * _DISPROVED_FRACTION
+    )
+
+
 @dataclass(frozen=True)
 class _Anchored:
     started_at: float
@@ -216,6 +261,12 @@ class _Anchored:
     @property
     def readings(self) -> tuple[_Reading, ...]:
         return (self.likeliest, *self.alternatives)
+
+    def reading_of(self, track_ref: TrackRef) -> _Reading | None:
+        return next(
+            (reading for reading in self.readings if reading.track_ref == track_ref),
+            None,
+        )
 
     def elapsed_ms(self, now: float) -> int:
         return max(0, int((now - self.started_at) * 1000))
@@ -342,7 +393,9 @@ class Playhead:
             tuple(reading for reading in readings.all if self._reaches(reading))
         )
         kept_readings = readings if narrowed_readings is None else narrowed_readings
-        likeliest = _Reading.of(kept_readings.likeliest, identification)
+        likeliest = self._anchor_reading(
+            kept_readings.likeliest, identification, now=now
+        )
         self._anchored = _Anchored(
             started_at=now - (identification.play_offset_ms or 0) / 1000.0,
             fingerprint_id=identification.fingerprint_id
@@ -350,7 +403,7 @@ class Playhead:
             else None,
             likeliest=likeliest,
             alternatives=tuple(
-                _Reading.of(reading, identification)
+                self._anchor_reading(reading, identification, now=now)
                 for reading in kept_readings.alternatives
             ),
         )
@@ -364,6 +417,19 @@ class Playhead:
             changed=self.track_ref() != previous_track_ref,
             duration_untold=self._known_duration_ms() not in (None, duration_before),
             narrowed=not was_settled and self.settled,
+        )
+
+    def _anchor_reading(
+        self, reading: Reading, identification: Identification, *, now: float
+    ) -> _Reading:
+        anchored = self._anchored
+        track_ref = reading.release.track_ref(reading.track)
+        previous = None if anchored is None else anchored.reading_of(track_ref)
+        played_ms = (
+            0 if anchored is None or previous is None else anchored.elapsed_ms(now)
+        )
+        return _Reading.of(
+            reading, identification, previous=previous, played_ms=played_ms
         )
 
     def track_ref(self) -> TrackRef | None:
@@ -574,6 +640,9 @@ def _ms(seconds: float | None) -> int | None:
 # identification verifies.
 _RESUME_MIN_PLAYED_FRACTION = 0.5
 _RESUME_CONFIDENT_FRACTION = 0.95
+
+# Within 5% a published duration stands, as it does against an observed one.
+_DISPROVED_FRACTION = 1.05
 
 _MAX_UNSETTLED_BOUNDARIES = 3
 """Two releases sharing several titles never narrow, and each boundary left in the side

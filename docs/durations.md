@@ -10,7 +10,8 @@ for many tracks and none for many others. Durations fill the progress bar on
 
 ## Kinds of duration
 
-A track takes the first kind it has, in this order:
+A track takes the first kind it has, in this order, except where a seeded
+duration replaces another on the last track of a side:
 
 | Kind      | What it is                                                                                                  | Taken when                                                     |
 | --------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -18,6 +19,17 @@ A track takes the first kind it has, in this order:
 | Observed  | One the process measured on this pressing, from one identified track start to the next, and kept in a cache | Discogs lists none, or three contradict its one by over 5%     |
 | Seeded    | The identification's own length, adopted for the rest of that playback                                      | Discogs lists none and nothing was observed                    |
 | Learned   | One MusicBrainz lists for another pressing under the same master                                            | The track has none of the others, with `[musicbrainz] enabled` |
+
+On the last track of a side, a seeded duration replaces a published or observed
+one when all of these hold:
+
+- The playhead and the play offset are past the published or observed duration.
+- The play offset is inside the identification's own duration.
+- The identification's duration is more than 5% longer.
+
+A hidden track at the end of a side can meet them. Earlier on a side the
+published or observed duration stands, because it proves that the next gap is a
+track change. A seeded one would leave that to the identifier.
 
 A seeded duration is never adopted where the identification was a medley and the
 track one of its parts, because the medley is a longer performance than the
@@ -159,7 +171,7 @@ report.
   good.
 - `now_spinning/analyze/playhead.py`, `DurationSource` and `TrackDuration`: the
   kinds of duration, and `proven`, which only a tracklist duration satisfies.
-  `_Reading.of` adopts the seeded duration.
+  `_seeded_duration_ms` selects the seeded duration.
 - `now_spinning/analyze/album_session.py`: opens, re-anchors, closes and
   discards spans at seeds, local advances and playback ends.
 - `now_spinning/collection/durations.py`, `DurationCache`: the cache, the

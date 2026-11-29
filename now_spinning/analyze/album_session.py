@@ -484,7 +484,7 @@ class AlbumSession:
             await self._playback_reporter.report_now_playing(now, corrects=True)
         elif seeded.duration_untold:
             # Not a correction, but the sinks were told a track they could not
-            # time.
+            # time, or timed by a duration it played past.
             await self._playback_reporter.report_now_playing(now)
 
     def _seed_span(self, seeded: Seeded) -> None:

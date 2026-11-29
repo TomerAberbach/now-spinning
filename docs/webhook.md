@@ -109,9 +109,10 @@ track's start is `occurred_at` minus `play_offset_ms`.
 
 A `track_identified` can arrive for the track already reported, without
 `corrects`. It contains the same track at the same start, and adds what was
-learned since: a `duration_ms` the release published no value for, or a
-`fingerprint_id` where the tracklist had supplied the track. A receiver keeping
-a history replaces the entry it has rather than appending another.
+learned since: a `duration_ms` where the release published none or one the track
+played past, or a `fingerprint_id` where the tracklist had supplied the track. A
+receiver keeping a history replaces the entry it has rather than appending
+another.
 
 ### A record in doubt
 
