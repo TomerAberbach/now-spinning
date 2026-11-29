@@ -1,0 +1,193 @@
+{
+  "events": [
+    {
+      "t": 79.2,
+      "event": "playback_started"
+    },
+    {
+      "t": 80.8,
+      "event": "track_started"
+    },
+    {
+      "t": 135.1,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "The Feeling"
+    },
+    {
+      "t": 332.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 332.0,
+      "event": "track_started"
+    },
+    {
+      "t": 332.0,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "Good Life"
+    },
+    {
+      "t": 567.5,
+      "event": "track_ended"
+    },
+    {
+      "t": 567.5,
+      "event": "track_started"
+    },
+    {
+      "t": 567.5,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "Flesh & Bone"
+    },
+    {
+      "t": 846.5,
+      "event": "track_ended"
+    },
+    {
+      "t": 846.5,
+      "event": "track_started"
+    },
+    {
+      "t": 846.5,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "Talk It Up"
+    },
+    {
+      "t": 1083.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 1083.7,
+      "event": "track_started"
+    },
+    {
+      "t": 1083.7,
+      "event": "track_identified",
+      "track": "A5",
+      "title": "Kick It To Me"
+    },
+    {
+      "t": 1344.2,
+      "event": "track_ended"
+    },
+    {
+      "t": 1344.2,
+      "event": "track_started"
+    },
+    {
+      "t": 1344.2,
+      "event": "track_identified",
+      "track": "A6",
+      "title": "Denim Jacket"
+    },
+    {
+      "t": 1582.9,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1586.9,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1609.0,
+      "event": "playback_started"
+    },
+    {
+      "t": 1616.4,
+      "event": "track_started"
+    },
+    {
+      "t": 1628.5,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "Saw It Coming"
+    },
+    {
+      "t": 1847.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 1847.4,
+      "event": "track_started"
+    },
+    {
+      "t": 1847.4,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "Whatever We Feel"
+    },
+    {
+      "t": 2059.3,
+      "event": "track_ended"
+    },
+    {
+      "t": 2059.3,
+      "event": "track_started"
+    },
+    {
+      "t": 2059.3,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "Jackie Onassis"
+    },
+    {
+      "t": 2345.5,
+      "event": "track_ended"
+    },
+    {
+      "t": 2345.5,
+      "event": "track_started"
+    },
+    {
+      "t": 2345.5,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "Living Room Floor"
+    },
+    {
+      "t": 2566.3,
+      "event": "track_ended"
+    },
+    {
+      "t": 2566.3,
+      "event": "track_started"
+    },
+    {
+      "t": 2566.3,
+      "event": "track_identified",
+      "track": "B5",
+      "title": "Creo Lo Sientes"
+    },
+    {
+      "t": 2778.8,
+      "event": "track_ended"
+    },
+    {
+      "t": 2778.8,
+      "event": "track_started"
+    },
+    {
+      "t": 2778.8,
+      "event": "track_identified",
+      "track": "B6",
+      "title": "Let's Throw A Party!"
+    },
+    {
+      "t": 3082.4,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 3086.4,
+      "event": "playback_ended",
+      "record_ended": true
+    }
+  ],
+  "identify_calls": 16,
+  "final_state": "idle"
+}
