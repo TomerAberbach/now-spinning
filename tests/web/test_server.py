@@ -34,6 +34,24 @@ def test_the_web_process_refuses_another_host(tmp_path: Path) -> None:
     assert response.status_code == 421
 
 
+def test_a_connection_idle_for_longer_than_a_browsers_pause_is_kept(
+    tmp_path: Path,
+) -> None:
+    with (
+        serving(tmp_path) as (_, url),
+        socket.create_connection(("127.0.0.1", urlsplit(url).port or 0)) as client,
+    ):
+        client.settimeout(5)
+        request = f"HEAD / HTTP/1.1\r\nHost: {urlsplit(url).netloc}\r\n\r\n".encode()
+        client.sendall(request)
+        assert client.recv(4096).startswith(b"HTTP/1.1")
+
+        time.sleep(6)
+        client.sendall(request)
+
+        assert client.recv(4096).startswith(b"HTTP/1.1")
+
+
 def test_a_taken_port_ends_the_web_process_with_an_error(tmp_path: Path) -> None:
     with socket.socket() as taken:
         taken.bind(("0.0.0.0", 0))

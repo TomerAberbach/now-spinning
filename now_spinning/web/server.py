@@ -34,6 +34,7 @@ def serve(config: Config) -> bool:
             limit_concurrency=_MAX_CONNECTIONS,
             # A live stream never ends on its own.
             timeout_graceful_shutdown=_GRACE_S,
+            timeout_keep_alive=_KEEP_ALIVE_S,
         )
     )
     try:
@@ -82,3 +83,6 @@ _MAX_CONNECTIONS = 64
 _MAX_CONNECTIONS_PER_CLIENT = 16
 _REQUEST_GRACE_S = 5.0
 _GRACE_S = 2
+# As long as Chrome keeps an idle connection. A new one looks the .local name up
+# again, for seconds where the name has no IPv6 address.
+_KEEP_ALIVE_S = 300
