@@ -210,8 +210,8 @@ class _Anchored:
     alternatives: tuple[_Reading, ...] = ()
     verified: bool = False
     """The identifier has confirmed the likeliest reading since this anchor was set.
-    Against a published duration that is the one verify a track gets. Against a seeded
-    one it proves nothing, so every resume inside the band asks."""
+    Where the track's end is proven that is the one verify a track gets. Anywhere else
+    it proves nothing, so every resume past half the duration asks."""
 
     @property
     def readings(self) -> tuple[_Reading, ...]:
@@ -469,11 +469,13 @@ class Playhead:
         if elapsed_ms < duration.ms * _RESUME_MIN_PLAYED_FRACTION:
             return ResumeVerdict(GapVerdict.SPURIOUS)
         if elapsed_ms < duration.ms * _RESUME_CONFIDENT_FRACTION:
-            # A verify already spent stands only where the band it was spent
-            # in is proven to be inside the track.
-            verified = anchored.verified and reading.end_proven
+            if not reading.end_proven:
+                # Neither another edit's duration nor an anchor partway into a
+                # medley places this track's end, so the gap may be the boundary.
+                return ResumeVerdict(GapVerdict.UNDECIDED, ask=PlayheadAsk.VERIFY)
             return ResumeVerdict(
-                GapVerdict.SPURIOUS, ask=None if verified else PlayheadAsk.VERIFY
+                GapVerdict.SPURIOUS,
+                ask=None if anchored.verified else PlayheadAsk.VERIFY,
             )
         if not reading.end_proven:
             return ResumeVerdict(GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE)
@@ -569,8 +571,7 @@ def _ms(seconds: float | None) -> int | None:
 # Fractions of the expected duration. A resume before the first is a quiet
 # passage inside the track. One past the second is the next track. Between
 # them a quiet tail reads as a gap well before the track's end, so an
-# identification arbitrates. Past the third the looser near-end gap rule is
-# armed.
+# identification verifies.
 _RESUME_MIN_PLAYED_FRACTION = 0.5
 _RESUME_CONFIDENT_FRACTION = 0.95
 

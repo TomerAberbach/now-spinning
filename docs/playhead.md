@@ -112,10 +112,14 @@ flowchart TD
     D -- none --> S1[spurious, verify]
     D --> F{fraction played}
     F -- "under 50%" --> S2[spurious]
-    F -- "50% to 95%" --> S3[spurious, verify once]
-    F -- "95% or more,\nduration proven" --> A[real: advance]
-    F -- "95% or more,\nduration unproven" --> U[undecided: arbitrate]
+    F -- "50% to 95%,\nend proven" --> S3[spurious, verify once]
+    F -- "50% to 95%,\nend unproven" --> V[undecided, verify]
+    F -- "95% or more,\nend proven" --> A[real: advance]
+    F -- "95% or more,\nend unproven" --> U[undecided: arbitrate]
 ```
+
+A track's end is proven where its duration is published and its anchor is the
+track's own start, which a later part of a medley's is not.
 
 **Spurious.** The quiet was a rest inside the track. The held gap is dropped,
 nothing is announced, and the playhead stands. Where the quiet reached the noise
@@ -124,10 +128,9 @@ identifier is asked to verify the track as in the next case.
 
 **Spurious, verify.** A quiet tail reads as a gap well before the track's end,
 so the gap is treated as spurious and the identifier is asked to verify the
-track. Against a published duration a track gets one verify: once the identifier
-has confirmed the track, a further resume in this band asks nothing. Against a
-seeded or learned duration, or no duration, every resume asks, because the band
-itself may be another edit's. Where the identifier answers with a different
+track. Where the end is proven a track gets one verify: once the identifier has
+confirmed the track, a further resume in this band asks nothing. With no
+duration, every resume asks. Where the identifier answers with a different
 track, the playhead is corrected.
 
 **Real, advance.** The track ended. The playhead advances to the next track on
@@ -138,6 +141,12 @@ identifier is asked once to supply one. Where the tracked track is the side's
 last, the playhead stays put, because past the last track is the run-out and a
 playhead already on the next side would leave it undetectable. The gap is
 announced as real and the identifier is asked to re-identify.
+
+**Undecided, verify.** The track's end is unproven, so this pressing's track may
+end well before the expected one. The gap and the resume are held until the
+identifier answers. Both go out where it names another track, and both are
+dropped where it confirms the track, never answers, or another silence or the
+playback's end comes first. Every resume in this band asks.
 
 **Undecided, arbitrate.** The duration itself is suspect, so the identifier
 arbitrates, and until it answers both the gap and the resume are held. The
@@ -157,7 +166,10 @@ stateDiagram-v2
     Held --> Held: quiet again while holding
     Held --> Dropped: resume, spurious
     Held --> Settled: resume, real
-    Held --> Arbitrating: resume, undecided
+    Held --> Arbitrating: resume, undecided, arbitrate
+    Held --> Verifying: resume, undecided, verify
+    Verifying --> Settled: different track
+    Verifying --> Dropped: anything else
     Held --> Settled: silence escalates
     Arbitrating --> Dropped: same track confirmed
     Arbitrating --> Settled: different track, or gave up

@@ -39,8 +39,9 @@ duration may be another edit's.
 
 An observed duration is laid over the tracklist before matching and tracking
 run, so the playhead treats it as a published one. When music resumes after a
-gap near the end of a track with a seeded or learned duration, the identifier
-arbitrates instead of the playhead advancing onto the next track.
+gap past half of a track's seeded or learned duration, the playhead holds the
+gap until the identifier answers, because this pressing's track may end well
+before that duration.
 
 ## Observing a duration
 

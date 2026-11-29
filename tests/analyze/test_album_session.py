@@ -480,31 +480,66 @@ async def test_untracked_gap_settled_when_arbitration_runs_out_of_patience() -> 
     assert under_test.identify_scheduler.pending_identify is not None
 
 
-async def test_seeded_boundary_gap_dropped_when_the_same_track_is_confirmed() -> None:
+@pytest.mark.parametrize("gap_began", [140.0, 201.0], ids=["70%", "past the end"])
+async def test_seeded_boundary_gap_dropped_when_the_same_track_is_confirmed(
+    gap_began: float,
+) -> None:
     under_test = await unseeded_album_session(IDENTIFICATION)
     _seeded_from_the_fingerprint(under_test.playhead)
 
-    await gap_at(under_test, now=201.0)
-    await resume_at(under_test, now=205.0)
-    await poll_identify(under_test, 217.0)
+    await gap_at(under_test, now=gap_began)
+    await resume_at(under_test, now=gap_began + 4.0)
+    await poll_identify(under_test, gap_began + 16.0)
 
     assert under_test.sink.sent == []
     assert tracked(under_test).track.index == 1
 
 
-async def test_seeded_boundary_gap_emitted_when_the_next_track_is_found() -> None:
+@pytest.mark.parametrize("gap_began", [140.0, 201.0], ids=["70%", "past the end"])
+async def test_seeded_boundary_gap_emitted_when_the_next_track_is_found(
+    gap_began: float,
+) -> None:
     under_test = await unseeded_album_session(
         IDENTIFICATION, found_track=RELEASE.tracks[1]
     )
     _seeded_from_the_fingerprint(under_test.playhead)
 
-    await gap_at(under_test, now=201.0)
-    await resume_at(under_test, now=205.0)
-    await poll_identify(under_test, 217.0)
+    await gap_at(under_test, now=gap_began)
+    await resume_at(under_test, now=gap_began + 4.0)
+    await poll_identify(under_test, gap_began + 16.0)
 
     states = [kind for kind, _ in under_test.sink.sent]
     assert states == ["track_ended", "track_started", "track_identified"]
     assert now_playing_of(under_test.sink, 2).track.title == "Two"
+
+
+async def test_seeded_mid_track_gap_dropped_when_nothing_is_identified() -> None:
+    under_test = await unseeded_album_session(None)
+    _seeded_from_the_fingerprint(under_test.playhead)
+
+    await gap_at(under_test, now=140.0)
+    await resume_at(under_test, now=144.0)
+    await poll_identify(under_test, 156.0)
+    await poll_identify(under_test, 174.0)
+    await poll_identify(under_test, 198.0)
+
+    assert under_test.sink.sent == []
+
+
+async def test_seeded_mid_track_gap_is_dropped_by_the_next_silence() -> None:
+    under_test = await unseeded_album_session(None)
+    _seeded_from_the_fingerprint(under_test.playhead)
+    await gap_at(under_test, now=140.0)
+    await resume_at(under_test, now=144.0)
+
+    await gap_at(under_test, now=150.0)
+    under_test.turntable.emit(
+        TurntableTransition(TurntableState.SILENCE, TurntableState.IDLE)
+    )
+    await under_test.album_session.step(152.0)
+
+    states = [kind for kind, _ in under_test.sink.sent]
+    assert states == ["track_ended", "playback_ended"]
 
 
 def _seeded_from_the_fingerprint(playhead: Playhead, index: int = 1) -> None:

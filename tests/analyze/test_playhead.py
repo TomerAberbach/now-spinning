@@ -541,9 +541,9 @@ def test_a_verify_stands_against_a_published_duration() -> None:
     assert resumed(playhead, now=120.0) == ResumeVerdict(GapVerdict.SPURIOUS)
 
 
-def test_a_verify_never_stands_against_a_seeded_duration() -> None:
+def test_a_gap_mid_track_against_a_seeded_duration_is_undecided() -> None:
     # The identifier matched a 257 s medley of a track this pressing cuts at
-    # 150 s, so the resume at the real boundary lands inside the band.
+    # 150 s, so the resume at the real boundary comes well short of it.
     playhead = seeded_playhead(track_index=1, duration_ms=None)
     release = now_playing_of(playhead).release
     playhead.seed(
@@ -554,7 +554,7 @@ def test_a_verify_never_stands_against_a_seeded_duration() -> None:
     playhead.mark_verified()
 
     assert resumed(playhead, now=157.0) == ResumeVerdict(
-        GapVerdict.SPURIOUS, ask=PlayheadAsk.VERIFY
+        GapVerdict.UNDECIDED, ask=PlayheadAsk.VERIFY
     )
 
 
@@ -592,7 +592,7 @@ def test_a_match_on_a_later_medley_part_anchors_nothing() -> None:
 
     assert now_playing_of(playhead).fingerprint_id is None
     assert resumed(playhead, now=120.0) == ResumeVerdict(
-        GapVerdict.SPURIOUS, ask=PlayheadAsk.VERIFY
+        GapVerdict.UNDECIDED, ask=PlayheadAsk.VERIFY
     )
     assert resumed(playhead, now=195.0) == ResumeVerdict(
         GapVerdict.UNDECIDED, ask=PlayheadAsk.ARBITRATE

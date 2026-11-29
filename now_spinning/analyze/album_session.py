@@ -27,6 +27,7 @@ from .playback_reporter import PlaybackReporter, StampedTransition
 from .playhead import (
     GapVerdict,
     Playhead,
+    PlayheadAsk,
     ResumeVerdict,
     Seeded,
     SilenceWindow,
@@ -180,7 +181,10 @@ class AlbumSession:
         )
 
     def _hold_gap(self, transition: TurntableTransition, now: float) -> None:
-        if self._gap_hold.holding:
+        if self._gap_hold.presumed_rest:
+            # Continued, the rest would date this silence's boundary too early.
+            self._gap_hold.drop(held=True)
+        elif self._gap_hold.holding:
             # Nothing is interrupted, or each flap of a very quiet next track
             # would put off the arbitrating identification again.
             self._gap_hold.continue_hold()
@@ -231,7 +235,10 @@ class AlbumSession:
         self._record_boundary_silence(silence, resume_verdict)
         if holding and resume_verdict.gap is not GapVerdict.REAL:
             if resume_verdict.gap is GapVerdict.UNDECIDED:
-                self._gap_hold.arbitrate(self._playback_reporter.stamp(transition, now))
+                self._gap_hold.arbitrate(
+                    self._playback_reporter.stamp(transition, now),
+                    presumed_rest=resume_verdict.ask is PlayheadAsk.VERIFY,
+                )
             else:
                 self._gap_hold.drop()
             await self._settle_gap_unless_arbitrating(
@@ -455,7 +462,8 @@ class AlbumSession:
         )
 
     def _preferred_track_ref(self) -> TrackRef | None:
-        if self._gap_hold.arbitrating_since is not None:
+        arbitrating = self._gap_hold.arbitrating_since is not None
+        if arbitrating and not self._gap_hold.presumed_rest:
             return self._playhead.next_track_ref()
         return self._playhead.track_ref()
 
@@ -521,7 +529,7 @@ class AlbumSession:
             return False
         if seeded.previous_track_ref is not None:
             self._playhead.mark_verified()
-        await self._gap_hold.settle()
+        await self._gap_hold.announce()
         return True
 
     def _check_overrun(self, now: float) -> None:

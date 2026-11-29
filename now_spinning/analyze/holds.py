@@ -22,6 +22,13 @@ class GapHold:
         held_gap = self._held_gap
         return held_gap.stamped.now if isinstance(held_gap, _Arbitrating) else None
 
+    @property
+    def presumed_rest(self) -> bool:
+        """The gap and its resume are held, and only an identification of
+        another track makes the gap a boundary."""
+        held_gap = self._held_gap
+        return isinstance(held_gap, _Arbitrating) and held_gap.presumed_rest
+
     def hold(self, stamped: StampedTransition) -> None:
         assert self._held_gap is None
         self._held_gap = _Holding(stamped)
@@ -34,9 +41,11 @@ class GapHold:
         self._held_gap = _Holding(held_gap.stamped)
         journal.write(entries.GapContinued())
 
-    def arbitrate(self, resume: StampedTransition) -> None:
+    def arbitrate(self, resume: StampedTransition, *, presumed_rest: bool) -> None:
         assert self._held_gap is not None
-        self._held_gap = _Arbitrating(self._held_gap.stamped, resume)
+        self._held_gap = _Arbitrating(
+            self._held_gap.stamped, resume, presumed_rest=presumed_rest
+        )
         journal.write(entries.GapArbitrating())
 
     def drop(self, *, held: bool = False) -> None:
@@ -45,6 +54,14 @@ class GapHold:
         journal.write(entries.GapDropped(held=held))
 
     async def settle(self, *, ends_side: bool = False) -> None:
+        """Announces the held gap. Drops it instead where it is presumed a rest."""
+        if self.presumed_rest:
+            self.drop(held=True)
+            return
+        await self.announce(ends_side=ends_side)
+
+    async def announce(self, *, ends_side: bool = False) -> None:
+        """Announces the held gap, whatever it was presumed to be."""
         held_gap, self._held_gap = self._held_gap, None
         if held_gap is None:
             return
@@ -72,6 +89,7 @@ class _Arbitrating:
 
     stamped: StampedTransition
     resume: StampedTransition
+    presumed_rest: bool
 
 
 @dataclass(frozen=True)

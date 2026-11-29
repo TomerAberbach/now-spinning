@@ -58,10 +58,17 @@
     },
     {
       "t": 944.3,
+      "event": "track_ended"
+    },
+    {
+      "t": 944.3,
+      "event": "track_started"
+    },
+    {
+      "t": 944.3,
       "event": "track_identified",
       "track": "A5",
-      "title": "Mindset",
-      "corrects": true
+      "title": "Mindset"
     },
     {
       "t": 1190.9,
