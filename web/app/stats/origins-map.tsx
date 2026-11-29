@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Button } from 'react-aria-components'
 import type { OriginAnswer, OriginsAnswer } from '../api/answers.ts'
-import { QUIET_BUTTON, ROW } from '../components/classes.ts'
+import { ROW } from '../components/classes.ts'
+import { Icon } from '../components/icons.tsx'
 import { Note } from '../components/notices.tsx'
 import { capitalized } from '../format/format.ts'
 import { linesPath, panned, viewAround, zoomed } from './map.ts'
@@ -29,7 +30,16 @@ export const OriginsMap = ({
     <>
       <svg
         viewBox={`${view.west} ${-view.north} ${view.width} ${view.height}`}
-        className='aspect-[4/3] w-full border border-muted bg-white'
+        onPointerMove={event => {
+          if (event.buttons === 1 && event.pointerType === `mouse`) {
+            const { width, height } =
+              event.currentTarget.getBoundingClientRect()
+            setView(
+              panned(view, -event.movementX / width, -event.movementY / height),
+            )
+          }
+        }}
+        className='aspect-[4/3] w-full border border-line bg-white'
       >
         <title>Where the record was made</title>
         <path
@@ -67,25 +77,17 @@ export const OriginsMap = ({
           />
         ))}
       </svg>
-      <div className='grid grid-cols-3 gap-2'>
-        <MapButton onPress={() => setView(zoomed(view, 0.6))}>
-          Zoom in
-        </MapButton>
-        <MapButton onPress={() => setView(panned(view, 0, -0.25))}>
-          Up
-        </MapButton>
-        <MapButton onPress={() => setView(zoomed(view, 1.6))}>
-          Zoom out
-        </MapButton>
-        <MapButton onPress={() => setView(panned(view, -0.25, 0))}>
-          Left
-        </MapButton>
-        <MapButton onPress={() => setView(panned(view, 0, 0.25))}>
-          Down
-        </MapButton>
-        <MapButton onPress={() => setView(panned(view, 0.25, 0))}>
-          Right
-        </MapButton>
+      <div className='flex flex-wrap gap-1'>
+        {MOVES.map(({ label, path, move }) => (
+          <Button
+            key={label}
+            aria-label={label}
+            className='flex size-11 items-center justify-center border border-muted bg-white focus-ring'
+            onPress={() => setView(move(view))}
+          >
+            <Icon path={path} size={18} />
+          </Button>
+        ))}
       </div>
       {tapped === null ? null : (
         <Note title={stagesText(tapped)}>
@@ -110,17 +112,42 @@ export const OriginsMap = ({
   )
 }
 
-const MapButton = ({
-  onPress,
-  children,
-}: {
-  onPress: () => void
-  children: string
-}) => (
-  <Button className={`${QUIET_BUTTON} px-1`} onPress={onPress}>
-    {children}
-  </Button>
-)
+const MOVES: readonly {
+  label: string
+  path: string
+  move: (view: MapView) => MapView
+}[] = [
+  {
+    label: `Zoom in`,
+    path: `M12 5v14M5 12h14`,
+    move: view => zoomed(view, 0.6),
+  },
+  {
+    label: `Up`,
+    path: `M5 15l7-7l7 7`,
+    move: view => panned(view, 0, -0.25),
+  },
+  {
+    label: `Zoom out`,
+    path: `M5 12h14`,
+    move: view => zoomed(view, 1.6),
+  },
+  {
+    label: `Left`,
+    path: `M15 5l-7 7l7 7`,
+    move: view => panned(view, -0.25, 0),
+  },
+  {
+    label: `Down`,
+    path: `M5 9l7 7l7-7`,
+    move: view => panned(view, 0, 0.25),
+  },
+  {
+    label: `Right`,
+    path: `M9 5l7 7l-7 7`,
+    move: view => panned(view, 0.25, 0),
+  },
+]
 
 const stagesText = ({ stages }: OriginAnswer): string =>
   capitalized(stages.join(`, `))

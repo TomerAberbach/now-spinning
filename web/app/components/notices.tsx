@@ -7,7 +7,7 @@ export const Note = ({
   title?: string
   children?: ReactNode
 }) => (
-  <div className='flex flex-col gap-1.5 border-2 border-ink bg-white px-3.5 py-3'>
+  <div className='flex flex-col gap-1.5 border border-line bg-white px-4 py-3.5'>
     {title === undefined ? null : <p className='font-semibold'>{title}</p>}
     {children}
   </div>

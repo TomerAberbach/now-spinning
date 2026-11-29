@@ -1,11 +1,5 @@
 import { useState } from 'react'
-import {
-  Button,
-  Input,
-  SearchField,
-  ToggleButton,
-  ToggleButtonGroup,
-} from 'react-aria-components'
+import { Button, Input, SearchField } from 'react-aria-components'
 import { Link, useSearchParams } from 'react-router'
 import type { CollectionAnswer, ReleaseSummary } from '../api/answers.ts'
 import { fetchAnswer } from '../api/fetch-answer.ts'
@@ -19,9 +13,11 @@ import {
 } from '../collection/filters.ts'
 import type { Facet, Filters, Sort } from '../collection/filters.ts'
 import { CHIP, INPUT, QUIET_BUTTON, ROW } from '../components/classes.ts'
+import { Chevron, Icon, RECORD } from '../components/icons.tsx'
 import { Empty, Note } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
 import { ReleaseRow } from '../components/release-row.tsx'
+import { Select } from '../components/select.tsx'
 import { Sheet } from '../components/sheet.tsx'
 import { counted, dayOf } from '../format/format.ts'
 import { useSetParam } from '../routing.ts'
@@ -51,6 +47,7 @@ const Collection = ({ loaderData: { releases } }: Route.ComponentProps) => {
       </Page>
     )
   }
+  const shown = sorted(filtered(releases, filters), sort)
   return (
     <Page title='Collection' isWide>
       <SearchField
@@ -66,42 +63,47 @@ const Collection = ({ loaderData: { releases } }: Route.ComponentProps) => {
       {query.trim() === `` ? (
         <>
           <div className='flex flex-wrap gap-2'>
+            <Link
+              to='/pick'
+              className={`${CHIP} gap-1.5 border-ink font-semibold`}
+            >
+              <Icon path={RECORD} size={16} />
+              Pick a record
+            </Link>
             {FACETS.map(facet =>
               filters[facet] === undefined ? (
                 <Button
                   key={facet}
-                  className={CHIP}
+                  className={`${CHIP} gap-1.5`}
                   onPress={() => setOpenFacet(facet)}
                 >
                   {FACET_NAMES[facet]}
+                  <Chevron direction='down' />
                 </Button>
               ) : (
                 <Button
                   key={facet}
                   aria-label={`Remove the filter ${filters[facet]}`}
-                  className={`${CHIP} bg-ink text-white`}
+                  data-selected
+                  className={`${CHIP} max-w-full gap-2`}
                   onPress={() => set(facet, null)}
                 >
-                  {filters[facet]} ×
+                  <span className='truncate'>{filters[facet]}</span>
+                  <Icon path='M5 5l14 14M19 5L5 19' size={14} />
                 </Button>
               ),
             )}
           </div>
-          <ToggleButtonGroup
-            aria-label='Sort by'
-            selectionMode='single'
-            disallowEmptySelection
-            selectedKeys={[sort]}
-            onSelectionChange={keys => set(`sort`, String([...keys][0]))}
-            className='flex flex-wrap gap-2'
-          >
-            {SORTS.map(one => (
-              <ToggleButton key={one} id={one} className={CHIP}>
-                {SORT_NAMES[one]}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-          <Releases releases={sorted(filtered(releases, filters), sort)} />
+          <div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2'>
+            <p className='text-muted'>{counted(shown.length, `record`)}</p>
+            <Select
+              label='Sort by'
+              options={SORTS.map(one => ({ id: one, text: SORT_NAMES[one] }))}
+              chosen={sort}
+              onChoose={one => set(`sort`, one)}
+            />
+          </div>
+          <Releases releases={shown} sort={sort} />
         </>
       ) : (
         <SearchResults releases={releases} query={query} onClear={setQuery} />
@@ -148,22 +150,36 @@ const filtersIn = (params: URLSearchParams): Filters =>
 const sortIn = (params: URLSearchParams): Sort =>
   SORTS.find(sort => sort === params.get(`sort`)) ?? `title`
 
-const Releases = ({ releases }: { releases: readonly ReleaseSummary[] }) => (
-  <>
-    <p className='font-mono text-sm text-muted'>
-      {counted(releases.length, `record`)}
-    </p>
-    <ul className='lg:grid lg:grid-cols-2 lg:gap-x-10'>
-      {releases.map(release => (
-        <ReleaseRow key={release.discogs_id} release={release}>
-          {release.last_played_at === null
-            ? `No play`
-            : dayOf(release.last_played_at)}
-        </ReleaseRow>
-      ))}
-    </ul>
-  </>
+const Releases = ({
+  releases,
+  sort,
+}: {
+  releases: readonly ReleaseSummary[]
+  sort: Sort
+}) => (
+  <ul className='lg:grid lg:grid-cols-2 lg:gap-x-12'>
+    {releases.map(release => (
+      <ReleaseRow key={release.discogs_id} release={release}>
+        {sortedOn(release, sort)}
+      </ReleaseRow>
+    ))}
+  </ul>
 )
+
+/** What a sort orders a record by, and its last play where that is its title */
+const sortedOn = (release: ReleaseSummary, sort: Sort): string => {
+  switch (sort) {
+    case `title`:
+    case `last`:
+      return release.last_played_at === null
+        ? `Not played`
+        : dayOf(release.last_played_at)
+    case `plays`:
+      return counted(release.plays, `play`)
+    case `added`:
+      return release.added_at === null ? `` : dayOf(release.added_at)
+  }
+}
 
 const SearchResults = ({
   releases,
@@ -195,7 +211,7 @@ const SearchResults = ({
       {found.releases.length === 0 ? null : (
         <>
           <h2 className='font-display text-2xl'>Records</h2>
-          <Releases releases={found.releases} />
+          <Releases releases={found.releases} sort='title' />
         </>
       )}
       <Found

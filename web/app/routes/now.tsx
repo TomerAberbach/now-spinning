@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { Button } from 'react-aria-components'
 import { Link } from 'react-router'
 import type {
@@ -10,58 +11,66 @@ import type {
   TrackPlaying,
 } from '../api/answers.ts'
 import { Audio } from '../components/audio.tsx'
-import { BUTTON, CHIP } from '../components/classes.ts'
+import { BUTTON } from '../components/classes.ts'
 import { Cover } from '../components/cover.tsx'
-import { Empty, Label, Note, Spinner } from '../components/notices.tsx'
+import { Icon, RECORD } from '../components/icons.tsx'
+import { Label, Note, Spinner } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
 import { ReleaseLink } from '../components/release-link.tsx'
 import { Sheet } from '../components/sheet.tsx'
 import { useIsWide } from '../components/use-is-wide.ts'
 import { WhileHeard } from '../components/while-heard.tsx'
 import { clock, longDay } from '../format/format.ts'
+import { lastHeard } from '../live/connection.ts'
+import { useConnection } from '../live/live-provider.tsx'
 import { useIdle } from '../live/use-idle.ts'
 import { useNow } from '../live/use-now.ts'
 
-const Now = () => (
-  <Page title='Now' isWide>
-    <WhileHeard skeleton={[`h-72`, `h-8 w-3/4`, `h-6 w-1/2`]}>
-      {(live, isLive) => <Playing live={live} isLive={isLive} />}
-    </WhileHeard>
-  </Page>
-)
-export default Now
-
-const Playing = ({ live, isLive }: { live: LiveState; isLive: boolean }) => {
+const Now = () => {
+  const { connection } = useConnection()
   const [isAudioOpen, setIsAudioOpen] = useState(false)
   const isWide = useIsWide()
+  const audio = lastHeard(connection)?.live.audio
   return (
-    <div className='flex flex-col gap-3.5 lg:grid lg:grid-cols-[1fr_18rem] lg:items-start lg:gap-10'>
-      <div className='flex flex-col gap-3.5'>
-        <PlayingNow live={live} isLive={isLive} />
-      </div>
-      {isWide ? (
-        <section className='flex flex-col gap-3.5'>
-          <h2 className='font-display text-2xl'>Audio</h2>
-          <Audio audio={live.audio} />
-        </section>
-      ) : (
-        <>
+    <Page
+      title='Now'
+      isWide
+      action={
+        isWide || audio === undefined ? null : (
           <Button
-            className={`${CHIP} self-start`}
+            className='flex min-h-11 items-center gap-1.5 px-2 text-sm text-muted focus-ring'
             onPress={() => setIsAudioOpen(true)}
           >
+            <Icon path='M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4' size={18} />
             Audio
           </Button>
-          {isAudioOpen ? (
-            <Sheet title='Audio' onClose={() => setIsAudioOpen(false)}>
-              <Audio audio={live.audio} />
-            </Sheet>
-          ) : null}
-        </>
-      )}
-    </div>
+        )
+      }
+    >
+      <WhileHeard skeleton={[`h-72`, `h-8 w-3/4`, `h-6 w-1/2`]}>
+        {(live, isLive) => (
+          <div className='lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start lg:gap-12'>
+            <div className='flex flex-col gap-3.5'>
+              <PlayingNow live={live} isLive={isLive} />
+            </div>
+            {isWide ? (
+              <section className='flex flex-col gap-3.5 border-l border-line pl-8'>
+                <h2 className='font-display text-2xl'>Audio</h2>
+                <Audio audio={live.audio} />
+              </section>
+            ) : null}
+          </div>
+        )}
+      </WhileHeard>
+      {isAudioOpen && !isWide && audio !== undefined ? (
+        <Sheet title='Audio' onClose={() => setIsAudioOpen(false)}>
+          <Audio audio={audio} />
+        </Sheet>
+      ) : null}
+    </Page>
   )
 }
+export default Now
 
 const PlayingNow = ({ live, isLive }: { live: LiveState; isLive: boolean }) => {
   const { audio, playing } = live
@@ -125,52 +134,50 @@ const Track = ({
   const shownMs =
     durationMs === null ? elapsedMs : Math.min(elapsedMs, durationMs)
   return (
-    <div className='flex flex-col gap-3.5 sm:grid sm:grid-cols-2 sm:gap-8'>
-      <Art release={release} />
-      <div className='flex flex-col gap-3.5'>
-        <div className='flex flex-col gap-1'>
-          <h2 className='font-display text-3xl'>{track.title}</h2>
-          <p className='font-serif text-2xl'>{release.artist}</p>
-          <Link
-            to={`/collection/${release.discogs_id}`}
-            className='font-mono text-sm text-muted'
-          >
-            {release.title} · {track.position}
-          </Link>
-          {settled ? null : (
-            <>
-              <AccentTag>Record in doubt</AccentTag>
-              <p className='text-muted'>
-                Another record has this performance too. This is the likelier
-                one, until a track settles it.
-              </p>
-            </>
-          )}
-        </div>
-        {durationMs === null ? null : (
-          <progress
-            aria-label='Position'
-            max={durationMs}
-            value={shownMs}
-            className='h-1.5 w-full appearance-none bg-line [&::-moz-progress-bar]:bg-ink [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-ink'
-          />
+    <BesideCover release={release}>
+      <div className='flex flex-col items-start gap-1.5'>
+        <h2 className='font-display text-3xl lg:text-4xl'>{track.title}</h2>
+        <p className='font-serif text-2xl'>{release.artist}</p>
+        <Link
+          to={`/collection/${release.discogs_id}`}
+          className='text-muted focus-ring'
+        >
+          {release.title}
+        </Link>
+        <p className='font-mono text-sm text-muted'>Track {track.position}</p>
+        {settled ? null : (
+          <>
+            <AccentTag>Record in doubt</AccentTag>
+            <p className='text-muted'>
+              Another record has this performance too. This is the likelier one,
+              until a track settles it.
+            </p>
+          </>
         )}
-        <p className='flex justify-between font-mono text-sm text-muted'>
-          <span>{clock(shownMs)}</span>
-          {durationMs === null ? null : <span>{clock(durationMs)}</span>}
-        </p>
-        <p>
-          {next === null ? (
-            `The record ends with this track`
-          ) : (
-            <>
-              <span className='text-muted'>Next:</span> {next.title}
-              {next.side === track.side ? `` : `, on side ${next.side}`}
-            </>
-          )}
-        </p>
       </div>
-    </div>
+      {durationMs === null ? null : (
+        <progress
+          aria-label='Position'
+          max={durationMs}
+          value={shownMs}
+          className='h-1.5 w-full appearance-none bg-line [&::-moz-progress-bar]:bg-ink [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-ink'
+        />
+      )}
+      <p className='flex justify-between font-mono text-sm text-muted'>
+        <span>{clock(shownMs)}</span>
+        {durationMs === null ? null : <span>{clock(durationMs)}</span>}
+      </p>
+      <p>
+        {next === null ? (
+          `The record ends with this track`
+        ) : (
+          <>
+            <span className='text-muted'>Next:</span> {next.title}
+            {next.side === track.side ? `` : `, on side ${next.side}`}
+          </>
+        )}
+      </p>
+    </BesideCover>
   )
 }
 
@@ -181,13 +188,13 @@ const Between = ({
   after: NowPlayingSnapshot
   sideEnded?: boolean
 }) => (
-  <>
-    <Art release={after.release} />
-    <div className='flex flex-col gap-1'>
-      <h2 className='font-display text-3xl'>
+  <BesideCover release={after.release}>
+    <div className='flex flex-col gap-1.5'>
+      <h2 className='font-display text-3xl lg:text-4xl'>
         {sideEnded ? `Run-out` : `Between tracks`}
       </h2>
-      <p className='font-serif text-2xl'>
+      <p className='font-serif text-2xl'>{after.release.artist}</p>
+      <p className='text-muted'>
         After {after.track.title}, side {after.track.side}
       </p>
     </div>
@@ -196,40 +203,50 @@ const Between = ({
         <span className='text-muted'>Next:</span> {after.next_track.title}
       </p>
     )}
-  </>
+  </BesideCover>
 )
 
 const Unnamed = ({ live: { audio } }: { live: LiveState }) => {
   const { identify, not_in_collection: unowned } = audio
   if (unowned !== null) {
     return (
-      <div className='flex flex-col items-start gap-1'>
-        <h2 className='font-display text-3xl'>{unowned.title}</h2>
-        <p className='font-serif text-2xl'>{unowned.artist}</p>
-        <AccentTag>Not in your collection</AccentTag>
-        <p className='text-muted'>
-          If you add this record on Discogs, it is matched without another
-          identification.
-        </p>
-      </div>
+      <BesideCover release={null}>
+        <div className='flex flex-col items-start gap-1.5'>
+          <h2 className='font-display text-3xl lg:text-4xl'>{unowned.title}</h2>
+          <p className='font-serif text-2xl'>{unowned.artist}</p>
+          <AccentTag>Not in your collection</AccentTag>
+          <p className='text-muted'>
+            If you add this record on Discogs, it is matched without another
+            identification.
+          </p>
+        </div>
+      </BesideCover>
     )
   }
-  return identify === `gave_up` ? (
-    <Empty title='Not identified'>
-      <p className='text-muted'>
-        The identifier did not recognize this music. It is asked again at the
-        next track.
-      </p>
-    </Empty>
-  ) : (
-    <Empty title={audio.turntable === `playing` ? `Listening` : `Needle down`}>
-      <p className='flex items-center gap-3 text-muted'>
-        <Spinner />
-        {identify === `asking`
-          ? `Waiting for the identifier`
-          : `Identifying the record`}
-      </p>
-    </Empty>
+  return (
+    <BesideCover release={null}>
+      {identify === `gave_up` ? (
+        <>
+          <h2 className='font-display text-3xl lg:text-4xl'>Not identified</h2>
+          <p className='text-muted'>
+            The identifier did not recognize this music. It is asked again at
+            the next track.
+          </p>
+        </>
+      ) : (
+        <>
+          <h2 className='font-display text-3xl lg:text-4xl'>
+            {audio.turntable === `playing` ? `Listening` : `Needle down`}
+          </h2>
+          <p className='flex items-center gap-3 text-muted'>
+            <Spinner />
+            {identify === `asking`
+              ? `Waiting for the identifier`
+              : `Identifying the record`}
+          </p>
+        </>
+      )}
+    </BesideCover>
   )
 }
 
@@ -276,18 +293,40 @@ const Ended = ({ playing }: { playing: SideOver | RecordOver }) => {
 const PickLink = ({ after }: { after?: number }) => (
   <Link
     to={after === undefined ? `/pick` : `/pick?after=${after}`}
-    className={BUTTON}
+    className={`${BUTTON} lg:self-start`}
   >
     Pick something else
   </Link>
 )
 
-const Art = ({ release }: { release: ReleaseInfo }) => (
-  <Cover
-    src={release.cover_image}
-    title={release.title}
-    className='aspect-square w-full'
-  />
+/** What is heard beside its cover, or beside as much room where there is none,
+ * so a cover comes and goes without moving the rest */
+const BesideCover = ({
+  release,
+  children,
+}: {
+  release: ReleaseInfo | null
+  children: ReactNode
+}) => (
+  <div className='flex flex-col gap-4 sm:grid sm:grid-cols-2 sm:gap-8'>
+    <div className='mx-auto aspect-square w-full max-w-[50svh] sm:max-w-[70svh]'>
+      {release === null ? (
+        <div
+          aria-hidden
+          className='flex size-full items-center justify-center border border-line bg-fill text-shade-3'
+        >
+          <Icon path={RECORD} size={96} />
+        </div>
+      ) : (
+        <Cover
+          src={release.cover_image}
+          title={release.title}
+          className='size-full'
+        />
+      )}
+    </div>
+    <div className='flex min-w-0 flex-col gap-3.5'>{children}</div>
+  </div>
 )
 
 const AccentTag = ({ children }: { children: string }) => (

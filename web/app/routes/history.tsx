@@ -3,9 +3,10 @@ import { Button, Disclosure, DisclosurePanel } from 'react-aria-components'
 import { Link, useSearchParams } from 'react-router'
 import type { DayAnswer, HistoryAnswer, SideAnswer } from '../api/answers.ts'
 import { fetchAnswer } from '../api/fetch-answer.ts'
-import { CHIP, QUIET_BUTTON, ROW } from '../components/classes.ts'
+import { LINK, QUIET_BUTTON, ROW } from '../components/classes.ts'
 import { Cover } from '../components/cover.tsx'
 import { HistoryTabs } from '../components/history-tabs.tsx'
+import { Chevron } from '../components/icons.tsx'
 import { Empty, Label, Note } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
 import { ReleaseLink } from '../components/release-link.tsx'
@@ -66,13 +67,13 @@ const History = ({ loaderData: newest }: Route.ComponentProps) => {
   }
   return (
     <Page title='History'>
-      <div className='flex flex-wrap gap-2'>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
         <HistoryTabs />
-        <Button className={CHIP} onPress={() => setIsJumping(true)}>
+        <Button className={LINK} onPress={() => setIsJumping(true)}>
           Jump to a date
         </Button>
         {to === null ? null : (
-          <Button className={CHIP} onPress={() => setParam(`to`, null)}>
+          <Button className={LINK} onPress={() => setParam(`to`, null)}>
             Back to the newest
           </Button>
         )}
@@ -166,7 +167,7 @@ const Day = ({
   <section>
     <div className='flex items-baseline justify-between gap-3 pt-2'>
       <h2 className='font-display text-2xl'>{longDay(day)}</h2>
-      <p className='font-mono text-sm whitespace-nowrap text-muted'>
+      <p className='text-sm whitespace-nowrap text-muted'>
         {counted(sides.length, `side`)}
       </p>
     </div>
@@ -191,7 +192,10 @@ const Side = ({
   const title = release?.title ?? `Not identified`
   return (
     <Disclosure>
-      <Button slot='trigger' className={`${ROW} w-full text-left focus-ring`}>
+      <Button
+        slot='trigger'
+        className={`${ROW} group w-full text-left focus-ring`}
+      >
         <Cover
           src={release?.cover_image ?? null}
           title={title}
@@ -208,9 +212,12 @@ const Side = ({
               .join(` · `)}
           </span>
         </span>
-        <span className='font-mono text-sm text-muted'>
+        <span className='text-right text-sm text-muted tabular-nums'>
           {isPlaying ? `Playing` : timeOfDay(side.started_at)}
           <SideTags side={side} />
+        </span>
+        <span className='text-muted group-aria-expanded:rotate-180'>
+          <Chevron direction='down' />
         </span>
       </Button>
       <DisclosurePanel className='flex flex-col gap-2.5 pl-4'>

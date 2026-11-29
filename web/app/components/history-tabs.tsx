@@ -1,12 +1,12 @@
 import { NavLink } from 'react-router'
-import { CHIP } from './classes.ts'
+import { SEGMENT, SEGMENTS } from './classes.ts'
 
 export const HistoryTabs = () => (
-  <nav aria-label='History' className='flex gap-2'>
-    <NavLink to='/history' end className={CHIP}>
+  <nav aria-label='History' className={SEGMENTS}>
+    <NavLink to='/history' end className={SEGMENT}>
       Timeline
     </NavLink>
-    <NavLink to='/history/stats' className={CHIP}>
+    <NavLink to='/history/stats' className={SEGMENT}>
       Stats
     </NavLink>
   </nav>

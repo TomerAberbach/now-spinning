@@ -1,4 +1,4 @@
-import { ToggleButton, ToggleButtonGroup } from 'react-aria-components'
+import { ToggleButton } from 'react-aria-components'
 import { useSearchParams } from 'react-router'
 import type { SuggestionAnswer, SuggestionsAnswer } from '../api/answers.ts'
 import { fetchAnswer } from '../api/fetch-answer.ts'
@@ -6,6 +6,7 @@ import { CHIP } from '../components/classes.ts'
 import { Empty } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
 import { ReleaseRow } from '../components/release-row.tsx'
+import { Select } from '../components/select.tsx'
 import { clock, counted, dayOf, minutesText } from '../format/format.ts'
 import { useSetParam } from '../routing.ts'
 import type { Route } from './+types/pick.ts'
@@ -19,33 +20,42 @@ const Pick = ({ loaderData: answer }: Route.ComponentProps) => {
   const [params, setParams] = useSearchParams()
   const choose = useSetParam()
   return (
-    <Page title='Pick a record'>
-      <ToggleButton
-        className={`${CHIP} self-start`}
-        isSelected={params.get(`this_hour`) === `true`}
-        onChange={isSelected => choose(`this_hour`, isSelected ? `true` : null)}
-      >
-        Fits this hour
-      </ToggleButton>
-      <Choice
-        label='Time available'
-        options={TIMES}
-        chosen={chosenTime(params)}
-        onChoose={time =>
-          setParams(previous => withTime(previous, time), { replace: true })
-        }
-      />
-      <Choice
-        label='Genre or style'
-        options={answer.tags.map(tag => ({ id: tag, text: tag }))}
-        chosen={params.get(`tag`)}
-        onChoose={tag => choose(`tag`, tag)}
-      />
+    <Page title='Pick a record' hasHeading>
+      <div className='flex flex-wrap items-center gap-x-5 gap-y-2'>
+        <Select
+          label='Time'
+          options={[ANY, ...TIMES]}
+          chosen={chosenTime(params) ?? ANY.id}
+          onChoose={time =>
+            setParams(
+              previous => withTime(previous, time === ANY.id ? null : time),
+              { replace: true },
+            )
+          }
+        />
+        <Select
+          label='Genre or style'
+          options={[ANY, ...answer.tags.map(tag => ({ id: tag, text: tag }))]}
+          chosen={params.get(`tag`) ?? ANY.id}
+          onChoose={tag => choose(`tag`, tag === ANY.id ? null : tag)}
+        />
+        <ToggleButton
+          className={CHIP}
+          isSelected={params.get(`this_hour`) === `true`}
+          onChange={isSelected =>
+            choose(`this_hour`, isSelected ? `true` : null)
+          }
+        >
+          Fits this hour
+        </ToggleButton>
+      </div>
       <Suggestions answer={answer} />
     </Page>
   )
 }
 export default Pick
+
+const ANY = { id: ``, text: `Any` }
 
 /** A name of the API's parameter and its minutes */
 const TIMES = [
@@ -78,32 +88,6 @@ const withTime = (
   return next
 }
 
-const Choice = ({
-  label,
-  options,
-  chosen,
-  onChoose,
-}: {
-  label: string
-  options: readonly { id: string; text: string }[]
-  chosen: string | null
-  onChoose: (id: string | null) => void
-}) => (
-  <ToggleButtonGroup
-    aria-label={label}
-    selectionMode='single'
-    selectedKeys={chosen === null ? [] : [chosen]}
-    onSelectionChange={keys => onChoose([...keys].map(String)[0] ?? null)}
-    className='-mx-5 flex gap-2 overflow-x-auto px-5 py-0.5'
-  >
-    {options.map(({ id, text }) => (
-      <ToggleButton key={id} id={id} className={`${CHIP} shrink-0`}>
-        {text}
-      </ToggleButton>
-    ))}
-  </ToggleButtonGroup>
-)
-
 const Suggestions = ({ answer }: { answer: SuggestionsAnswer }) => {
   const [params] = useSearchParams()
   const isBySide = params.has(`side_minutes`)
@@ -130,7 +114,7 @@ const Suggestions = ({ answer }: { answer: SuggestionsAnswer }) => {
             {durationText(suggestion, isBySide)}
             <br />
             {suggestion.last_played_at === null
-              ? `No play`
+              ? `Not played`
               : dayOf(suggestion.last_played_at)}
           </ReleaseRow>
         ))}

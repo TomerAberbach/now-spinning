@@ -1,10 +1,11 @@
 import { useState } from 'react'
+import { Button } from 'react-aria-components'
 import type { TraceAnswer, TracesAnswer } from '../api/answers.ts'
-import { CHIP } from '../components/classes.ts'
-import { Empty, Note } from '../components/notices.tsx'
+import { ROW } from '../components/classes.ts'
+import { Empty } from '../components/notices.tsx'
+import { Select } from '../components/select.tsx'
 import { tracePath } from './geometry.ts'
 import { partProps } from './parts.tsx'
-import { Select } from './select.tsx'
 
 const WIDTH = 350
 const LINE_STEP = 30
@@ -24,7 +25,6 @@ export const Traces = ({ answer: { traces } }: { answer: TracesAnswer }) => {
     <>
       <Select
         label='Record'
-        className={CHIP}
         options={traces.map(({ title }, at) => ({
           id: String(at),
           text: title,
@@ -39,7 +39,6 @@ export const Traces = ({ answer: { traces } }: { answer: TracesAnswer }) => {
 
 const Trace = ({ trace: { tracks } }: { trace: TraceAnswer }) => {
   const [tapped, setTapped] = useState<string | null>(null)
-  const track = tracks.find(({ position }) => position === tapped)
   return (
     <>
       <svg
@@ -65,11 +64,20 @@ const Trace = ({ trace: { tracks } }: { trace: TraceAnswer }) => {
           )
         })}
       </svg>
-      {track === undefined ? null : (
-        <Note title={`${track.position} ${track.title}`}>
-          <p className='text-muted'>{heardText(track.line)}</p>
-        </Note>
-      )}
+      <ol>
+        {tracks.map(({ position, title, line }) => (
+          <li key={position}>
+            <Button
+              className={`${ROW} w-full text-left focus-ring ${tapped === position ? `text-accent` : ``}`}
+              onPress={() => setTapped(position)}
+            >
+              <span className='w-8 font-mono text-sm'>{position}</span>
+              <span className='flex-1'>{title}</span>
+              <span className='text-sm text-muted'>{heardText(line)}</span>
+            </Button>
+          </li>
+        ))}
+      </ol>
     </>
   )
 }

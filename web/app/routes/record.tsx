@@ -36,7 +36,7 @@ export const clientLoader = async ({ params }: Route.ClientLoaderArgs) => {
 const Record = ({ loaderData: { release, land } }: Route.ComponentProps) => {
   const { summary, tracks, companies, played_at: playedAt } = release
   return (
-    <Page title='Record'>
+    <Page title='Record' back={{ to: `/collection`, label: `Collection` }}>
       <div className='flex gap-3'>
         <Cover
           src={summary.cover_image}
@@ -153,7 +153,7 @@ export const ErrorBoundary = ({ error }: Route.ErrorBoundaryProps) => {
     throw error
   }
   return (
-    <Page title='Record'>
+    <Page title='Record' back={{ to: `/collection`, label: `Collection` }}>
       <Empty title='No such record'>
         <p className='text-muted'>
           Neither the collection nor the history holds it.

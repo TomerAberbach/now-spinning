@@ -117,14 +117,14 @@ test(`a wide screen has its tabs on top and the audio beside`, async ({
 
 test(`suggestions are narrowed to a side's length`, async ({ page }) => {
   await page.goto(`/pick`)
-  await page.getByRole(`radio`, { name: `A side in 15 min` }).click()
+  await page.getByLabel(`Time`).selectOption(`A side in 15 min`)
 
   await expect(page.getByText(`Side A 10:00`).first()).toBeVisible()
 })
 
 test(`suggestions are narrowed by genre`, async ({ page }) => {
   await page.goto(`/pick`)
-  await page.getByRole(`radio`, { name: `Disco` }).click()
+  await page.getByLabel(`Genre or style`).selectOption(`Disco`)
 
   await expect(page.getByRole(`listitem`)).toHaveCount(1)
 })
@@ -251,4 +251,93 @@ for (const path of [
 
     expect(overflow).toBe(0)
   })
+}
+
+test(`a tab in the background leaves its connection to the others`, async ({
+  page,
+}) => {
+  await page.goto(`/`)
+  await expect(page.getByText(`Live`, { exact: true })).toBeVisible()
+  const left = page.waitForEvent(`requestfailed`, {
+    predicate: request => request.url().endsWith(`/api/live`),
+  })
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, `visibilityState`, {
+      configurable: true,
+      value: `hidden`,
+    })
+    document.dispatchEvent(new Event(`visibilitychange`))
+  })
+
+  await left
+})
+
+test(`the collection is sorted by what each record then shows`, async ({
+  page,
+}) => {
+  await page.goto(`/collection`)
+
+  await page.getByLabel(`Sort by`).selectOption(`Plays`)
+
+  await expect(page.getByText(/^\d+ plays?$/u).first()).toBeVisible()
+})
+
+test(`the cover keeps its size between tracks`, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const sizes: (number | undefined)[] = []
+  for (const isBetween of [false, true]) {
+    await page.route(`/api/live`, async route => {
+      const heard = liveState(isBetween)
+      await route.fulfill({
+        contentType: `text/event-stream`,
+        body: `data: ${JSON.stringify(heard)}\n\n`,
+      })
+    })
+    await page.goto(`/`)
+    const cover = page.getByRole(`main`).locator(`.aspect-square`)
+    await expect(cover).toBeVisible()
+    const box = await cover.boundingBox()
+    sizes.push(box?.width)
+  }
+
+  expect(sizes[1]).toBe(sizes[0])
+})
+
+const liveState = (isBetween: boolean) => {
+  const nowPlaying = {
+    release: { discogs_id: 1, artist: `A`, title: `T`, cover_image: null },
+    track: {
+      side: `A`,
+      position: `A1`,
+      index: 0,
+      title: `One`,
+      duration_ms: 60_000,
+    },
+    play_offset_ms: 0,
+    fingerprint_id: null,
+    similarity: null,
+    next_track: null,
+    settled: true,
+  }
+  return {
+    audio: {
+      turntable: `playing`,
+      level_dbfs: null,
+      floor_dbfs: null,
+      levels: [],
+      dropped_blocks: 0,
+      identify: `accepted`,
+      not_in_collection: null,
+    },
+    playing: isBetween
+      ? { kind: `between_tracks`, after: nowPlaying, side_ended: false }
+      : {
+          kind: `track`,
+          now_playing: nowPlaying,
+          started_at: new Date().toISOString(),
+        },
+    panel: null,
+    renewals: {},
+  }
 }

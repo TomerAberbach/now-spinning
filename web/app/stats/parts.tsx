@@ -18,6 +18,26 @@ export const FILLS = [
   `fill-ink`,
 ] as const
 
+/** What the shades run from and to */
+export const Key = ({ least, most }: { least: string; most: string }) => (
+  <p className='flex items-center gap-2 text-sm text-muted'>
+    {least}
+    <svg aria-hidden viewBox='0 0 80 16' className='h-4 w-20 stroke-muted'>
+      {FILLS.map((fill, at) => (
+        <rect
+          key={fill}
+          x={at * 16 + 1}
+          y='1'
+          width='13'
+          height='13'
+          className={fill}
+        />
+      ))}
+    </svg>
+    {most}
+  </p>
+)
+
 /** What a tapped part of a chart stands for, and the records behind it */
 export const Behind = ({
   title,

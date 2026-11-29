@@ -6,6 +6,7 @@ import {
   Modal,
   ModalOverlay,
 } from 'react-aria-components'
+import { Icon } from './icons.tsx'
 
 /** A dialog that rises from the bottom, or beside the page on a wide screen,
  * closed by its button, Escape or a tap outside */
@@ -35,25 +36,11 @@ export const Sheet = ({
             aria-label='Close'
             className='flex size-11 items-center justify-center focus-ring'
           >
-            <CloseIcon />
+            <Icon path='M5 5l14 14M19 5L5 19' size={20} />
           </Button>
         </div>
         {children}
       </Dialog>
     </Modal>
   </ModalOverlay>
-)
-
-const CloseIcon = () => (
-  <svg
-    aria-hidden
-    width='20'
-    height='20'
-    viewBox='0 0 24 24'
-    fill='none'
-    stroke='currentColor'
-    strokeWidth='2'
-  >
-    <path d='M5 5l14 14M19 5L5 19' />
-  </svg>
 )

@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import type { OriginsAnswer } from '../api/answers.ts'
-import { CHIP } from '../components/classes.ts'
 import { Empty } from '../components/notices.tsx'
+import { Select } from '../components/select.tsx'
 import type { Land } from './map.ts'
 import { OriginsMap } from './origins-map.tsx'
-import { Select } from './select.tsx'
 
 export const Origins = ({
   answer: { home, releases },
@@ -26,7 +25,6 @@ export const Origins = ({
     <>
       <Select
         label='Record'
-        className={CHIP}
         options={releases.map(({ title }, at) => ({
           id: String(at),
           text: title,

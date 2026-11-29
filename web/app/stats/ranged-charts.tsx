@@ -2,25 +2,28 @@ import { useState } from 'react'
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components'
 import { Link } from 'react-router'
 import type { RangeStatsAnswer, ReleaseStats } from '../api/answers.ts'
-import { CHIP } from '../components/classes.ts'
 import { Empty } from '../components/notices.tsx'
 import { ReleaseRow } from '../components/release-row.tsx'
 import {
   addDays,
   counted,
   dayFrom,
+  dayOf,
   isoDay,
   longDay,
   minutesText,
 } from '../format/format.ts'
 import { DaySides } from './day-sides.tsx'
 import { hourPath, shadeOf, streamBands } from './geometry.ts'
-import { Bar, Behind, FILLS, Headline, partProps } from './parts.tsx'
+import { Bar, Behind, FILLS, Headline, Key, partProps } from './parts.tsx'
 
 type Props = { stats: RangeStatsAnswer }
 
 const CELL = 18
 const STEP = CELL + 3
+/** The height of the months' names */
+const MONTHS = 18
+const MONTH = new Intl.DateTimeFormat(undefined, { month: `short` })
 
 export const Listening = ({ stats }: Props) => {
   const [tapped, setTapped] = useState<string | null>(null)
@@ -38,17 +41,30 @@ export const Listening = ({ stats }: Props) => {
       <div className='overflow-x-auto'>
         <svg
           width={weeks * STEP}
-          height={7 * STEP}
+          height={7 * STEP + MONTHS}
           className='max-w-none stroke-line'
         >
           <title>A cell a day, darker the longer a record was on</title>
+          {daySeconds.map((_, at) => {
+            const date = addDays(first, at)
+            return date.getDate() === 1 ? (
+              <text
+                key={isoDay(date)}
+                x={Math.floor((at + offset) / 7) * STEP + 1}
+                y='11'
+                className='fill-muted stroke-none text-xs'
+              >
+                {MONTH.format(date)}
+              </text>
+            ) : null
+          })}
           {daySeconds.map((seconds, at) => {
             const day = isoDay(addDays(first, at))
             return (
               <rect
                 key={day}
                 x={Math.floor((at + offset) / 7) * STEP + 1}
-                y={((at + offset) % 7) * STEP + 1}
+                y={((at + offset) % 7) * STEP + 1 + MONTHS}
                 width={CELL}
                 height={CELL}
                 {...partProps(
@@ -62,6 +78,7 @@ export const Listening = ({ stats }: Props) => {
           })}
         </svg>
       </div>
+      <Key least='No record' most={minutesText(most / 60)} />
       {tapped === null ? null : <DaySides key={tapped} day={tapped} />}
     </>
   )
@@ -109,7 +126,7 @@ export const Clock = ({ stats }: Props) => {
     <>
       <Headline>Busiest {hourSpan(hourSeconds.indexOf(most))}</Headline>
       <svg
-        viewBox='-150 -150 300 300'
+        viewBox='-165 -165 330 330'
         className='w-full max-w-80 self-center stroke-muted'
       >
         <title>
@@ -128,8 +145,20 @@ export const Clock = ({ stats }: Props) => {
             className={`cursor-pointer outline-none ${FILLS[shadeOf(seconds, most)]} ${tapped === hour ? `stroke-accent [stroke-width:4]` : `focus-visible:stroke-accent`}`}
           />
         ))}
+        {[12, 3, 6, 9].map((hour, quarter) => (
+          <text
+            key={hour}
+            x={[0, 153, 0, -153][quarter]}
+            y={[-149, 5, 160, 5][quarter]}
+            textAnchor='middle'
+            className='fill-muted stroke-none text-sm'
+          >
+            {hour}
+          </text>
+        ))}
       </svg>
       <p className='text-center text-muted'>Morning inside, evening outside</p>
+      <Key least='No record' most={minutesText(most / 60)} />
       {tapped === null ? null : (
         <Behind
           title={`${hourSpan(tapped)} · ${minutesText((hourSeconds[tapped] ?? 0) / 60)}`}
@@ -232,9 +261,17 @@ export const CollectionGrid = ({ stats }: Props) => {
         {releases.filter(({ plays }) => plays > 0).length} of{` `}
         {counted(releases.length, `record`)} played
       </Headline>
+      <Key least='No play' most={counted(most, `play`)} />
+      {tapped === null ? null : (
+        <Behind
+          title={tapped.title}
+          releases={[tapped]}
+          amount={({ plays }) => counted(plays, `play`)}
+        />
+      )}
       <svg
         viewBox={`0 0 ${COLUMNS * 40} ${Math.ceil(releases.length / COLUMNS) * 40}`}
-        className='w-full stroke-muted'
+        className='w-full max-w-lg stroke-line'
       >
         <title>A cell a record, darker the more it was played</title>
         {releases.map((release, at) => (
@@ -253,13 +290,6 @@ export const CollectionGrid = ({ stats }: Props) => {
           />
         ))}
       </svg>
-      {tapped === null ? null : (
-        <Behind
-          title={tapped.title}
-          releases={[tapped]}
-          amount={({ plays }) => counted(plays, `play`)}
-        />
-      )}
     </>
   )
 }
@@ -304,6 +334,10 @@ export const Genres = ({ stats }: Props) => {
           />
         ))}
       </svg>
+      <p className='flex justify-between text-sm text-muted'>
+        <span>{dayOf(dayFrom(stats.first))}</span>
+        <span>{dayOf(dayFrom(stats.last))}</span>
+      </p>
       <ToggleButtonGroup
         aria-label='Genres drawn'
         selectionMode='multiple'
@@ -313,7 +347,21 @@ export const Genres = ({ stats }: Props) => {
         className='flex flex-wrap gap-2'
       >
         {shown.map(({ genre }) => (
-          <ToggleButton key={genre} id={genre} className={CHIP}>
+          <ToggleButton
+            key={genre}
+            id={genre}
+            className='group flex min-h-11 items-center gap-2 rounded-full border border-line px-4 text-sm text-muted line-through focus-ring data-selected:border-ink data-selected:bg-white data-selected:text-ink data-selected:no-underline'
+          >
+            <svg
+              aria-hidden
+              className='size-3.5 opacity-25 group-data-selected:opacity-100'
+            >
+              <rect
+                width='100%'
+                height='100%'
+                className={`stroke-ink ${tapped === genre ? `fill-accent` : BAND_FILLS[shown.findIndex(one => one.genre === genre)]}`}
+              />
+            </svg>
             {genre}
           </ToggleButton>
         ))}

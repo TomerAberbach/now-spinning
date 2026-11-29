@@ -13,17 +13,22 @@ export const ReleaseRow = ({
   children?: ReactNode
 }) => (
   <li>
-    <Link to={`/collection/${release.discogs_id}`} className={ROW}>
+    <Link
+      to={`/collection/${release.discogs_id}`}
+      className={`${ROW} h-full focus-ring`}
+    >
       <Cover
         src={release.cover_image}
         title={release.title}
         className='size-13'
       />
       <span className='flex min-w-0 flex-1 flex-col'>
-        <span className='font-semibold'>{release.title}</span>
-        <span className='text-muted'>{release.artist}</span>
+        <span className='line-clamp-2 font-semibold'>{release.title}</span>
+        <span className='truncate text-muted'>{release.artist}</span>
       </span>
-      <span className='font-mono text-sm text-muted'>{children}</span>
+      <span className='shrink-0 text-right text-sm text-muted tabular-nums'>
+        {children}
+      </span>
     </Link>
   </li>
 )

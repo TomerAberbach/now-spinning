@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, ToggleButton, ToggleButtonGroup } from 'react-aria-components'
 import { useSearchParams } from 'react-router'
-import { BUTTON, CHIP, INPUT } from '../components/classes.ts'
+import { BUTTON, INPUT, SEGMENT, SEGMENTS } from '../components/classes.ts'
 import { Sheet } from '../components/sheet.tsx'
 import { isoDay } from '../format/format.ts'
 
@@ -41,10 +41,10 @@ export const RangePicker = ({
             })
           }
         }}
-        className='flex flex-wrap gap-2'
+        className={SEGMENTS}
       >
         {[...PRESETS, { id: CUSTOM, text: `Custom` }].map(({ id, text }) => (
-          <ToggleButton key={id} id={id} className={CHIP}>
+          <ToggleButton key={id} id={id} className={SEGMENT}>
             {text}
           </ToggleButton>
         ))}

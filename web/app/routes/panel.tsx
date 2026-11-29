@@ -115,7 +115,12 @@ const PanelControls = ({
                   }}
                   className='flex min-h-15 flex-col items-start justify-between gap-1.5 border border-line bg-white px-3 py-2.5 text-left focus-ring'
                 >
-                  {SCREENS[slot].name}
+                  <span className='flex flex-col'>
+                    <span className='font-semibold'>{SCREENS[slot].name}</span>
+                    <span className='text-sm text-muted'>
+                      {SCREENS[slot].about}
+                    </span>
+                  </span>
                   <Badge slot={slot} panel={panel} />
                 </Button>
               ))}

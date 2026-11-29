@@ -37,7 +37,7 @@ const Data = ({
     }
   }, [collectionFinishedAt, revalidator])
   return (
-    <Page title='Data'>
+    <Page title='Data' hasHeading>
       <WhileHeard skeleton={[`h-40`, `h-40`, `h-40`]}>
         {(live, isLive) =>
           RENEWABLES.map(({ name, title, action, off }) => (
@@ -140,7 +140,7 @@ const Renewal = ({
         </p>
       )}
       <Button
-        className={QUIET_BUTTON}
+        className={`${QUIET_BUTTON} sm:self-start`}
         isDisabled={!isLive || status.running !== null || waitMs > 0}
         onPress={() => void postChange(`/api/renewals/${name}`).then(setResult)}
       >
