@@ -13,8 +13,8 @@ import type { Connection } from './connection.ts'
 import { openLiveStream } from './live-stream.ts'
 
 const OVERDUE_MS = 10_000
-/** How long a page is away before what it shows may be old */
-const STALE_MS = 20_000
+/** How long a lost stream has to be replaced before the page says so */
+const LOST_GRACE_MS = 3000
 
 type LiveContextValue = { connection: Connection; retry: () => void }
 
@@ -31,37 +31,49 @@ export const LiveProvider = ({ children }: { children: ReactNode }) => {
     state: `connecting`,
   })
   const closeStream = useRef(() => {})
+  const losing = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+  const lose = useCallback(() => {
+    losing.current ??= setTimeout(
+      () => dispatch({ type: `lost` }),
+      LOST_GRACE_MS,
+    )
+  }, [])
 
   const retry = useCallback(() => {
     closeStream.current()
     closeStream.current = openLiveStream({
       onHeard: live => {
+        clearTimeout(losing.current)
+        losing.current = undefined
         dispatch({ type: `heard`, live, at: Date.now() })
       },
-      onLost: () => dispatch({ type: `lost` }),
+      onLost: lose,
     })
-  }, [])
+  }, [lose])
 
   useEffect(() => {
-    // A phone suspends a page in the background without an error
-    let leftAt = Date.now()
-    const retryOnReturn = () => {
-      if (document.visibilityState === `hidden`) {
-        leftAt = Date.now()
-        return
+    // A browser allows a site six connections across its tabs, so a hidden tab
+    // leaves its own to the others. A suspended one would lose it anyway
+    const followVisibility = () => {
+      if (document.visibilityState === `visible`) {
+        lose()
+        retry()
+      } else {
+        closeStream.current()
+        clearTimeout(losing.current)
+        losing.current = undefined
       }
-      if (Date.now() - leftAt > STALE_MS) {
-        dispatch({ type: `lost` })
-      }
-      retry()
     }
-    retry()
-    document.addEventListener(`visibilitychange`, retryOnReturn)
+    followVisibility()
+    document.addEventListener(`visibilitychange`, followVisibility)
     return () => {
-      document.removeEventListener(`visibilitychange`, retryOnReturn)
+      document.removeEventListener(`visibilitychange`, followVisibility)
       closeStream.current()
+      clearTimeout(losing.current)
+      losing.current = undefined
     }
-  }, [retry])
+  }, [lose, retry])
 
   const isLost =
     connection.state === `reconnecting` || connection.state === `connecting`
