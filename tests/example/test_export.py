@@ -136,6 +136,58 @@ def test_idle_long_before_the_first_transition_is_left_out() -> None:
     assert journal_contents.levels == [-80.0] * 10 + [-40.0] * 10
 
 
+def test_idle_long_after_the_last_transition_to_idle_is_left_out() -> None:
+    journal_contents = read_journal(
+        [
+            release_line(),
+            levels_line(1.0, [-40.0] * 10),
+            transition(1.0, "idle"),
+            levels_line(2.0, [-80.0] * 10),
+            levels_line(1000.0, [-100.0] * 10),
+        ]
+    )
+
+    assert journal_contents.levels == [-40.0] * 10 + [-80.0] * 10
+
+
+def test_music_after_the_last_transition_to_idle_is_kept() -> None:
+    journal_contents = read_journal(
+        [
+            release_line(),
+            levels_line(1.0, [-40.0] * 10),
+            transition(1.0, "idle"),
+            levels_line(101.0, [-30.0] * 1000),
+        ]
+    )
+
+    assert journal_contents.levels == [-40.0] * 10 + [-30.0] * 1000
+
+
+def test_a_levels_entry_spanning_the_last_transition_to_idle_is_kept() -> None:
+    journal_contents = read_journal(
+        [
+            release_line(),
+            levels_line(120.0, [-80.0] * 60, block_ms=2000),
+            transition(10.0, "idle"),
+        ]
+    )
+
+    assert journal_contents.levels == [-80.0] * 60
+
+
+def test_levels_long_after_a_last_transition_to_playing_are_kept() -> None:
+    journal_contents = read_journal(
+        [
+            release_line(),
+            transition(1.0, "playing"),
+            levels_line(1.0, [-40.0] * 10),
+            levels_line(101.0, [-30.0] * 1000),
+        ]
+    )
+
+    assert journal_contents.levels == [-40.0] * 10 + [-30.0] * 1000
+
+
 def test_a_session_with_no_levels_makes_no_example() -> None:
     with pytest.raises(ValueError, match="no level trace"):
         read_journal([release_line()])

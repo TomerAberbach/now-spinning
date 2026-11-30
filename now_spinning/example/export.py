@@ -39,7 +39,7 @@ class JournalContents:
 
 
 def read_journal(raws: list[dict[str, Any]]) -> JournalContents:
-    raws = rebase(without_leading_idle(raws))
+    raws = rebase(without_trailing_idle(without_leading_idle(raws)))
     lines = list(parsed(raws))
     header = [
         without_home(raw)
@@ -79,21 +79,45 @@ def without_leading_idle(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
         raw
         for raw in raws
         if raw.get("kind") != Levels.kind
-        or raw["t"] >= first_transition_t - _LEADING_IDLE_S
+        or raw["t"] >= first_transition_t - _KEPT_IDLE_S
     ]
 
 
-_LEADING_IDLE_S = 45.0
-"""Long enough to hold the needle's landing, and the turntable's idle before it."""
+def without_trailing_idle(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drops the levels well after the last transition, where it was to idle and
+    nothing audible followed."""
+    transitions = [raw for raw in raws if raw.get("kind") == TurntableTransitioned.kind]
+    if not transitions or transitions[-1]["to_state"] != "idle":
+        return raws
+    # Idle refuses music after a timeout, so it can follow the last transition.
+    cutoff_t = max(transitions[-1]["t"], _last_audible_t(raws)) + _KEPT_IDLE_S
+    return [
+        raw
+        for raw in raws
+        if raw.get("kind") != Levels.kind or _run_start_t(raw) <= cutoff_t
+    ]
+
+
+def _last_audible_t(raws: list[dict[str, Any]]) -> float:
+    return max(
+        (
+            raw["t"]
+            for raw in raws
+            if raw.get("kind") == Levels.kind
+            and max(raw["dbfs"], default=-math.inf) > _GROOVE_NOISE_MAX_DBFS
+        ),
+        default=-math.inf,
+    )
+
+
+_KEPT_IDLE_S = 45.0
+"""Before the first transition, long enough to hold the needle's landing and the
+turntable's idle before it."""
 
 
 def rebase(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
     origin = min(
-        (
-            LevelRun.ending_at(raw["t"], raw["block_ms"], raw["dbfs"]).start_t
-            for raw in raws
-            if raw.get("kind") == Levels.kind
-        ),
+        (_run_start_t(raw) for raw in raws if raw.get("kind") == Levels.kind),
         default=0.0,
     )
     if origin <= 0:
@@ -105,6 +129,10 @@ def rebase(raws: list[dict[str, Any]]) -> list[dict[str, Any]]:
         }
         for raw in raws
     ]
+
+
+def _run_start_t(raw: dict[str, Any]) -> float:
+    return LevelRun.ending_at(raw["t"], raw["block_ms"], raw["dbfs"]).start_t
 
 
 _GROOVE_NOISE_MAX_DBFS = Config().turntable.max_groove_noise_dbfs
