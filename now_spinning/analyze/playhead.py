@@ -17,8 +17,9 @@ class DurationSource(StrEnum):
     ``FINGERPRINT`` length is the identification's, adopted where the
     tracklist lists none, or where a side's last track played past the one it
     lists. The identifier may have matched another edit, so a moment it places
-    inside the track may be the boundary. A ``LEARNED`` length is one a pressing filed elsewhere lent the tracklist,
-    which may be another edit's, so it is trusted as a fingerprint's is."""
+    inside the track may be the boundary. A ``LEARNED`` length is one a pressing
+    filed elsewhere lent the tracklist, which may be another edit's, so it is
+    trusted as a fingerprint's is."""
 
     TRACKLIST = "tracklist"
     FINGERPRINT = "fingerprint"
