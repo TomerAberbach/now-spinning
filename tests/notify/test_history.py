@@ -406,6 +406,28 @@ def test_a_track_ending_settles_one_listen_from_where_it_started() -> None:
     assert write.listen.seconds == 200
 
 
+def test_an_unidentified_track_starts_where_its_faint_intro_did() -> None:
+    tally = HistoryTally()
+    tally.apply(TrackStarted(occurred_at=moment(60), music_played_s=4.5))
+
+    (write,) = tally.apply(TrackEnded(occurred_at=moment(200)))
+
+    assert isinstance(write, AppendListen)
+    assert write.listen.started_at == moment(55.5)
+
+
+def test_an_unidentified_track_never_starts_before_the_track_before_it_ended() -> None:
+    tally = HistoryTally()
+    tally.apply(TrackStarted(occurred_at=moment(0)))
+    tally.apply(TrackEnded(occurred_at=moment(58)))
+    tally.apply(TrackStarted(occurred_at=moment(60), music_played_s=4.5))
+
+    (write,) = tally.apply(TrackEnded(occurred_at=moment(200)))
+
+    assert isinstance(write, AppendListen)
+    assert write.listen.started_at == moment(58)
+
+
 def test_a_re_drop_mid_track_counts_from_the_needle_drop() -> None:
     tally = HistoryTally()
     tally.apply(PlaybackStarted(occurred_at=moment(0)))

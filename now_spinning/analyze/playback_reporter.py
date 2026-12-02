@@ -18,7 +18,7 @@ from ..playback import (
     TrackStarted,
 )
 from .playhead import Playhead
-from .turntable import TurntableState, TurntableTransition
+from .turntable import IntoPlaying, TurntableState, TurntableTransition
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,12 @@ class StampedTransition:
     occurred_at: datetime
     side_ended: bool
     record_ended: bool
+
+    @property
+    def music_played_s(self) -> float:
+        if not isinstance(self.transition, IntoPlaying):
+            return 0.0
+        return max(0.0, self.now - self.transition.music_since)
 
 
 class PlaybackReporter:
@@ -61,7 +67,11 @@ class PlaybackReporter:
             await self._begin_playback(occurred_at)
         elif to_state is TurntableState.PLAYING:
             self._track_open = True
-            await self._event_outlet.dispatch(TrackStarted(occurred_at=occurred_at))
+            await self._event_outlet.dispatch(
+                TrackStarted(
+                    occurred_at=occurred_at, music_played_s=stamped.music_played_s
+                )
+            )
             await self._now_playing_at(occurred_at, stamped.now)
         elif to_state is TurntableState.SILENCE:
             await self._report_track_ended(occurred_at, side_ended=stamped.side_ended)

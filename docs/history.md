@@ -136,7 +136,8 @@ is written at the close.
 **The start.** A fingerprint measures how far into the track its clip was taken,
 so a track it identifies starts before the answer arrived. The tracklist
 supplies a start only where nothing measured one, and never moves a start a
-fingerprint measured. No start reaches back past the end of the line written
+fingerprint measured. A track nothing identified starts where its music did,
+faint intro included. No start reaches back past the end of the line written
 before it.
 
 **A missed segue.** An identification for a different track, arriving while one

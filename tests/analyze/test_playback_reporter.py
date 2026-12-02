@@ -22,6 +22,7 @@ from now_spinning.playback import (
     SideEnded,
     TrackEnded,
     TrackIdentified,
+    TrackStarted,
 )
 from tests import fakes
 
@@ -75,6 +76,19 @@ async def test_a_side_is_over_only_where_the_playhead_says_the_side_ran_out(
     )
 
     assert side_ended(sink) is expected
+
+
+async def test_a_track_started_out_of_a_faint_intro_carries_how_long_it_played() -> (
+    None
+):
+    playback_reporter, sink = await reporting_from(None)
+
+    await playback_reporter.report(
+        IntoPlaying(TurntableState.SILENCE, music_since=95.5), 100.0
+    )
+
+    (started,) = (event for event in sink.received if isinstance(event, TrackStarted))
+    assert started.music_played_s == 4.5
 
 
 async def test_the_run_out_ends_the_side_wherever_the_playhead_sits() -> None:

@@ -39,6 +39,13 @@ class PlaybackStarted(PlaybackEvent):
 class TrackStarted(PlaybackEvent):
     type: ClassVar[str] = "track_started"
 
+    music_played_s: float = 0.0
+    """How long the music had been playing, through a faint intro, by occurred_at."""
+
+    @property
+    def started_at(self) -> datetime:
+        return self.occurred_at - timedelta(seconds=self.music_played_s)
+
 
 @dataclass(frozen=True)
 class ReleaseInfo:

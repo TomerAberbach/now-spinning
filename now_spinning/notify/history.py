@@ -168,7 +168,9 @@ class HistoryTally:
                 self._open_playback = OpenPlayback(started_at=event.occurred_at)
                 return []
             case TrackStarted():
-                self._open_listen = OpenListen(started_at=event.occurred_at)
+                self._open_listen = OpenListen(
+                    started_at=self._not_before_this_track(event.started_at)
+                )
                 return []
             case TrackIdentified():
                 return self._identified(event)
@@ -236,16 +238,19 @@ class HistoryTally:
     ) -> datetime:
         # A fingerprint measured its offset. A tracklist inferred its start
         # from the gap the turntable detected, and an estimate must not
-        # overwrite that measurement. Neither reaches back into the track
-        # written before it, whose end the turntable detected, nor before
-        # the needle drop, which a re-drop mid-track comes after. An unsettled
-        # identification moves nothing: its start is written only once
-        # something settled names the track it belongs to.
+        # overwrite that measurement. An unsettled identification moves
+        # nothing: its start is written only once something settled names the
+        # track it belongs to.
         if identity is None or (
             open_listen.identity is not None and not identity.fingerprint
         ):
             return open_listen.started_at
-        started_at = _anchor(event)
+        return self._not_before_this_track(_anchor(event))
+
+    def _not_before_this_track(self, started_at: datetime) -> datetime:
+        # A start reaches back neither into the track written before it, whose
+        # end the turntable detected, nor before the needle drop, which a
+        # re-drop mid-track comes after.
         written = self._last_listen
         if written is not None:
             started_at = max(started_at, written.ended_at)
