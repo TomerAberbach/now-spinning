@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,10 +14,9 @@ from tests.collection.fakes import fetched
 from tests.fakes import history_listen, history_playback
 from tests.web.clients import client_of
 
-NOW = datetime.now(UTC)
-TODAY = NOW.astimezone().date()
+TODAY = datetime.now().astimezone().date()
 FORTY_DAYS_AGO = TODAY - timedelta(40)
-BEGAN = (NOW - timedelta(days=400, minutes=30)).astimezone().date()
+BEGAN = TODAY - timedelta(400)
 EVANS = (Personnel("Bill Evans", "Piano"),)
 BLUE = Release(
     1,
@@ -174,7 +173,8 @@ async def test_there_are_no_traces_where_the_levels_are_off(tmp_path: Path) -> N
 
 
 def play(directory: Path, release: Release, *, days_ago: int) -> None:
-    began = NOW - timedelta(days=days_ago, minutes=30)
+    noon = datetime.combine(TODAY - timedelta(days_ago), time(12))
+    began = noon.astimezone()
     ended = began + timedelta(minutes=20)
     history = directory / "history"
     write_listen(history, history_listen(release.info(), began, ended))
