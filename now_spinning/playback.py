@@ -110,6 +110,8 @@ class TrackIdentified(PlaybackEvent):
     corrects: bool = False
     """A re-identification landed on a different track than TrackStarted announced, with
     a start time in the past."""
+    earlier_on_side: tuple[TrackInfo, ...] = ()
+    """The tracks before this one on its side, in order."""
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 
@@ -27,6 +27,7 @@ from ..playback import (
     ReleaseInfo,
     TrackEnded,
     TrackIdentified,
+    TrackInfo,
     TrackStarted,
 )
 from .sinks import STOP_DEADLINE_S, QueuedSink
@@ -194,6 +195,18 @@ class HistoryTally:
         open_listen = self._open_listen
         if open_listen is None:
             return [] if identity is None else self._correct(event, identity)
+        writes = self._open_listen_identified(open_listen, event, identity)
+        if identity is not None:
+            writes += self._unname_mistaken(identity)
+            writes += self._name_earlier(event)
+        return writes
+
+    def _open_listen_identified(
+        self,
+        open_listen: OpenListen,
+        event: TrackIdentified,
+        identity: Identity | None,
+    ) -> list[Write]:
         if open_listen.identity is not None and (
             identity is None or not _same_track(open_listen.identity, identity)
         ):
@@ -220,6 +233,65 @@ class HistoryTally:
         )
         return []
 
+    def _unname_mistaken(self, identity: Identity) -> list[Write]:
+        """Takes back the names of earlier listens once another record is
+        identified as the one playing."""
+        open_playback = self._open_playback
+        if open_playback is None or open_playback.named_late_as in (
+            None,
+            identity.release.discogs_id,
+        ):
+            return []
+        return self._rename_written(
+            open_playback, [None] * len(open_playback.written), named_late_as=None
+        )
+
+    def _name_earlier(self, event: TrackIdentified) -> list[Write]:
+        """Names the playback's written listens after the tracks before the one
+        now playing, where none has a name and each fits its track. One that
+        fits no track leaves them all unnamed, because any of the gaps may
+        then be a rest rather than a track change."""
+        open_listen, open_playback = self._open_listen, self._open_playback
+        earlier, release = event.earlier_on_side, event.now_playing.release
+        if open_listen is None or open_playback is None or not earlier:
+            return []
+        written = open_playback.written
+        if len(written) != len(earlier) or any(listen.identity for listen in written):
+            return []
+        if not _each_fits(written, open_listen.started_at, earlier):
+            return []
+        return self._rename_written(
+            open_playback,
+            [
+                Identity(
+                    release=release, track=track, fingerprint=False, similarity=None
+                )
+                for track in earlier
+            ],
+            named_late_as=release.discogs_id,
+        )
+
+    def _rename_written(
+        self,
+        open_playback: OpenPlayback,
+        identities: Sequence[Identity | None],
+        *,
+        named_late_as: int | None,
+    ) -> list[Write]:
+        written = open_playback.written
+        renamed = tuple(
+            replace(listen, identity=identity, corrected=True)
+            for listen, identity in zip(written, identities, strict=True)
+        )
+        self._open_playback = replace(
+            open_playback, written=renamed, named_late_as=named_late_as
+        )
+        self._last_listen = renamed[-1]
+        return [
+            Replace(old_listen, new_listen)
+            for old_listen, new_listen in zip(written, renamed, strict=True)
+        ]
+
     def _correct(self, event: TrackIdentified, identity: Identity) -> list[Write]:
         written_listen = self._last_listen
         if written_listen is None or not event.corrects:
@@ -228,6 +300,10 @@ class HistoryTally:
             return []
         corrected_listen = replace(written_listen, identity=identity, corrected=True)
         self._last_listen = corrected_listen
+        if self._open_playback is not None:
+            self._open_playback = self._open_playback.with_replaced(
+                written_listen, corrected_listen
+            )
         return [Replace(written_listen, corrected_listen)]
 
     def _start_of(
@@ -275,7 +351,9 @@ class HistoryTally:
         self._last_listen = closed_listen
         if self._open_playback is not None:
             self._open_playback = replace(
-                self._open_playback, listens=self._open_playback.listens + 1
+                self._open_playback,
+                written=(*self._open_playback.written, closed_listen),
+                named_late_as=None,
             )
         return [AppendListen(closed_listen)]
 
@@ -290,14 +368,26 @@ class HistoryTally:
 class OpenPlayback:
     started_at: datetime
     identity: Identity | None = None
-    listens: int = 0
+    written: tuple[Listen, ...] = ()
+    named_late_as: int | None = None
+    """The release every written listen was named after late, until a listen is
+    written after them."""
+
+    def with_replaced(self, old_listen: Listen, new_listen: Listen) -> OpenPlayback:
+        return replace(
+            self,
+            written=tuple(
+                new_listen if listen == old_listen else listen
+                for listen in self.written
+            ),
+        )
 
     def closed(self, at: datetime, *, ended_side: bool) -> Playback:
         return Playback(
             started_at=self.started_at,
             ended_at=max(at, self.started_at),
             identity=self.identity,
-            listens=self.listens,
+            listens=len(self.written),
             ended_side=ended_side,
         )
 
@@ -324,6 +414,34 @@ def _identity(snapshot: NowPlayingSnapshot) -> Identity | None:
         fingerprint=snapshot.fingerprint_id is not None,
         similarity=snapshot.similarity,
     )
+
+
+def _each_fits(
+    written: Sequence[Listen], next_start: datetime, tracks: Sequence[TrackInfo]
+) -> bool:
+    next_starts = [*(listen.started_at for listen in written[1:]), next_start]
+    return all(
+        _fits(listen, next_start, track)
+        for listen, next_start, track in zip(written, next_starts, tracks, strict=True)
+    )
+
+
+def _fits(listen: Listen, next_start: datetime, track: TrackInfo) -> bool:
+    """A duration counts anything from the music alone to the music and the
+    gap after it."""
+    if track.duration_ms is None:
+        return False
+    duration_s = track.duration_ms / 1000
+    with_gap_s = (next_start - listen.started_at).total_seconds()
+    return (
+        listen.seconds - _DURATION_TOLERANCE_S
+        <= duration_s
+        <= with_gap_s + _DURATION_TOLERANCE_S
+    )
+
+
+_DURATION_TOLERANCE_S = 10.0
+"""A duration a sleeve prints is off by seconds."""
 
 
 def _same_track(identity: Identity, other_identity: Identity) -> bool:

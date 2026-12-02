@@ -61,7 +61,7 @@ One track played.
 | `track`       | Its place in the tracklist and the track's duration, or null beside a null `release`.                                                                                                                  |
 | `anchored_by` | `fingerprint` where the identifier, the service asked what is playing, confirmed the track. `tracklist` where the playhead, the tracked position within the side, advanced onto it from the tracklist. |
 | `similarity`  | How closely the identified title agreed with the tracklist's, 0 to 1.                                                                                                                                  |
-| `corrected`   | The start came from a re-identification rather than a detected gap: a missed [segue](https://en.wikipedia.org/wiki/Segue), or a late arbitration.                                                      |
+| `corrected`   | The start came from a re-identification rather than a detected gap: a missed [segue](https://en.wikipedia.org/wiki/Segue), or a late arbitration. Also set on a line named after it was written.       |
 | `ended_side`  | This was the side's last track, played out.                                                                                                                                                            |
 
 ### `playback`
@@ -166,9 +166,16 @@ settles is written as played and unnamed.
 An identification can arrive after its track is on disk: a collection that grew
 to contain a record it failed to recognize, or an arbitration that came back
 late. Where the moment identified falls inside the track last written, that line
-is rewritten with the release and track, and `corrected` set. So a line can
-change after it is written, though only the most recent one, and only until the
-next track ends.
+is rewritten with the release and track, and `corrected` set.
+
+A side can also be named late. Where a side's first tracks went unidentified and
+a later one is identified, the lines written since the needle drop are named
+after the tracks before it, and `corrected` is set. They are named only where
+there is one line per track, none has a name, and the duration listed for each
+track falls within ten seconds of the time from the line's start to its end, or
+to the next track's start. One line that fails leaves them all unnamed. They
+lose their names again if another record is identified before the track playing
+ends.
 
 ## Reading it
 

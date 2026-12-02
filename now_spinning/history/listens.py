@@ -21,7 +21,8 @@ class Listen:
     identity: Identity | None
     corrected: bool
     """The start came from a re-identification, a segue the overrun check caught or an
-    arbitration, rather than from a detected gap."""
+    arbitration, rather than from a detected gap, or the line was named after it was
+    written."""
     ended_side: bool
 
     @property

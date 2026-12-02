@@ -152,7 +152,10 @@ class PlaybackReporter:
         self._told = _Told(snapshot.release, snapshot.track.side, snapshot.settled)
         await self._event_outlet.dispatch(
             TrackIdentified(
-                occurred_at=occurred_at, now_playing=snapshot, corrects=corrects
+                occurred_at=occurred_at,
+                now_playing=snapshot,
+                corrects=corrects,
+                earlier_on_side=self._playhead.earlier_on_side(),
             )
         )
 

@@ -326,6 +326,15 @@ class Playhead:
             play_offset_ms=self.offset_ms(now=now), settled=self.settled
         )
 
+    def earlier_on_side(self) -> tuple[TrackInfo, ...]:
+        now_playing = self.now_playing
+        if now_playing is None:
+            return ()
+        return tuple(
+            _track_info(track, track.duration_ms)
+            for track in now_playing.release.earlier_on_side(now_playing.track)
+        )
+
     @property
     def now_playing(self) -> NowPlaying | None:
         return None if self._anchored is None else self._anchored.now_playing()

@@ -188,6 +188,13 @@ class Release:
             return None
         return next_track
 
+    def earlier_on_side(self, track: Track) -> tuple[Track, ...]:
+        return tuple(
+            earlier
+            for earlier in self.tracks_on_side(track.side)
+            if earlier.index < track.index
+        )
+
     def track_ref(self, track: Track) -> TrackRef:
         return TrackRef(release_id=self.discogs_id, track_index=track.index)
 

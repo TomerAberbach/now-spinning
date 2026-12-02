@@ -1,9 +1,12 @@
 import json
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from now_spinning import journal
 from now_spinning.config import HistoryConfig
@@ -181,6 +184,93 @@ async def test_a_correction_reaching_past_the_track_it_names_is_left_alone(
         )
 
     assert listens(tmp_path)[0]["release"] is None
+
+
+async def test_a_late_identification_names_the_unidentified_tracks_before_it(
+    tmp_path: Path,
+) -> None:
+    async with running(tmp_path) as sink:
+        await sink.handle(PlaybackStarted(occurred_at=moment(0)))
+        await play(sink, started=0, ended=379)
+        await play(sink, started=389, ended=822)
+        await play(
+            sink,
+            started=827,
+            ended=1_190,
+            identified=[(887, THIRD_TRACK, False)],
+            earlier_on_side=EARLIER,
+        )
+
+    assert [listen["track"]["position"] for listen in listens(tmp_path)] == [
+        "A1",
+        "A2",
+        "A3",
+    ]
+    assert [listen["anchored_by"] for listen in listens(tmp_path)] == [
+        "tracklist",
+        "tracklist",
+        "fingerprint",
+    ]
+    (playback,) = [line for line in lines(tmp_path) if line["kind"] == "playback"]
+    assert playback["listens"] == 3
+
+
+@pytest.mark.parametrize(
+    "unidentified",
+    [
+        pytest.param([(0, 379), (389, 600), (610, 822)], id="a rest split a track"),
+        pytest.param([(0, 822)], id="a track change went unseen"),
+        pytest.param([(0, 300), (310, 822)], id="a track of another duration"),
+    ],
+)
+async def test_unidentified_tracks_that_fit_no_tracklist_stay_unnamed(
+    unidentified: list[tuple[float, float]], tmp_path: Path
+) -> None:
+    async with running(tmp_path) as sink:
+        await sink.handle(PlaybackStarted(occurred_at=moment(0)))
+        for started, ended in unidentified:
+            await play(sink, started=started, ended=ended)
+        await play(
+            sink,
+            started=827,
+            ended=1_190,
+            identified=[(887, THIRD_TRACK, False)],
+            earlier_on_side=EARLIER,
+        )
+
+    *earlier, last = listens(tmp_path)
+    assert [listen["track"] for listen in earlier] == [None] * len(unidentified)
+    assert last["track"]["position"] == "A3"
+
+
+async def test_tracks_named_late_lose_their_names_to_another_record(
+    tmp_path: Path,
+) -> None:
+    other_record = replace(
+        THIRD_TRACK,
+        release=replace(THIRD_TRACK.release, discogs_id=999),
+        play_offset_ms=80_000,
+    )
+    async with running(tmp_path) as sink:
+        await sink.handle(PlaybackStarted(occurred_at=moment(0)))
+        await play(sink, started=0, ended=379)
+        await play(sink, started=389, ended=822)
+        await sink.handle(TrackStarted(occurred_at=moment(827)))
+        await sink.handle(
+            TrackIdentified(
+                occurred_at=moment(887),
+                now_playing=THIRD_TRACK,
+                earlier_on_side=EARLIER,
+            )
+        )
+        await sink.handle(
+            TrackIdentified(
+                occurred_at=moment(907), now_playing=other_record, corrects=True
+            )
+        )
+
+    earlier = listens(tmp_path)[:2]
+    assert [listen["release"] for listen in earlier] == [None, None]
 
 
 async def test_a_side_is_recorded_with_the_tracks_it_held(tmp_path: Path) -> None:
@@ -611,12 +701,16 @@ async def play(
     ended: float,
     identified: Sequence[tuple[float, NowPlayingSnapshot, bool]] = (),
     side_ended: bool = False,
+    earlier_on_side: tuple[TrackInfo, ...] = (),
 ) -> None:
     await sink.handle(TrackStarted(occurred_at=moment(started)))
     for at, now_playing, corrects in identified:
         await sink.handle(
             TrackIdentified(
-                occurred_at=moment(at), now_playing=now_playing, corrects=corrects
+                occurred_at=moment(at),
+                now_playing=now_playing,
+                corrects=corrects,
+                earlier_on_side=earlier_on_side,
             )
         )
     await sink.handle(TrackEnded(occurred_at=moment(ended), side_ended=side_ended))
@@ -706,3 +800,10 @@ def snapshot(
         next_track=None,
         settled=settled,
     )
+
+
+THIRD_TRACK = snapshot(track_index=3, position="A3", play_offset_ms=60_000)
+EARLIER = (
+    TrackInfo(side="A", position="A1", index=1, title="One", duration_ms=380_000),
+    TrackInfo(side="A", position="A2", index=2, title="Two", duration_ms=431_000),
+)

@@ -81,6 +81,23 @@ def test_a_track_with_no_side_is_on_the_current_side(
     assert (next_track is not None) is on_side
 
 
+def test_the_earlier_tracks_on_a_side_exclude_the_other_sides() -> None:
+    release = Release(
+        discogs_id=1,
+        title="Record",
+        artist="Artist",
+        tracks=(
+            Track("A1", "One"),
+            Track("B1", "Two"),
+            Track("B2", "Three"),
+            Track("B3", "Four"),
+        ),
+    )
+    _, b1, b2, b3 = release.tracks
+
+    assert release.earlier_on_side(b3) == (b1, b2)
+
+
 def test_a_track_with_no_letter_is_on_the_side_of_the_track_before_it() -> None:
     release = Release(
         discogs_id=1,
