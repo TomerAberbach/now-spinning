@@ -3,10 +3,9 @@
 When a side finishes, Now Spinning suggests a record to put on after this one:
 the record that has gone longest unplayed, among those most like the one that
 just played. The **suggestion** is one record. Every place an ending is shown
-receives it: the [e-ink panel](eink.md) shows it on the end-of-record screen and
-on the screens it shows between records, the [webhook](webhook.md) includes it,
-and the [history](history.md) keeps a line of it. A record ends as
-[the playhead](playhead.md) determines.
+receives it: the [e-ink panel](eink.md) shows it on the end-of-record screen,
+the [webhook](webhook.md) includes it, and the [history](history.md) keeps a
+line of it. A record ends as [the playhead](playhead.md) determines.
 
 Turn it on with `[suggest] enabled`. The ranking reads the listening history,
 and the history keeps what was suggested, so `[history] enabled` is required. A
@@ -16,8 +15,7 @@ config with suggestions and no history is refused at startup.
 
 A suggestion is made at the end of every side. The end of a side with another
 side after it likely means a flip, so the panel keeps the suggestion off the
-end-of-side screen and shows it once the side has stood its time, in case the
-record does not go back on.
+end-of-side screen.
 
 A record in doubt gets no suggestion. Where the playhead was holding two
 pressings of one performance and no track settled which one played, the ending
