@@ -377,7 +377,8 @@ scripts/replay-on-pi recordings/<name>.wav      # Replay it on the Pi with real 
   `thread.to_thread`, never `asyncio.to_thread`. asyncio's executor joins its
   workers at interpreter exit, so a hung panel refresh or fsync would keep the
   service from restarting. `thread` runs each job on its own daemon thread and
-  leaves a hung one behind. Never patch `to_thread` per module: an example
+  leaves a hung one behind, and `__main__` then skips the exit handlers, which
+  can wait on the same call. Never patch `to_thread` per module: an example
   replay redirects every module through `thread.on_the_calling_thread()`, and
   one module missed makes it silently stop reproducing
 - No layer reads the clock. `now` is always a parameter. The examples replay on

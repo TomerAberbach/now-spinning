@@ -6,11 +6,12 @@ import logging
 import os
 import signal
 import sys
+import traceback
 from collections.abc import Callable, Coroutine, Iterable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, aclosing
 from datetime import datetime
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, NoReturn, TypeVar
 
 from pydantic import ValidationError
 
@@ -85,6 +86,7 @@ from .renewal import (
 )
 from .service import ServiceNotifier, warn_if_clock_is_unset
 from .stats.origins import making_companies
+from .thread import unfinished_jobs
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -133,7 +135,38 @@ def main(argv: list[str] | None = None) -> int:
         case UnqueueScreen():
             return _queue_answered(_asked(control_socket, control.unqueue_screen()))
         case Run() as run:
-            return asyncio.run(_main(run, config))
+            return _run(run, config)
+
+
+def _run(run: Run, config: Config) -> int:
+    jobs_before = unfinished_jobs()
+
+    def job_left_hung() -> bool:
+        return bool(unfinished_jobs() - jobs_before)
+
+    try:
+        status = asyncio.run(_main(run, config))
+    except Exception:
+        if job_left_hung():
+            _exit_past_exit_handlers(1, report=traceback.print_exc)
+        raise
+    if job_left_hung():
+        _exit_past_exit_handlers(status)
+    return status
+
+
+def _exit_past_exit_handlers(
+    status: int, *, report: Callable[[], None] = lambda: None
+) -> NoReturn:
+    """Exits without the exit handlers, which can wait on what a job hangs in:
+    sounddevice's stops the stream of a device that stopped answering."""
+    try:
+        report()
+        logging.shutdown()
+        sys.stdout.flush()
+        sys.stderr.flush()
+    finally:
+        os._exit(status)
 
 
 def _init(config_path: Path) -> int:

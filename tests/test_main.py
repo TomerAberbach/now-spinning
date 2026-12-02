@@ -4,6 +4,8 @@ import logging
 import os
 import signal
 import socket
+import subprocess
+import sys
 import threading
 import time
 import wave
@@ -117,6 +119,46 @@ def test_a_crash_is_journaled_as_one(
     stopped = stopped_reason(tmp_path)
     assert stopped["reason"] == "crashed"
     assert "RuntimeError" in stopped["error"]
+
+
+def test_a_job_left_hung_does_not_keep_the_process_from_exiting(
+    tmp_path: Path,
+) -> None:
+    config_path = an_install(tmp_path)
+    program = """
+import asyncio, atexit, sys, time
+from now_spinning.__main__ import main
+from now_spinning.audio.source import AudioStalledError
+from now_spinning.process import Process
+from now_spinning.thread import to_thread
+
+async def stall(self, *, heartbeat=None):
+    hung = asyncio.create_task(to_thread(time.sleep, 60))
+    await asyncio.sleep(0.1)
+    hung.cancel()
+    raise AudioStalledError("no audio from the device")
+
+Process.run = stall
+atexit.register(time.sleep, 60)
+sys.exit(main(sys.argv[1:]))
+"""
+
+    exited = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            program,
+            "--replay",
+            tmp_path / "side-a.wav",
+            "-c",
+            config_path,
+        ],
+        timeout=30,
+        check=False,
+    )
+
+    assert exited.returncode == 1
+    assert stopped_reason(tmp_path)["reason"] == "audio_stalled"
 
 
 def test_a_crash_while_starting_is_journaled_as_one(

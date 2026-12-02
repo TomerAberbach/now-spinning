@@ -6,7 +6,7 @@ import threading
 from collections.abc import Callable, Generator
 from concurrent.futures import Executor, Future
 from contextlib import contextmanager
-from typing import ParamSpec, TypeVar
+from typing import Any, ParamSpec, TypeVar
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
@@ -30,6 +30,9 @@ _run = _on_a_daemon_thread
 
 
 class _DaemonExecutor(Executor):
+    def __init__(self) -> None:
+        self.unfinished: set[Future[Any]] = set()
+
     def submit(
         self, fn: Callable[_P, _T], /, *args: _P.args, **kwargs: _P.kwargs
     ) -> Future[_T]:
@@ -43,6 +46,10 @@ class _DaemonExecutor(Executor):
             except BaseException as error:  # noqa: BLE001 - relayed to the future
                 future.set_exception(error)
 
+        # Added before asyncio's own callback, so a job is discarded before the
+        # loop gets its result.
+        self.unfinished.add(future)
+        future.add_done_callback(self.unfinished.discard)
         threading.Thread(target=run, daemon=True).start()
         return future
 
@@ -51,6 +58,10 @@ class _DaemonExecutor(Executor):
 
 
 _EXECUTOR = _DaemonExecutor()
+
+
+def unfinished_jobs() -> frozenset[Future[Any]]:
+    return frozenset(_EXECUTOR.unfinished)
 
 
 @contextmanager
