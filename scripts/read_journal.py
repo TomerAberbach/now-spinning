@@ -75,7 +75,12 @@ def _rest(raw_line: dict[str, Any], *, raw: bool) -> str:
 
 
 def _expanded(raw_line: dict[str, Any]) -> list[str]:
-    match parse(raw_line):
+    try:
+        entry = parse(raw_line)
+    except ValueError:
+        # An older version wrote it without a field of today's.
+        return []
+    match entry:
         case IdentifyReturned() as identify_returned:
             return _format_returned(identify_returned)
         case CollectionRelease() as collection_release:
