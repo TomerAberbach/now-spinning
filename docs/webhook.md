@@ -204,6 +204,11 @@ reaches the run-out only by playing off the last track. `record_ended` on a
 to place the needle in, so only a settled run-out ends one of its sides, and its
 `playback_ended` is then its `type` alone.
 
+A run-out changes nothing about a `track_ended` already sent. When the
+identifier is given up on during the silence, the `track_ended` goes out before
+the run-out. If it lacks `side_ended`, the `playback_ended` after it is its
+`type` alone, as for a lift.
+
 ## Delivery
 
 Events queue in the order they happened, and a background task posts them one at
