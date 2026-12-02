@@ -258,6 +258,48 @@ def test_a_side_nobody_identified_gets_its_own_file(tmp_path: Path) -> None:
     assert len(journal_names(tmp_path)) == 3
 
 
+def test_a_next_side_identified_late_continues_the_same_file(tmp_path: Path) -> None:
+    a_journal(tmp_path)
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
+
+    journal.playback_began()
+    journal.unidentified()
+    journal.identified(named_release(MARBLED, "B1"))
+
+    assert journal_names(tmp_path) == ["20260728-210000-abhi-the-nomad-marbled.jsonl"]
+
+
+def test_a_side_unidentified_after_an_hour_idle_gets_its_own_file_at_once(
+    tmp_path: Path,
+) -> None:
+    seconds = [0.0]
+    a_journal(tmp_path, clock=lambda: seconds[0])
+    plays(MARBLED, "A1")
+    journal.playback_ended(played=True)
+    seconds[0] = 3601.0
+
+    journal.playback_began()
+    journal.unidentified()
+
+    assert len(journal_names(tmp_path)) == 2
+
+
+def test_an_unidentified_file_is_named_by_a_later_track_of_its_playback(
+    tmp_path: Path,
+) -> None:
+    a_journal(tmp_path)
+    journal.playback_began()
+    journal.unidentified()
+
+    journal.identified(named_release(MARBLED, "B1"))
+
+    assert journal_names(tmp_path) == [
+        "20260728-210000.jsonl",
+        "20260728-210100-abhi-the-nomad-marbled.jsonl",
+    ]
+
+
 def test_a_hold_still_open_at_exit_lands_in_the_open_file(tmp_path: Path) -> None:
     a_journal(tmp_path)
     plays(MARBLED, "A1")

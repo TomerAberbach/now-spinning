@@ -82,9 +82,12 @@ side counts as unidentified when its playback ends with the identifier asked and
 nothing identified, or when one more answer fails after the identifier was given
 up on. With nothing tracked, the next gap asks the identifier to arbitrate, and
 an answer there still names the record and settles the hold with the right
-reason. A file opened for an unidentified side takes no record: the next
-identification splits again, as `different_record`. A hold still open when the
-process exits is written into the file it was holding for.
+reason. Where the open file holds a record and the side went on within an hour
+of it, only the playback ending counts the side unidentified, because a later
+track can still name it as the next side. A file opened for an unidentified side
+takes its name from a later identification in the same playback. An
+identification in a later playback splits again, as `different_record`. A hold
+still open when the process exits is written into the file it was holding for.
 
 Held entries stay off the disk until the hold settles, which can take a whole
 side. `now-spinning snapshot` prints the open file as settling now would leave

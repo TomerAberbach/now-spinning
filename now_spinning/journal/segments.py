@@ -116,11 +116,7 @@ class JournalSegmenter:
                 return _Split("different_record")
             case _Identified() as identified:
                 placement = _placed_against(identified, named_release)
-                if (
-                    isinstance(placement, _Continue)
-                    and held.idle_before_s is not None
-                    and held.idle_before_s > SAME_PLAY.total_seconds()
-                ):
+                if isinstance(placement, _Continue) and not _same_play(held):
                     return _Split("another_play")
                 return placement
 
@@ -143,10 +139,16 @@ class JournalSegmenter:
         )
 
     def unidentified(self) -> None:
-        if self._held is None:
+        held = self._held
+        if held is None or self._may_continue(held):
             return
         self._held = None
         self._split(reason="unidentified")
+
+    def _may_continue(self, held: _Held) -> bool:
+        """A later identification can still show the playback is the next side of
+        the record the open file holds."""
+        return isinstance(self._contents, _Identified) and _same_play(held)
 
     def playback_ended(self, *, played: bool) -> None:
         if played:
@@ -295,6 +297,10 @@ class _Held:
     idle_before_s: float | None
     """How long the turntable stood idle before it, on the time base, and None for the
     first."""
+
+
+def _same_play(held: _Held) -> bool:
+    return held.idle_before_s is None or held.idle_before_s <= SAME_PLAY.total_seconds()
 
 
 @dataclass(frozen=True)
