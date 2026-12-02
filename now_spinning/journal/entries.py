@@ -1251,9 +1251,13 @@ class EventTrackEnded(Entry):
     kind = "event.track_ended"
     at: str
     side_ended: bool
+    record_ended: bool = False
+    """Left off by the journals of versions before it."""
 
     def message(self) -> str:
-        return "Event track_ended" + detail(side_ended=self.side_ended or None)
+        return "Event track_ended" + detail(
+            side_ended=self.side_ended or None, record_ended=self.record_ended or None
+        )
 
 
 @dataclass(frozen=True)

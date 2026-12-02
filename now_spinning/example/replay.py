@@ -259,8 +259,11 @@ class CapturingSink(EventSink):
             entry["title"] = event.now_playing.track.title
         if isinstance(event, TrackIdentified) and event.corrects:
             entry["corrects"] = True
-        if isinstance(event, TrackEnded) and event.side_ended:
-            entry["side_ended"] = True
+        if isinstance(event, TrackEnded):
+            if event.side_ended:
+                entry["side_ended"] = True
+            if event.record_ended:
+                entry["record_ended"] = True
         if isinstance(event, PlaybackEnded) and isinstance(event.ending, RecordEnded):
             entry["record_ended"] = True
         self.events.append(entry)

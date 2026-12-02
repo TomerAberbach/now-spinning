@@ -118,9 +118,13 @@ async def test_a_gap_that_was_the_end_of_the_side_says_so_without_the_run_out() 
 
 
 def side_ended(sink: fakes.FakeSink) -> bool:
+    return track_ended(sink).side_ended
+
+
+def track_ended(sink: fakes.FakeSink) -> TrackEnded:
     endings = [e for e in sink.received if isinstance(e, TrackEnded)]
     assert len(endings) == 1, endings
-    return endings[0].side_ended
+    return endings[0]
 
 
 LAST_TRACK_OF_RECORD = RELEASE.tracks[2]
@@ -142,6 +146,7 @@ async def test_a_record_is_over_only_where_its_last_side_ran_out(
     )
 
     assert record_ended(sink) is expected
+    assert track_ended(sink).record_ended is expected
 
 
 async def test_an_observation_is_believed_over_a_playhead_that_has_moved() -> None:

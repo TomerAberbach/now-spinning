@@ -16,13 +16,13 @@ signal, the layer that measures the sound, classified on the way there. In an
 ordinary side each event follows the one before it, and `track_ended` is
 followed by the next track's `track_started`.
 
-| `type`             | What it means                                                                                                                                              |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `playback_started` | The needle went down, or music followed a settled run-out. Nothing is known about the record yet.                                                          |
-| `track_started`    | Music began. It contains no track fields, because nothing has identified the track yet.                                                                    |
-| `track_identified` | What the track is. It contains the track fields below.                                                                                                     |
-| `track_ended`      | A settled gap, the silence between two tracks, or the run-out, the silence at the end of the side. It contains `"side_ended": true` when the side is over. |
-| `playback_ended`   | The needle lifted, or the side ran out and then the groove settled or music followed.                                                                      |
+| `type`             | What it means                                                                                                                                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `playback_started` | The needle went down, or music followed a settled run-out. Nothing is known about the record yet.                                                                                                                         |
+| `track_started`    | Music began. It contains no track fields, because nothing has identified the track yet.                                                                                                                                   |
+| `track_identified` | What the track is. It contains the track fields below.                                                                                                                                                                    |
+| `track_ended`      | A settled gap, the silence between two tracks, or the run-out, the silence at the end of the side. It contains `"side_ended": true` when the side is over, and `"record_ended": true` when that side finished the record. |
+| `playback_ended`   | The needle lifted, or the side ran out and then the groove settled or music followed.                                                                                                                                     |
 
 A clip, an excerpt of the music a few seconds in, is sent to the identifier, the
 service asked what is playing, so `track_started` arrives first and
@@ -198,9 +198,12 @@ out.
 `side_ended` records that the side ran out rather than that playback stopped. It
 is true where the side's last track had reached its end when the silence began,
 and after a settled run-out regardless of the playhead, because the needle
-reaches the run-out only by playing off the last track. A record nothing
-identified has no tracklist to place the needle in, so only a settled run-out
-ends one of its sides, and its `playback_ended` is then its `type` alone.
+reaches the run-out only by playing off the last track. `record_ended` on a
+`track_ended` is true where the playhead was also at the end of the record, when
+the silence began or, after a settled run-out, when the run-out did. A record
+nothing identified has no tracklist to place the needle in, so only a settled
+run-out ends one of its sides, and its `playback_ended` is then its `type`
+alone.
 
 ## Delivery
 

@@ -166,7 +166,8 @@
     {
       "t": 2908.9,
       "event": "track_ended",
-      "side_ended": true
+      "side_ended": true,
+      "record_ended": true
     },
     {
       "t": 2912.9,

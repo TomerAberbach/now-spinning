@@ -53,23 +53,30 @@ class GapHold:
         self._held_gap = None
         journal.write(entries.GapDropped(held=held))
 
-    async def settle(self, *, ends_side: bool = False) -> None:
+    async def settle(self, *, run_out: StampedTransition | None = None) -> None:
         """Announces the held gap. Drops it instead where it is presumed a rest."""
         if self.presumed_rest:
             self.drop(held=True)
             return
-        await self.announce(ends_side=ends_side)
+        await self.announce(run_out=run_out)
 
-    async def announce(self, *, ends_side: bool = False) -> None:
-        """Announces the held gap, whatever it was presumed to be."""
+    async def announce(self, *, run_out: StampedTransition | None = None) -> None:
+        """Announces the held gap, whatever it was presumed to be.
+
+        A gap that led into ``run_out`` ended the side, and the record where
+        the run-out did."""
         held_gap, self._held_gap = self._held_gap, None
         if held_gap is None:
             return
         resume = held_gap.resume if isinstance(held_gap, _Arbitrating) else None
         journal.write(entries.GapSettled(with_resume=resume is not None))
         stamped = held_gap.stamped
-        if ends_side:
-            stamped = replace(stamped, side_ended=True)
+        if run_out is not None:
+            stamped = replace(
+                stamped,
+                side_ended=run_out.side_ended,
+                record_ended=run_out.record_ended,
+            )
         await self._playback_reporter.emit(stamped)
         if resume is not None:
             await self._playback_reporter.emit(resume)

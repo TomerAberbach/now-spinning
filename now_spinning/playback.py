@@ -119,6 +119,7 @@ class TrackEnded(PlaybackEvent):
     type: ClassVar[str] = "track_ended"
 
     side_ended: bool = False
+    record_ended: bool = False
 
 
 @dataclass(frozen=True)

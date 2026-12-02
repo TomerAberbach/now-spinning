@@ -223,8 +223,10 @@ def _dispatched(event: PlaybackEvent) -> entries.Entry:
                 track_title=now_playing.track.title,
                 corrects=corrects,
             )
-        case TrackEnded(side_ended=side_ended):
-            return entries.EventTrackEnded(at=at, side_ended=side_ended)
+        case TrackEnded(side_ended=side_ended, record_ended=record_ended):
+            return entries.EventTrackEnded(
+                at=at, side_ended=side_ended, record_ended=record_ended
+            )
         case PlaybackEnded(ending=ending):
             return _ending_dispatched(at, ending)
         case _:

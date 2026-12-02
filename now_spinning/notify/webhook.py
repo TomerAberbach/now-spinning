@@ -120,8 +120,11 @@ def _event_object(event: PlaybackEvent) -> dict[str, Any]:
             body |= _now_playing_object(event.now_playing)
             if event.corrects:
                 body["corrects"] = True
-        case TrackEnded(side_ended=True):
-            body["side_ended"] = True
+        case TrackEnded():
+            if event.side_ended:
+                body["side_ended"] = True
+            if event.record_ended:
+                body["record_ended"] = True
         case PlaybackEnded():
             body |= _ending_object(event.ending)
         case _:

@@ -20,6 +20,7 @@ from now_spinning.playback import (
     ReleaseInfo,
     SideEnded,
     SuggestedRelease,
+    TrackEnded,
     TrackIdentified,
     TrackInfo,
 )
@@ -135,6 +136,20 @@ def test_a_record_ending_carries_what_to_play_next() -> None:
             "cover_image": None,
             "shared": ("Cool Jazz", "Jazz"),
         },
+    }
+
+
+def test_the_last_track_of_a_record_ends_the_side_and_the_record() -> None:
+    event = TrackEnded(
+        datetime(2026, 8, 8, 21, 30, tzinfo=UTC), side_ended=True, record_ended=True
+    )
+
+    payload = build_payload(event, None)
+
+    assert payload["event"] == {
+        "type": "track_ended",
+        "side_ended": True,
+        "record_ended": True,
     }
 
 

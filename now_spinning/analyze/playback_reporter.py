@@ -73,15 +73,10 @@ class PlaybackReporter:
                 )
             )
             await self._now_playing_at(occurred_at, stamped.now)
-        elif to_state is TurntableState.SILENCE:
-            await self._report_track_ended(occurred_at, side_ended=stamped.side_ended)
-        elif to_state is TurntableState.RUN_OUT:
-            # The needle reaches the run-out only by playing off the last
-            # track, whatever the playhead says.
-            await self._report_track_ended(occurred_at, side_ended=True)
         else:
-            await self._report_track_ended(occurred_at, side_ended=stamped.side_ended)
-            await self._end_playback(occurred_at, record_ended=stamped.record_ended)
+            await self._report_track_ended(stamped)
+            if to_state not in (TurntableState.SILENCE, TurntableState.RUN_OUT):
+                await self._end_playback(occurred_at, record_ended=stamped.record_ended)
 
     async def begin_after_run_out(self, run_out: StampedTransition) -> None:
         """Music after a settled run-out is another playback, though the
@@ -105,15 +100,17 @@ class PlaybackReporter:
             occurred_at, started_at=started_at, record_ended=record_ended
         )
 
-    async def _report_track_ended(
-        self, occurred_at: datetime, *, side_ended: bool
-    ) -> None:
+    async def _report_track_ended(self, stamped: StampedTransition) -> None:
         if not self._track_open:
             return
         self._track_open = False
-        self._side_closed = self._told if side_ended else None
+        self._side_closed = self._told if stamped.side_ended else None
         await self._event_outlet.dispatch(
-            TrackEnded(occurred_at=occurred_at, side_ended=side_ended)
+            TrackEnded(
+                occurred_at=stamped.occurred_at,
+                side_ended=stamped.side_ended,
+                record_ended=stamped.record_ended,
+            )
         )
 
     async def _report_playback_ended(
@@ -136,7 +133,10 @@ class PlaybackReporter:
             transition=transition,
             now=now,
             occurred_at=self._wall_clock(),
-            side_ended=self._playhead.at_end_of_side(now=now),
+            # The needle reaches the run-out only by playing off the last
+            # track, whatever the playhead says.
+            side_ended=transition.to_state is TurntableState.RUN_OUT
+            or self._playhead.at_end_of_side(now=now),
             record_ended=self._playhead.at_end_of_record(now=now),
         )
 

@@ -569,7 +569,7 @@ class AlbumSession:
     async def _settle_run_out(self, run_out_transition: StampedTransition) -> None:
         # The gap ended the side whatever the playhead said when the silence
         # began: a duration running long leaves the playhead short of the end.
-        await self._gap_hold.settle(ends_side=True)
+        await self._gap_hold.settle(run_out=run_out_transition)
         await self._playback_reporter.emit(run_out_transition)
         self._duration_observer.discard()
 

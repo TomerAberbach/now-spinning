@@ -79,6 +79,27 @@ def test_an_optional_field_the_writer_left_off_parses_as_none(tmp_path: Path) ->
     ]
 
 
+def test_a_track_ended_without_record_ended_parses_as_not_ending_it(
+    tmp_path: Path,
+) -> None:
+    path = a_file(
+        tmp_path / "s.jsonl",
+        {
+            "seq": 1,
+            "t": 0.5,
+            "kind": "event.track_ended",
+            "at": "2026-08-08T21:30:00+00:00",
+            "side_ended": True,
+        },
+    )
+
+    assert [line.entry for line in lines(path)] == [
+        entries.EventTrackEnded(
+            at="2026-08-08T21:30:00+00:00", side_ended=True, record_ended=False
+        )
+    ]
+
+
 def a_file(path: Path, *raws: dict[str, Any]) -> Path:
     path.write_text("\n".join(json.dumps(raw) for raw in raws) + "\n")
     return path

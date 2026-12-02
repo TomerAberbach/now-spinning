@@ -412,7 +412,7 @@ is skipped for the pass, and `work.pass_failed` is the pass itself stopping.
 | ------------------------ | ----- | ----------------------------------------------------------- |
 | `event.dispatched`       | info  | `event`, `at`                                               |
 | `event.track_identified` | info  | `at`, `track_position`, `track_title`, `corrects`           |
-| `event.track_ended`      | info  | `at`, `side_ended`                                          |
+| `event.track_ended`      | info  | `at`, `side_ended`, `record_ended`                          |
 | `event.playback_ended`   | info  | `at`, `record_ended`, `suggestion_release_id`, `fact_shape` |
 | `sink.failed`            | error | `sink`, `phase`, `error`, `traceback`                       |
 
