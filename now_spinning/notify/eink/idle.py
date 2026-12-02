@@ -51,7 +51,7 @@ from .screen import (
     MostPlayedScreen,
     OriginsScreen,
     TraceScreen,
-    is_end_of_record,
+    has_suggestion,
     is_idle,
 )
 
@@ -107,8 +107,8 @@ class IdleScreens:
     ) -> Drawable:
         """The slots but those in ``without`` are tried in rotation order from
         ``first``, passing over a screen too sparse to read. Where no slot has
-        a screen left, an end of record is painted again and anything else
-        gives way to a blank.
+        a screen left, a screen with a suggestion is painted again and
+        anything else gives way to a blank.
 
         Raises :class:`UndrawableScreen` for the first slot whose screen
         cannot be built."""
@@ -119,7 +119,7 @@ class IdleScreens:
         if screen is not None:
             return screen
         if showing is not None and (
-            is_end_of_record(showing)
+            has_suggestion(showing)
             or (
                 is_idle(showing)
                 and not is_sparse(showing)

@@ -19,7 +19,8 @@ A screen is what should be shown. Every playback event selects one.
 track number (`SIDE A · TRACK 2`). Below that are the track's title, the artist
 and the record. A progress bar with the track's running time fills as the track
 plays, where the track has a known duration. The last line, `UP NEXT`, is the
-next track on the same side, and reads `End of side` on the side's last track.
+next track on the same side. It reads `End of side` on the side's last track,
+and `End of record` on the record's.
 
 **A status** screen is a headline under an icon, with up to three lines under
 it.
@@ -30,8 +31,9 @@ it.
   the track. It contains the last identified track, tagged `LAST`, where one
   played earlier in this playback.
 - *End of side*: shown when a side plays out. It contains the last track tagged
-  `LAST`, the record to put on next tagged `NEXT?` where suggestions are on and
-  the record ended, and the fact where facts are on.
+  `LAST`, and the fact where facts are on.
+- *End of record*: shown when a record ends. It contains what *End of side*
+  does, and the record to put on next tagged `NEXT?` where suggestions are on.
 
 **The idle screens** are what the panel shows between records, described under
 [the idle rotation](#the-idle-rotation).
@@ -44,19 +46,20 @@ card, so the panel does not flicker through a status at every track boundary.
 
 ### Which event shows which screen
 
-| Event                                  | Screen                                                                                                                                                                   |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `playback_started`                     | Needle down.                                                                                                                                                             |
-| `track_started`                        | Held. Falls back to *Playing* after 60 s unless the track is identified first.                                                                                           |
-| `track_identified`                     | The card.                                                                                                                                                                |
-| `track_ended`                          | Held. A bar within 5% of its end is painted full, because the playhead stops where the gap began, seconds short of the track's duration.                                 |
-| `track_ended` with `side_ended`        | Held. Falls back to a bare *End of side* after 25 s, though the `playback_ended` behind it, with the fact and the suggestion, arrives sooner when the lookups are quick. |
-| `playback_ended`, needle lifted        | The idle rotation, back where the record interrupted it.                                                                                                                 |
-| `playback_ended`, side or record ended | *End of side*, with the fact and the suggestion.                                                                                                                         |
+| Event                           | Screen                                                                                                                                                                                                            |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `playback_started`              | Needle down.                                                                                                                                                                                                      |
+| `track_started`                 | Held. Falls back to *Playing* after 60 s unless the track is identified first.                                                                                                                                    |
+| `track_identified`              | The card.                                                                                                                                                                                                         |
+| `track_ended`                   | Held. A bar within 5% of its end is painted full, because the playhead stops where the gap began, seconds short of the track's duration.                                                                          |
+| `track_ended` with `side_ended` | Held. Falls back to a bare *End of side*, or *End of record* with `record_ended`, after 25 s, though the `playback_ended` behind it, with the fact and the suggestion, arrives sooner when the lookups are quick. |
+| `playback_ended`, needle lifted | The idle rotation, back where the record interrupted it.                                                                                                                                                          |
+| `playback_ended`, side ended    | *End of side*, with the fact.                                                                                                                                                                                     |
+| `playback_ended`, record ended  | *End of record*, with the fact and the suggestion.                                                                                                                                                                |
 
 ### Standing screens
 
-An *End of side* stands for 2 minutes, or 3 hours when it ends the record and
+An *End of side* or *End of record* stands for 2 minutes, or 3 hours when it
 contains a suggestion, because acting on it means finding the record. A lift
 arriving inside that time leaves it up. Any other screen replaces it at once.
 When the time elapses the idle rotation takes over.
@@ -66,9 +69,12 @@ stateDiagram-v2
     direction LR
     card --> held: track_ended
     held --> card: track_identified
-    held --> end_of_side: playback_ended
+    held --> end_of_side: playback_ended, side ended
+    held --> end_of_record: playback_ended, record ended
     end_of_side --> idle: standing elapsed
     end_of_side --> needle_down: playback_started
+    end_of_record --> idle: standing elapsed
+    end_of_record --> needle_down: playback_started
     idle --> idle: 3 h elapsed
     idle --> needle_down: playback_started
 ```
@@ -211,8 +217,8 @@ and so is one with fewer than four items to show: days with a record on, tracks
 heard, hours or decades listened to, arcs, records played, genre bands or ranked
 records. The distance and origins screens are shown however little they hold,
 because a distance is one number and few records credit four companies. Where
-every screen is passed over, an end of record is painted again and anything else
-gives way to a blank.
+every screen is passed over, an end of record with a suggestion is painted again
+and anything else gives way to a blank.
 
 A screen that cannot be built or rendered is passed over too, and the journal
 records it once until the screen is drawn again. Where that leaves no screen to

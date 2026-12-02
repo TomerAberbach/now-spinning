@@ -124,5 +124,5 @@ _SELFTEST_CARD_SCREEN = CardScreen(
     side="A",
     number="1",
     progress=TrackProgress(90_000, 240_000),
-    next_track="Set [eink] driver to match your panel",
+    up_next="Set [eink] driver to match your panel",
 )

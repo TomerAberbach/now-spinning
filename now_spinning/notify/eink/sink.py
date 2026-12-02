@@ -651,10 +651,10 @@ class PanelUnavailable(RuntimeError):
 
 
 def _supersedes(newer: Screen, older: Screen) -> bool:
-    """Only a status replacing the same kind of status, which is how a record
-    ends: a bare side ending, then the same screen with the record to play
-    next. A blank never supersedes, or a prompt lift would take the end of
-    side down before anyone read it."""
+    """Only a status replacing the same kind of status, which is how a side or a
+    record ends: a bare ending, then the same screen with its fact or
+    suggestion. A blank never supersedes, or a prompt lift would take the
+    ending down before anyone read it."""
     if isinstance(older, HeldScreen) and older.fallback_screen is not None:
         older = older.fallback_screen
     return (

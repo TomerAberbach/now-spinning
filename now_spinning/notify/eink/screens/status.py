@@ -79,6 +79,8 @@ def headline(kind: StatusKind, rng: random.Random) -> str:
             return "Playing"
         case StatusKind.END_OF_SIDE:
             return "End of side"
+        case StatusKind.END_OF_RECORD:
+            return "End of record"
 
 
 NEEDLE_DOWN_VERBS = (

@@ -1624,12 +1624,12 @@ def _raising(error: Exception) -> Callable[..., Any]:
     return fail
 
 
-async def test_a_side_ending_waits_for_the_ending_a_run_out_puts_behind_it() -> None:
+async def test_a_record_running_out_waits_for_the_ending_put_behind_it() -> None:
     panel = FakePanel()
     clock = fakes.Clock()
     sink = sink_with(panel, policy=replace(POLICY, side_ending_grace_s=25), clock=clock)
 
-    await show(sink, identified_event(), side_ran_out())
+    await show(sink, identified_event(), record_ran_out())
     assert len(panel.full) == 1
 
     clock.advance(12)
@@ -1639,13 +1639,13 @@ async def test_a_side_ending_waits_for_the_ending_a_run_out_puts_behind_it() -> 
     assert shown_status_screen(sink).suggestion_line == SUGGESTION_LINE
 
 
-async def test_the_end_of_side_screen_is_painted_once_rather_than_twice() -> None:
+async def test_the_end_of_a_record_is_painted_once_rather_than_twice() -> None:
     panel = FakePanel()
     sink = sink_with(panel)
 
     await sink.handle(identified_event())
     await sink.step()
-    await sink.handle(side_ran_out())
+    await sink.handle(record_ran_out())
     await sink.handle(_suggested())
     await sink.step()
 
@@ -2553,24 +2553,39 @@ CHET_BAKER_SINGS = ReleaseInfo(
 
 
 @pytest.mark.parametrize(
-    "playback_ended,suggestion,fact",
+    "playback_ended,kind,suggestion,fact",
     [
-        (_suggested(), SUGGESTION_LINE, None),
-        (_with_fact(FACT_TEXT), None, FACT_TEXT),
-        (_finished_with_a_fact(), SUGGESTION_LINE, FACT_TEXT),
+        (_suggested(), StatusKind.END_OF_RECORD, SUGGESTION_LINE, None),
+        (_with_fact(FACT_TEXT), StatusKind.END_OF_SIDE, None, FACT_TEXT),
+        (
+            fakes.ended_playback(
+                datetime.now(UTC), RecordEnded(release=fakes.ENDED_RELEASE, side="B")
+            ),
+            StatusKind.END_OF_RECORD,
+            None,
+            None,
+        ),
+        (
+            _finished_with_a_fact(),
+            StatusKind.END_OF_RECORD,
+            SUGGESTION_LINE,
+            FACT_TEXT,
+        ),
     ],
-    ids=["a_record_to_put_on_next", "a_fact", "both"],
+    ids=["a_record_to_put_on_next", "a_fact", "a_record_ended_alone", "both"],
 )
-async def test_the_end_of_side_screen_shows_what_the_ending_contains(
-    playback_ended: PlaybackEnded, suggestion: ReleaseLine | None, fact: str | None
+async def test_the_screen_of_an_ending_shows_what_the_ending_contains(
+    playback_ended: PlaybackEnded,
+    kind: StatusKind,
+    suggestion: ReleaseLine | None,
+    fact: str | None,
 ) -> None:
     sink = sink_with(FakePanel())
 
-    await show(sink, identified_event(), side_ran_out())
-    await show(sink, playback_ended)
+    await show(sink, identified_event(), playback_ended)
 
     status_screen = shown_status_screen(sink)
-    assert status_screen.kind is StatusKind.END_OF_SIDE
+    assert status_screen.kind is kind
     assert status_screen.last_track_line == _LAST_TRACK_LINE
     assert (status_screen.suggestion_line, status_screen.fact) == (
         suggestion,
@@ -2627,6 +2642,10 @@ async def test_the_journal_says_how_long_a_standing_screen_stands(
 
 def side_ran_out() -> TrackEnded:
     return TrackEnded(occurred_at=datetime.now(UTC), side_ended=True)
+
+
+def record_ran_out() -> TrackEnded:
+    return TrackEnded(occurred_at=datetime.now(UTC), side_ended=True, record_ended=True)
 
 
 async def test_a_failing_panel_is_retried_at_a_bounded_rate_and_journaled_once(
@@ -2844,10 +2863,10 @@ def identified_event(**overrides: Any) -> TrackIdentified:
 @pytest.mark.parametrize(
     "empty_screen",
     [
-        replace(card_screen(), next_track=""),
+        replace(card_screen(), up_next=""),
         StatusScreen(StatusKind.UNIDENTIFIED, LastTrackLine("", "", None)),
     ],
-    ids=["an empty next track", "an empty last played line"],
+    ids=["an empty up next", "an empty last played line"],
 )
 def test_a_screen_with_an_empty_line_still_draws(empty_screen: Drawable) -> None:
     frame = FrameRenderer(480, 320, config=EinkConfig()).frame(empty_screen)

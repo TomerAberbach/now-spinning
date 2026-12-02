@@ -12,9 +12,9 @@ from .screen import (
     Screen,
     StatusScreen,
     bar,
-    is_end_of_record,
-    is_end_of_side,
+    has_suggestion,
     is_idle,
+    is_played_out,
 )
 
 S = TypeVar("S", bound=Screen)
@@ -35,11 +35,12 @@ class RefreshPolicy:
     unidentified_grace_s: float = 60
     side_ending_grace_s: float = 25
     """The turntable takes about twelve seconds to go from run-out to idle, and the
-    playback ending that fills the end-of-side screen in arrives only then."""
+    playback ending that fills the screen in arrives only then."""
     end_of_side_standing_s: float = 120
+    """Also how long an end of record without a suggestion stands."""
     idle_interval_s: float = 3 * 3600
-    """How long an end of record or an idle screen stands before the idle rotation moves
-    on."""
+    """How long an end of record with a suggestion or an idle screen stands before the
+    idle rotation moves on."""
     seen_fraction: float = 0.5
     """The share of ``idle_interval_s`` an idle screen stands before a record put on
     counts it as seen, so the rotation moves on past it rather than showing it again."""
@@ -333,9 +334,9 @@ class PanelState:
         painted = self.painted
         if painted is None:
             return None
-        if is_end_of_record(painted.screen):
+        if has_suggestion(painted.screen):
             return painted.at + policy.idle_interval_s
-        if is_end_of_side(painted.screen):
+        if is_played_out(painted.screen):
             return painted.at + policy.end_of_side_standing_s
         return None
 
@@ -417,7 +418,7 @@ def _bar_grew(screen: Drawable, shown_screen: Drawable) -> bool:
 
 
 def _grace_s(policy: RefreshPolicy, screen: StatusScreen) -> float:
-    if is_end_of_side(screen):
+    if is_played_out(screen):
         return policy.side_ending_grace_s
     return policy.unidentified_grace_s
 

@@ -25,9 +25,7 @@ def draw_card(
     baseline = H - typesetter.sp(4)
     next_font = typesetter.font(SERIF_TEXT, NEXT_SIZES[0])
     bottom = baseline - typesetter.text_h(next_font) - typesetter.sp(1)
-    _draw_next_track(
-        typesetter, draw, card_screen.next_track, margin, W - margin, baseline
-    )
+    _draw_up_next(typesetter, draw, card_screen.up_next, margin, W - margin, baseline)
     if card_screen.progress is not None:
         progress_box = _draw_progress(
             typesetter,
@@ -83,19 +81,18 @@ def header_text(card_screen: CardScreen) -> str:
     return " · ".join(parts)
 
 
-def _draw_next_track(
+def _draw_up_next(
     typesetter: Typesetter,
     draw: ImageDraw,
-    next_track: str | None,
+    up_next: str,
     left: int,
     right: int,
     bottom: int,
 ) -> None:
     label_font = typesetter.font(MONO, 0.035)
     label_w = typesetter.tracked_w("UP NEXT", label_font, 4)
-    text = "End of side" if next_track is None else next_track
     (text,), next_font, _ = typesetter.fit_line(
-        text,
+        up_next,
         SERIF_TEXT,
         NEXT_SIZES,
         right - left - round(label_w) - typesetter.sp(3),

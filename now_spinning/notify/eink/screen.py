@@ -251,8 +251,8 @@ class CardScreen:
     """"" on a tracklist numbered straight through"""
     number: str
     progress: TrackProgress | None
-    next_track: str | None
-    """None: the side ends with this track."""
+    up_next: str
+    """The next track on the side, or what ends with this one."""
 
 
 IdleDrawable = (
@@ -278,10 +278,11 @@ def screen_for(event: PlaybackEvent, last_track_line: LastTrackLine | None) -> S
             return _card(event.now_playing)
         case TrackStarted():
             return HeldScreen(StatusScreen(StatusKind.UNIDENTIFIED, last_track_line))
-        case TrackEnded(side_ended=True):
+        case TrackEnded(side_ended=True, record_ended=record_ended):
             # Held for the playback ending behind it, which arrives when the
             # run-out ends, with the fact and the suggestion.
-            return HeldScreen(StatusScreen(StatusKind.END_OF_SIDE, last_track_line))
+            kind = StatusKind.END_OF_RECORD if record_ended else StatusKind.END_OF_SIDE
+            return HeldScreen(StatusScreen(kind, last_track_line))
         case TrackEnded():
             return HeldScreen()
         case PlaybackStarted():
@@ -294,7 +295,7 @@ def screen_for(event: PlaybackEvent, last_track_line: LastTrackLine | None) -> S
             )
         case PlaybackEnded(ending=RecordEnded(fact=fact, suggestion=suggestion)):
             return StatusScreen(
-                StatusKind.END_OF_SIDE,
+                StatusKind.END_OF_RECORD,
                 last_track_line,
                 suggestion_line=(
                     None if suggestion is None else suggested_line(suggestion)
@@ -314,13 +315,15 @@ def _text(fact: Fact | None) -> str | None:
     return None if fact is None else fact.text
 
 
-def is_end_of_side(screen: Screen | None) -> TypeGuard[StatusScreen]:
-    return isinstance(screen, StatusScreen) and screen.kind is StatusKind.END_OF_SIDE
+def is_played_out(screen: Screen) -> bool:
+    return isinstance(screen, StatusScreen) and screen.kind in (
+        StatusKind.END_OF_SIDE,
+        StatusKind.END_OF_RECORD,
+    )
 
 
-def is_end_of_record(screen: Screen | None) -> bool:
-    """An end of side that asks for the next record."""
-    return is_end_of_side(screen) and screen.suggestion_line is not None
+def has_suggestion(screen: Screen) -> bool:
+    return isinstance(screen, StatusScreen) and screen.suggestion_line is not None
 
 
 def is_idle(screen: Screen | None) -> TypeGuard[IdleDrawable]:
@@ -330,6 +333,7 @@ def is_idle(screen: Screen | None) -> TypeGuard[IdleDrawable]:
 class StatusKind(StrEnum):
     NEEDLE_DOWN = "needle_down"
     END_OF_SIDE = "end_of_side"
+    END_OF_RECORD = "end_of_record"
     UNIDENTIFIED = "unidentified"
 
 
@@ -387,7 +391,7 @@ def _card(snapshot: NowPlayingSnapshot) -> CardScreen:
         progress=TrackProgress(snapshot.play_offset_ms, track.duration_ms)
         if track.duration_ms
         else None,
-        next_track=_next_track_title(snapshot, track.side),
+        up_next=_up_next(snapshot),
     )
 
 
@@ -395,10 +399,12 @@ def bar(screen: Screen) -> TrackProgress | None:
     return screen.progress if isinstance(screen, CardScreen) else None
 
 
-def _next_track_title(snapshot: NowPlayingSnapshot, side: str) -> str | None:
+def _up_next(snapshot: NowPlayingSnapshot) -> str:
     next_track = snapshot.next_track
-    if next_track is None or next_track.side != side:
-        return None
+    if next_track is None:
+        return "End of record"
+    if next_track.side != snapshot.track.side:
+        return "End of side"
     return next_track.title
 
 

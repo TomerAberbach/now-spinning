@@ -37,6 +37,8 @@ export const screenName = (screen: string): string => {
       return `Needle down`
     case `status:end_of_side`:
       return `End of side`
+    case `status:end_of_record`:
+      return `End of record`
     case `status:unidentified`:
       return `Not identified`
     default:

@@ -49,15 +49,16 @@ def card_screen(
         side="A",
         number="2",
         progress=TrackProgress(elapsed_ms, duration_ms) if duration_ms else None,
-        next_track=None,
+        up_next="End of record",
     )
     return CardScreen(**{**fields, **overrides})
 
 
 POLICY = RefreshPolicy(min_progress_refresh_s=30)
 END_OF_SIDE_SCREEN = StatusScreen(StatusKind.END_OF_SIDE)
+END_OF_RECORD_SCREEN = StatusScreen(StatusKind.END_OF_RECORD)
 SUGGESTION_SCREEN = StatusScreen(
-    StatusKind.END_OF_SIDE,
+    StatusKind.END_OF_RECORD,
     suggestion_line=ReleaseLine(artist="Chet Baker", title="Sings"),
 )
 UNIDENTIFIED_SCREEN = StatusScreen(StatusKind.UNIDENTIFIED)
@@ -131,9 +132,10 @@ def test_a_forced_paint_is_full_even_where_nothing_changed() -> None:
     "standing_screen,standing_s",
     [
         (END_OF_SIDE_SCREEN, POLICY.end_of_side_standing_s),
+        (END_OF_RECORD_SCREEN, POLICY.end_of_side_standing_s),
         (SUGGESTION_SCREEN, POLICY.idle_interval_s),
     ],
-    ids=["end of side", "end of record"],
+    ids=["end of side", "end of record", "end of record with a suggestion"],
 )
 def test_a_standing_screen_stands_until_its_standing_time_elapses(
     standing_screen: StatusScreen, standing_s: float
@@ -293,7 +295,7 @@ def test_a_held_screen_is_painted_on_its_own_grace(
         (SUGGESTION_SCREEN, POLICY.idle_interval_s),
         (LISTENING_SCREEN, POLICY.idle_interval_s),
     ],
-    ids=["end of side", "end of record", "an idle screen"],
+    ids=["end of side", "end of record with a suggestion", "an idle screen"],
 )
 def test_the_idle_rotation_moves_on_when_a_screen_has_stood_its_time(
     screen: Drawable, standing_s: float
@@ -589,7 +591,7 @@ def test_a_paint_that_succeeded_ends_the_failure_streak() -> None:
         (SUGGESTION_SCREEN, IdleSlot.LISTENING),
         (card_screen(), IdleSlot.LISTENING),
     ],
-    ids=["idle", "end of side", "end of record", "card"],
+    ids=["idle", "end of side", "end of record with a suggestion", "card"],
 )
 def test_the_rotation_goes_on_after_the_idle_screen_showing_or_from_its_start(
     screen: Drawable, slot: IdleSlot
