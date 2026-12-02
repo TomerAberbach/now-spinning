@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -222,6 +223,15 @@ def test_an_unowned_record_is_named_until_the_next_attempt() -> None:
 
     assert asked.audio.not_in_collection == Unowned("Sault", "Wildfires")
     assert again.audio.not_in_collection is None
+
+
+def test_a_failed_late_attempt_leaves_the_track_shown_as_given_up_on() -> None:
+    gave_up = after(after(LiveState(), UNOWNED), entries.IdentifyGaveUp(attempts=6))
+
+    asked_late = after(gave_up, replace(ASKED_AGAIN, late=True))
+    failed = after(asked_late, entries.IdentifyUnrecognized(attempt=7))
+
+    assert failed == gave_up
 
 
 def test_an_unowned_record_is_still_named_after_the_attempts_run_out() -> None:

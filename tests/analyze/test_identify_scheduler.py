@@ -14,6 +14,7 @@ from now_spinning.analyze.identify_scheduler import (
     IdentifyScheduler,
     NextAttempt,
     PendingIdentify,
+    Rejection,
     ScheduleReason,
     Unidentified,
 )
@@ -150,7 +151,7 @@ async def test_a_rejected_answer_keeps_the_attempts_moving() -> None:
     scheduler = build_scheduler()
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
 
-    rejection = scheduler.rejected(now=20.0)
+    rejection = scheduler.rejected(now=20.0, tracking=True)
 
     assert rejection == NextAttempt(attempts=1)
     assert scheduled(scheduler).due > 20.0
@@ -161,27 +162,66 @@ async def test_using_every_attempt_gives_up() -> None:
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
     spent = Config().identify.max_attempts
     for _ in range(spent - 1):
-        scheduler.rejected(now=20.0)
+        scheduler.rejected(now=20.0, tracking=True)
 
-    assert scheduler.rejected(now=20.0) == GaveUp()
+    assert scheduler.rejected(now=20.0, tracking=True) == GaveUp()
     assert scheduler.pending_identify is None
+
+
+async def test_an_untracked_track_given_up_on_is_asked_about_late() -> None:
+    scheduler = build_scheduler()
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+
+    assert _give_up_untracked(scheduler) == GaveUp()
+
+    assert scheduled(scheduler).due == 100.0 + 75.0
+
+
+async def test_late_attempts_run_out_without_giving_up_again() -> None:
+    scheduler = build_scheduler()
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    _give_up_untracked(scheduler)
+
+    rejections = [
+        scheduler.rejected(now, tracking=False) for now in (175.0, 250.0, 325.0)
+    ]
+
+    assert rejections == [None, None, None]
+    assert scheduler.idle
+
+
+async def test_a_late_attempt_interrupted_leaves_the_next_track_every_attempt() -> None:
+    scheduler = build_scheduler()
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    _give_up_untracked(scheduler)
+    scheduler.interrupt(ScheduleReason.GAP)
+
+    scheduler.ask_again(200.0, PlayheadAsk.ARBITRATE, tracking=False)
+
+    assert scheduled(scheduler).attempts == 0
+
+
+def _give_up_untracked(scheduler: IdentifyScheduler) -> Rejection | None:
+    for _ in range(Config().identify.max_attempts - 1):
+        scheduler.rejected(100.0, tracking=False)
+    return scheduler.rejected(100.0, tracking=False)
 
 
 async def test_a_rejection_with_nothing_waiting_says_so() -> None:
     scheduler = build_scheduler()
 
-    assert scheduler.rejected(now=20.0) is None
+    assert scheduler.rejected(now=20.0, tracking=True) is None
 
 
 async def test_an_interrupted_identification_resumes_on_what_is_left() -> None:
     scheduler = build_scheduler()
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    scheduler.rejected(now=10.0)
+    scheduler.rejected(now=10.0, tracking=True)
 
     scheduler.interrupt(ScheduleReason.GAP)
     assert scheduler.pending_identify is None
 
-    scheduler.resume_interrupted(50.0)
+    scheduler.resume_interrupted(50.0, tracking=True)
     assert scheduled(scheduler).attempts == 1
     assert scheduled(scheduler).due == 50.0 + Config().audio.min_clip_s
 
@@ -190,7 +230,7 @@ async def test_asking_again_while_idle_schedules() -> None:
     scheduler = build_scheduler()
     assert scheduler.idle
 
-    scheduler.ask_again(10.0, PlayheadAsk.VERIFY)
+    scheduler.ask_again(10.0, PlayheadAsk.VERIFY, tracking=True)
 
     assert not scheduler.idle
     assert scheduled(scheduler).due == 10.0 + Config().audio.min_clip_s
@@ -199,10 +239,10 @@ async def test_asking_again_while_idle_schedules() -> None:
 async def test_an_identification_already_scheduled_keeps_its_schedule() -> None:
     scheduler = build_scheduler()
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    scheduler.rejected(now=10.0)
+    scheduler.rejected(now=10.0, tracking=True)
     before = scheduled(scheduler)
 
-    scheduler.ask_again(50.0, PlayheadAsk.VERIFY)
+    scheduler.ask_again(50.0, PlayheadAsk.VERIFY, tracking=True)
 
     assert scheduled(scheduler) == before
 
@@ -228,17 +268,17 @@ async def test_an_interrupted_call_counts_its_attempt() -> None:
 
     scheduler.interrupt(ScheduleReason.GAP)
 
-    scheduler.resume_interrupted(15.0)
+    scheduler.resume_interrupted(15.0, tracking=True)
     assert scheduled(scheduler).attempts == 1
 
 
 async def test_asking_after_an_interrupt_asks_on_the_attempts_left() -> None:
     scheduler = build_scheduler()
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    scheduler.rejected(now=10.0)
+    scheduler.rejected(now=10.0, tracking=True)
     scheduler.interrupt(ScheduleReason.GAP)
 
-    scheduler.ask_again(50.0, PlayheadAsk.VERIFY)
+    scheduler.ask_again(50.0, PlayheadAsk.VERIFY, tracking=True)
 
     assert scheduled(scheduler).attempts == 1
 
@@ -247,7 +287,7 @@ async def test_resuming_with_no_attempts_left_gives_up() -> None:
     scheduler = build_scheduler()
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
     for _ in range(Config().identify.max_attempts - 1):
-        scheduler.rejected(now=10.0)
+        scheduler.rejected(now=10.0, tracking=True)
     scheduler.submit(
         12.0,
         music_since=0.0,
@@ -256,8 +296,26 @@ async def test_resuming_with_no_attempts_left_gives_up() -> None:
     )
     scheduler.interrupt(ScheduleReason.GAP)
 
-    assert scheduler.resume_interrupted(50.0) == GaveUp()
+    assert scheduler.resume_interrupted(50.0, tracking=True) == GaveUp()
     assert scheduler.idle
+
+
+async def test_resuming_untracked_with_no_attempts_left_is_asked_about_late() -> None:
+    scheduler = build_scheduler()
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    for _ in range(Config().identify.max_attempts - 1):
+        scheduler.rejected(10.0, tracking=False)
+    scheduler.submit(
+        12.0,
+        music_since=0.0,
+        preferred_track_ref=None,
+        attempt=scheduled(scheduler).attempts,
+    )
+    scheduler.interrupt(ScheduleReason.GAP)
+
+    assert scheduler.resume_interrupted(50.0, tracking=False) == GaveUp()
+
+    assert scheduled(scheduler).due == 50.0 + 75.0
 
 
 def _schedule(scheduler: IdentifyScheduler) -> None:
@@ -286,7 +344,7 @@ async def test_an_interrupted_identification_discarded_is_not_resumed(
 
     discard(scheduler)
     scheduler.stop_asking()
-    scheduler.resume_interrupted(50.0)
+    scheduler.resume_interrupted(50.0, tracking=True)
 
     assert scheduler.idle
 

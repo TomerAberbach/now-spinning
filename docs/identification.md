@@ -23,6 +23,7 @@ out.
 | A resume with a question | `min_clip_s` after the music returns                      |
 | An overrun               | `min_clip_s` past the track's expected end                |
 | A failed attempt         | Later, each wait longer than the last                     |
+| A track given up on      | 75 s later, where nothing is tracked, up to three times   |
 | A refusal                | After the wait the service asks for, or ten minutes       |
 
 A resume is music returning after a gap, the silence between two tracks. The
@@ -73,6 +74,7 @@ stateDiagram-v2
     Answered --> GaveUp: no attempts left
     Cancelled --> Due: music resumes, attempts left
     Cancelled --> GaveUp: music resumes, none left
+    GaveUp --> Due: nothing tracked, late attempts left
 ```
 
 - **A gap held while a call is out cancels it.** The clip is from before the
@@ -89,9 +91,16 @@ An answer that arrives after what is playing has changed, because another answer
 was accepted or playback ended, is stale and is discarded. It still counts as an
 attempt.
 
-When the attempts run out the track goes unidentified. The album session's
-journal is settled as unidentified, and any events held for the answer go out as
-they were.
+When the attempts run out the track is given up on. Where nothing is tracked, up
+to three late attempts follow, 75 seconds apart, because a later passage can
+fingerprint where the first minutes did not. A gap drops the late attempts, and
+the music after it gets attempts of its own. An accepted late attempt names the
+track like any other, and a failed one settles nothing.
+
+When the track is given up on, any events held for the answer go out as they
+were. One more failed answer, other than a late attempt's, settles the album
+session's journal as unidentified, unless
+[the side may be the next of the record in the open file](journal.md#where-a-file-divides).
 
 ## Outcomes
 
@@ -211,8 +220,9 @@ tracks keeps it.
 
 - `now_spinning/analyze/identify_scheduler.py`: the schedule, attempts,
   cancellation, the clip's length, the wait between attempts
-  (`_ATTEMPT_SPACING_GROWTH`, `_MAX_ATTEMPT_SPACING_S`) and the two-minute bound
-  on a whole attempt (`_TASK_BACKSTOP_S`)
+  (`_ATTEMPT_SPACING_GROWTH`, `_MAX_ATTEMPT_SPACING_S`), the late attempts
+  (`_LATE_ATTEMPTS`, `_LATE_ATTEMPT_SPACING_S`) and the two-minute bound on a
+  whole attempt (`_TASK_BACKSTOP_S`)
 - `now_spinning/analyze/acceptance.py`: the confidence bar, the credit check
   (`_MIN_CREDIT_AGREEMENT`, `_UNCORROBORATED_CREDIT_AGREEMENT`) and the reach
   check

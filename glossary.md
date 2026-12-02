@@ -79,6 +79,8 @@ the "Avoid" column is banned for that concept everywhere.
 | **Identify answer**     | What the scheduler concludes: identified (with readings) or unidentified                                                       | Response                    |
 | **Identify scheduler**  | When to ask, and the attempts and cancellations                                                                                | Identify, sched, pause      |
 | **Attempt**             | One call counted against a maximum: an identify's `max_attempts` or a webhook's; `attempt` is its number, `attempts` the count | Try, retry, budget          |
+| **Give up**             | To stop the ordinary attempts on a track once they run out                                                                     | —                           |
+| **Late attempt**        | An attempt on a track already given up on, made while nothing is tracked                                                       | —                           |
 | **Acceptance**          | Whether an answer stands: accepted, not in collection, rejected                                                                | Verdict, validation         |
 | **Held identification** | An identification not in the collection, kept until the collection grows                                                       | Rematch, unmatched          |
 | **Resolver**            | Where identifications meet the collection                                                                                      | —                           |

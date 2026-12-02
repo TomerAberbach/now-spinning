@@ -343,7 +343,8 @@ async def _poll_every_due(under_test: AlbumSessionUnderTest) -> list[float]:
             break
         attempted.append(scheduled.due)
         await poll_identify(under_test, scheduled.due)
-    assert under_test.identify_scheduler.pending_identify is None
+    pending_identify = under_test.identify_scheduler.pending_identify
+    assert pending_identify is None or pending_identify.late
     return attempted
 
 
@@ -560,7 +561,7 @@ async def test_spurious_gap_resumes_the_interrupted_identify_on_its_attempts_lef
 ):
     under_test = await seeded_album_session()
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    under_test.identify_scheduler.rejected(0.0)
+    under_test.identify_scheduler.rejected(0.0, tracking=True)
 
     await gap_at(under_test, now=10.0)
     await resume_at(under_test, now=15.0)
@@ -1361,6 +1362,19 @@ async def test_giving_up_after_an_interrupted_call_stops_asking(
     assert journal.path() == journal_file
 
 
+async def test_a_failed_late_attempt_keeps_the_journal_held(
+    journal_file: Path,
+) -> None:
+    under_test = failing_album_session()
+    await _already_playing(under_test)
+    under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    await _poll_every_due(under_test)
+
+    await poll_identify(under_test, pending_identify(under_test).due)
+
+    assert journal.path() == journal_file
+
+
 async def test_one_more_failed_answer_after_giving_up_splits_the_journal(
     journal_file: Path,
 ) -> None:
@@ -1406,7 +1420,7 @@ async def _given_up_on_a_track(
     under_test = await seeded_album_session(identifier=identifier)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
     for _ in range(under_test.config.identify.max_attempts - 1):
-        under_test.identify_scheduler.rejected(0.0)
+        under_test.identify_scheduler.rejected(0.0, tracking=True)
     under_test.identify_scheduler.submit(
         5.0,
         music_since=0.0,

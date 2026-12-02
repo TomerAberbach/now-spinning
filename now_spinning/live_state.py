@@ -174,6 +174,8 @@ def after(live_state: LiveState, entry: Entry) -> LiveState:
 
 
 def _audio_after(audio: AudioState, entry: Entry) -> AudioState:
+    if _is_late(audio, entry):
+        return audio
     if (progress := _IDENTIFY_PROGRESS.get(type(entry))) is not None:
         return replace(
             audio,
@@ -213,6 +215,24 @@ def _audio_after(audio: AudioState, entry: Entry) -> AudioState:
             return replace(audio, identify=_unanswered(audio.identify))
         case _:
             return audio
+
+
+def _is_late(audio: AudioState, entry: Entry) -> bool:
+    """A late attempt leaves a track shown as given up on, until one is accepted
+    or names a record not in the collection."""
+    match entry:
+        case entries.IdentifyRequest(late=True):
+            return True
+        case (
+            entries.IdentifyBelowMinConfidence()
+            | entries.IdentifyRejectedCredit()
+            | entries.IdentifyRejectedUnreachable()
+            | entries.IdentifyUnrecognized()
+            | entries.IdentifyRefused()
+        ):
+            return audio.identify is IdentifyProgress.GAVE_UP
+        case _:
+            return False
 
 
 def _last_minute(batches: tuple[LevelBatch, ...]) -> tuple[LevelBatch, ...]:

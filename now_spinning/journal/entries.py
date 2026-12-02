@@ -638,6 +638,8 @@ class IdentifyRequest(Entry):
     above_cutoff_db: float | None = None
     """What sat above the filter's cutoff, so a loss near zero beside a high cutoff
     reading is a filter that did not run."""
+    late: bool | None = None
+    """The track was already given up on."""
 
     def message(self) -> str:
         return "Sending a clip to the identifier" + detail(

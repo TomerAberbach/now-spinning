@@ -242,9 +242,13 @@ class AlbumSession:
             else:
                 self._gap_hold.drop()
             await self._settle_gap_unless_arbitrating(
-                self._identify_scheduler.resume_interrupted(now)
+                self._identify_scheduler.resume_interrupted(
+                    now, tracking=self._tracking
+                )
                 if resume_verdict.ask is None
-                else self._identify_scheduler.ask_again(now, resume_verdict.ask)
+                else self._identify_scheduler.ask_again(
+                    now, resume_verdict.ask, tracking=self._tracking
+                )
             )
             return
         if resume_verdict.advanced:
@@ -256,7 +260,9 @@ class AlbumSession:
             self._identify_scheduler.schedule(now, resume_verdict.ask)
         else:
             # A spurious gap the hold already dropped still asks.
-            self._identify_scheduler.ask_again(now, resume_verdict.ask)
+            self._identify_scheduler.ask_again(
+                now, resume_verdict.ask, tracking=self._tracking
+            )
         await self._playback_reporter.report(transition, now)
 
     def _silence_before(self, music_since: float) -> SilenceWindow | None:
@@ -327,7 +333,7 @@ class AlbumSession:
             case Identified():
                 if await self._seed_from(answer, now):
                     return
-                rejection = self._identify_scheduler.rejected(now)
+                rejection = self._reject(now)
             case Unidentified(outcome=Refused() as refused):
                 if self._identify_scheduler.refused(now, refused):
                     await self._gap_hold.settle()
@@ -338,8 +344,15 @@ class AlbumSession:
                     journal.write(
                         entries.IdentifyUnrecognized(attempt=answer.attempt + 1)
                     )
-                rejection = self._identify_scheduler.rejected(now)
+                rejection = self._reject(now)
         await self._settle_gap_unless_arbitrating(rejection)
+
+    def _reject(self, now: float) -> Rejection | None:
+        return self._identify_scheduler.rejected(now, tracking=self._tracking)
+
+    @property
+    def _tracking(self) -> bool:
+        return self._playhead.now_playing is not None
 
     async def _settle_gap_unless_arbitrating(self, rejection: Rejection | None) -> None:
         match rejection:

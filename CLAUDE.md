@@ -463,7 +463,8 @@ scripts/replay-on-pi recordings/<name>.wav      # Replay it on the Pi with real 
 - Identify once per track, then track locally. The playhead advances from the
   tracklist between identifications; a resume in the ambiguous band asks the
   identifier to arbitrate, and an overrun triggers one re-identify per track.
-  Don't add per-block or periodic re-identification
+  Don't add per-block or periodic re-identification. The late attempts are only
+  for a track given up on with nothing tracked
 - Weak acceptance is accepted only onto the tracked track or the next one
   (`analyze/acceptance.py`). Owning the record confirms the release, not the
   track. Keep the constraint on weak acceptance only

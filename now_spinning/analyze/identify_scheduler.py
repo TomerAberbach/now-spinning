@@ -35,6 +35,8 @@ class PendingIdentify:
     clip_from: float | None = None
     """The earliest the clip may begin, on the time base, where the music before
     it belongs to another track."""
+    late: bool = False
+    """The track was already given up on."""
 
 
 class ScheduleReason(StrEnum):
@@ -47,6 +49,7 @@ class ScheduleReason(StrEnum):
     RESUMED = "resumed"
     REFUSED = "refused"
     NEXT_ATTEMPT = "next_attempt"
+    LATE_ATTEMPT = "late_attempt"
 
 
 @dataclass(frozen=True)
@@ -153,9 +156,13 @@ class IdentifyScheduler:
         """Stops asking until the interrupted identification is resumed or
         discarded."""
         self._cancel(reason)
-        self._interrupted_identify, self._pending_identify = (
-            self._pending_identify,
-            None,
+        pending_identify, self._pending_identify = self._pending_identify, None
+        # A late attempt is of a track already given up on, so the music after
+        # the interruption gets attempts of its own.
+        self._interrupted_identify = (
+            None
+            if pending_identify is not None and pending_identify.late
+            else pending_identify
         )
 
     def discard_interrupted(self) -> None:
@@ -182,7 +189,9 @@ class IdentifyScheduler:
         journal.write(entries.OffloadStale(task="identify", reason=reason))
         self._count_attempt(in_flight)
 
-    def ask_again(self, now: float, ask: PlayheadAsk) -> GaveUp | None:
+    def ask_again(
+        self, now: float, ask: PlayheadAsk, *, tracking: bool
+    ) -> GaveUp | None:
         """Schedules ``ask``, and answers ``GaveUp`` where an interrupted
         identification had no attempts left.
 
@@ -191,29 +200,35 @@ class IdentifyScheduler:
         already scheduled keeps its schedule.
         """
         if self._interrupted_identify is not None:
-            return self._resume(now, self._interrupted_identify, ask)
+            return self._resume(now, self._interrupted_identify, ask, tracking=tracking)
         if self.idle:
             self.schedule(now, ask)
         return None
 
-    def resume_interrupted(self, now: float) -> GaveUp | None:
+    def resume_interrupted(self, now: float, *, tracking: bool) -> GaveUp | None:
         """Schedules again on the attempts an interrupted identification had
         left, and answers ``GaveUp`` where it had none."""
         if self._interrupted_identify is None:
             return None
-        return self._resume(now, self._interrupted_identify, ScheduleReason.RESUMED)
+        return self._resume(
+            now,
+            self._interrupted_identify,
+            ScheduleReason.RESUMED,
+            tracking=tracking,
+        )
 
     def _resume(
         self,
         now: float,
         interrupted_identify: PendingIdentify,
         reason: ScheduleReason | PlayheadAsk,
+        *,
+        tracking: bool,
     ) -> GaveUp | None:
         self._interrupted_identify = None
         attempts = interrupted_identify.attempts
         if attempts >= self._identify_config.max_attempts:
-            journal.write(entries.IdentifyGaveUp(attempts=attempts))
-            return GaveUp()
+            return self._give_up(now, attempts, tracking=tracking)
         journal.write(
             entries.IdentifyScheduled(
                 reason=reason, delay_s=self._audio_config.min_clip_s
@@ -339,6 +354,7 @@ class IdentifyScheduler:
                 clamped=measurement.clamped,
                 antialias_loss_db=measurement.antialias_loss_db,
                 above_cutoff_db=measurement.above_cutoff_db,
+                late=attempt >= self._identify_config.max_attempts or None,
             )
         )
 
@@ -399,15 +415,19 @@ class IdentifyScheduler:
         )
         return True
 
-    def rejected(self, now: float) -> Rejection | None:
+    def rejected(self, now: float, *, tracking: bool) -> Rejection | None:
+        """None where nothing is pending, and for a late attempt, whose track was
+        already given up on. ``tracking`` is whether a track is tracked, which
+        late attempts would add nothing to."""
         pending_identify = self._pending_identify
         if pending_identify is None:
             return None
         attempts = pending_identify.attempts + 1
+        if pending_identify.late:
+            self._schedule_late(now, attempts)
+            return None
         if attempts >= self._identify_config.max_attempts:
-            journal.write(entries.IdentifyGaveUp(attempts=attempts))
-            self._pending_identify = None
-            return GaveUp()
+            return self._give_up(now, attempts, tracking=tracking)
         due = now + min(
             self._audio_config.min_clip_s * (1 + _ATTEMPT_SPACING_GROWTH * attempts),
             _MAX_ATTEMPT_SPACING_S,
@@ -419,6 +439,27 @@ class IdentifyScheduler:
             )
         )
         return NextAttempt(attempts=attempts)
+
+    def _give_up(self, now: float, attempts: int, *, tracking: bool) -> GaveUp:
+        journal.write(entries.IdentifyGaveUp(attempts=attempts))
+        if tracking:
+            self._pending_identify = None
+        else:
+            self._schedule_late(now, attempts)
+        return GaveUp()
+
+    def _schedule_late(self, now: float, attempts: int) -> None:
+        if attempts >= self._identify_config.max_attempts + _LATE_ATTEMPTS:
+            self._pending_identify = None
+            return
+        journal.write(
+            entries.IdentifyScheduled(
+                reason=ScheduleReason.LATE_ATTEMPT, delay_s=_LATE_ATTEMPT_SPACING_S
+            )
+        )
+        self._pending_identify = PendingIdentify(
+            due=now + _LATE_ATTEMPT_SPACING_S, attempts=attempts, late=True
+        )
 
 
 def _unreachable(error: BaseException, waited_s: float) -> Unreachable:
@@ -450,3 +491,8 @@ def _answer(
 # keeps a long run of attempts clipping the track at a steady spacing.
 _ATTEMPT_SPACING_GROWTH = 0.5
 _MAX_ATTEMPT_SPACING_S = 45.0
+
+# Spread over the rest of a long track, whose later minutes may fingerprint where
+# the first three did not.
+_LATE_ATTEMPTS = 3
+_LATE_ATTEMPT_SPACING_S = 75.0

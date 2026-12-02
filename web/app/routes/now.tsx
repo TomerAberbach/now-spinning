@@ -229,8 +229,8 @@ const Unnamed = ({ live: { audio } }: { live: LiveState }) => {
         <>
           <h2 className='font-display text-3xl lg:text-4xl'>Not identified</h2>
           <p className='text-muted'>
-            The identifier did not recognize this music. It is asked again at
-            the next track.
+            The identifier did not recognize this music. It is asked again later
+            in the track and at the next one.
           </p>
         </>
       ) : (

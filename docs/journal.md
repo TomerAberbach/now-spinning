@@ -80,14 +80,15 @@ The reason is recorded on `journal.continued` or `journal.split`. The hold
 begins before the needle drop is written, so a file opens on its own drop. A
 side counts as unidentified when its playback ends with the identifier asked and
 nothing identified, or when one more answer fails after the identifier was given
-up on. With nothing tracked, the next gap asks the identifier to arbitrate, and
-an answer there still names the record and settles the hold with the right
-reason. Where the open file holds a record and the side went on within an hour
-of it, only the playback ending counts the side unidentified, because a later
-track can still name it as the next side. A file opened for an unidentified side
-takes its name from a later identification in the same playback. An
-identification in a later playback splits again, as `different_record`. A hold
-still open when the process exits is written into the file it was holding for.
+up on, other than a late attempt. With nothing tracked, the next gap asks the
+identifier to arbitrate, and an answer there still names the record and settles
+the hold with the right reason. Where the open file holds a record and the side
+went on within an hour of it, only the playback ending counts the side
+unidentified, because a later track can still name it as the next side. A file
+opened for an unidentified side takes its name from a later identification in
+the same playback. An identification in a later playback splits again, as
+`different_record`. A hold still open when the process exits is written into the
+file it was holding for.
 
 Held entries stay off the disk until the hold settles, which can take a whole
 side. `now-spinning snapshot` prints the open file as settling now would leave
@@ -281,20 +282,20 @@ lifted.
 
 ### Identification
 
-| Kind                            | Level   | Fields                                                                                                                                                                             |
-| ------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `identify.scheduled`            | debug   | `reason`, `delay_s`                                                                                                                                                                |
-| `identify.request`              | debug   | `attempt`, `seconds`, `clip_start_t`, `clip_end_t`, `bytes`, `rate`, `samples`, `channel_imbalance_db`, `rms_dbfs`, `peak_dbfs`, `clamped`, `antialias_loss_db`, `above_cutoff_db` |
-| `identify.returned`             | debug   | `recognized`, `latency_ms`, `raw`                                                                                                                                                  |
-| `identify.unrecognized`         | info    | `attempt`                                                                                                                                                                          |
-| `identify.refused`              | warning | `code`, `detail`, `cool_off_s`                                                                                                                                                     |
-| `identify.below_min_confidence` | info    | `artist`, `title`, `confidence`, `min_confidence`, `in_collection`, `title_form`                                                                                                   |
-| `identify.not_in_collection`    | info    | `artist`, `title`, `confidence`                                                                                                                                                    |
-| `identify.rejected_credit`      | debug   | `confidence`, `identified`, `credited`, `agreement`, `required`                                                                                                                    |
-| `identify.credit_waived`        | info    | `confidence`, `identified`, `credited`, `title`                                                                                                                                    |
-| `identify.rejected_unreachable` | info    | `confidence`, `reading`, `playhead`                                                                                                                                                |
-| `identify.accepted`             | info    | `release_id`, `artist`, `position`, `title`, `confidence`, `play_offset_ms`, `clip_end_ms`, `medley_part`, `low_confidence`                                                        |
-| `identify.gave_up`              | warning | `attempts`                                                                                                                                                                         |
+| Kind                            | Level   | Fields                                                                                                                                                                                     |
+| ------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `identify.scheduled`            | debug   | `reason`, `delay_s`                                                                                                                                                                        |
+| `identify.request`              | debug   | `attempt`, `seconds`, `clip_start_t`, `clip_end_t`, `bytes`, `rate`, `samples`, `channel_imbalance_db`, `rms_dbfs`, `peak_dbfs`, `clamped`, `antialias_loss_db`, `above_cutoff_db`, `late` |
+| `identify.returned`             | debug   | `recognized`, `latency_ms`, `raw`                                                                                                                                                          |
+| `identify.unrecognized`         | info    | `attempt`                                                                                                                                                                                  |
+| `identify.refused`              | warning | `code`, `detail`, `cool_off_s`                                                                                                                                                             |
+| `identify.below_min_confidence` | info    | `artist`, `title`, `confidence`, `min_confidence`, `in_collection`, `title_form`                                                                                                           |
+| `identify.not_in_collection`    | info    | `artist`, `title`, `confidence`                                                                                                                                                            |
+| `identify.rejected_credit`      | debug   | `confidence`, `identified`, `credited`, `agreement`, `required`                                                                                                                            |
+| `identify.credit_waived`        | info    | `confidence`, `identified`, `credited`, `title`                                                                                                                                            |
+| `identify.rejected_unreachable` | info    | `confidence`, `reading`, `playhead`                                                                                                                                                        |
+| `identify.accepted`             | info    | `release_id`, `artist`, `position`, `title`, `confidence`, `play_offset_ms`, `clip_end_ms`, `medley_part`, `low_confidence`                                                                |
+| `identify.gave_up`              | warning | `attempts`                                                                                                                                                                                 |
 
 Every identify call ends in exactly one outcome entry. `identify.unrecognized`
 and `identify.refused` are outcomes in themselves. An answer that contained an
@@ -303,7 +304,8 @@ identification is followed by one of `identify.accepted`,
 `identify.rejected_credit` or `identify.rejected_unreachable`, and that entry
 records why the answer stood or fell. `identify.accepted` sets `low_confidence`
 where the answer was below the full confidence bar and owning the record
-admitted it. `identify.gave_up` closes a track after its last attempt.
+admitted it. `identify.gave_up` follows a track's last attempt, and the late
+attempts follow it.
 
 `identify.request` records the clip's start and end on the time base, so the
 exact audio the identifier was given can be cut out of a WAV. It also measures
