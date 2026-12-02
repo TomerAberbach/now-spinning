@@ -61,9 +61,38 @@ narrow it.
    it separates a bug that is still live from one already fixed.
    `scripts/discogs <release-id>` shows what a release publishes, and settles
    whether a tracklist or the find was at fault. The release ID is the
-   `release_id` on `identify.accepted` or `playhead.seeded`
+   `release_id` on `identify.accepted` or `playhead.seeded`.
+   Where a track went unidentified and the journal has `identify.clip_saved`
+   entries, `scripts/resend_clips.py` sends those clips to the identifier again.
+   See "Resending a clip"
 6. Report as in "Reporting". Fix nothing unless the arguments or a follow-up ask
    for it
+
+# Resending a clip
+
+Run `scripts/resend_clips.py` on the Pi, which holds the clips, and the keys in
+the install's `.env`. The `path` on `identify.clip_saved` is the clip's file
+name:
+
+```sh
+source scripts/pi-env
+ssh "$pi_host" "cd $pi_install && $pi_python $pi_src/scripts/resend_clips.py clips/<path>"
+```
+
+`clips` is the default `[clips] dir`. The Pi keeps the newest `max_clips`, so a
+clip an old journal names may be gone.
+
+Each clip is sent as it was, each channel alone, and from later starts: about
+six real identify calls. Pick the one or two clips that bear on a finding, and
+ask the user before running it. Read the outcome as evidence, because the
+identifier can answer the same clip differently:
+
+- A clip that identifies as sent suggests the identifier's answer varies
+- A clip that identifies only in a variation suggests a cause in how the clip is
+  made. Expect the same variation to identify other failed clips before
+  proposing a change
+- A clip that identifies in no variation suggests the identifier lacks the
+  passage
 
 # Reading a session
 
@@ -89,7 +118,9 @@ their names suggest:
   `identify.not_in_collection`, `identify.rejected_credit` or
   `identify.rejected_unreachable`. `identify.accepted` sets `low_confidence`
   where an answer below `min_confidence` was admitted on owning the record.
-  `identify.gave_up` closes the track after its last attempt
+  `identify.gave_up` follows the last ordinary attempt. With nothing tracked, up
+  to three late attempts follow it, each scheduled with the reason
+  `late_attempt` and requested with `late` set
 - `event.dispatched` is what the sinks were told, and what the panel or a
   webhook acted on. It can differ from what the turntable concluded. The
   difference is a hold, or the reporter answering `side_ended` from where the
@@ -137,7 +168,8 @@ gap detection on that pressing.
 
 **Wasted identify calls.** Count `identify.request` against `identify.accepted`.
 Look for calls on a track already identified, attempts after the answer was
-already right, and calls spent while the answer could not have been used.
+already right, and calls spent while the answer could not have been used. Late
+attempts on a track with nothing tracked are expected.
 
 **Durations lost.** A `duration.discarded` records why one was discarded. A
 boundary with neither that entry nor `duration.observed` had no span open.

@@ -12,12 +12,16 @@ flowchart TD
     Q --> A[How the audio was measured]
     D --> J["scripts/journal"]
     M --> R["scripts/refind.py and scripts/discogs"]
+    Q --> C[Why a clip failed]
     A --> W["record, then --replay"]
+    C --> S["scripts/resend_clips.py"]
 ```
 
 The journal records every decision and reconstructs everything but the audio. A
-question about the measurement itself, or about what the identifier was given,
-requires a [WAV](https://en.wikipedia.org/wiki/WAV) recorded alongside.
+question about the measurement itself requires a
+[WAV](https://en.wikipedia.org/wiki/WAV) recorded alongside. A question about
+what the identifier was given requires one too, or a
+[saved clip](identification.md#saved-clips) where `[clips]` is on.
 
 ## Reading a journal
 
@@ -109,6 +113,23 @@ which is what constrains a weak acceptance. With no `--config` the defaults
 apply, and with no `--collection` the cache is read from the default cache
 directory.
 
+## Resending a clip
+
+With `[clips]` on, the clip of a failed attempt is saved, and
+`identify.clip_saved` holds its file name. `scripts/resend_clips.py` sends it to
+the identifier again as it was, each channel alone, and from later starts. Run
+it from a directory with a `config.toml` and the `.env` that holds the keys, or
+name the config:
+
+```bash
+uv run python scripts/resend_clips.py clips/<name>.wav
+uv run python scripts/resend_clips.py clips/<name>.wav --config other/config.toml
+```
+
+It prints what each variation is identified as. Every variation is a real call,
+about six for each clip, and the identifier can answer the same clip
+differently.
+
 ## What Discogs serves
 
 `scripts/discogs` prints what the Discogs API serves for a release, as the
@@ -151,7 +172,7 @@ record plays and up to a minute old while the turntable is idle. With
 | `unrecognized`      | The identifier recognized nothing                     |
 | `refused`           | The identifier refused the request                    |
 | `no_answer`         | The call was cancelled, failed or went unanswered     |
-| `gave_up`           | No attempts are left                                  |
+| `gave_up`           | No ordinary attempts are left                         |
 
 `not_in_collection` holds the artist and title of the last answer, where it is
 of no release in the collection, and keeps them when the attempts run out after
@@ -325,6 +346,8 @@ The truth entries are specified in [examples/readme.md](../examples/readme.md).
 - `scripts/refind.py` runs `analyze.resolve.best_resolution` and
   `analyze.acceptance.accept` over `identify.returned` entries, laying what was
   learned about the works over the tracklists the way the process does.
+- `scripts/resend_clips.py` builds each variation with `audio.clips.build_clip`
+  and reads a clip with `audio.failed_clips.read_failed_clip`.
 - `scripts/discogs` calls the Discogs API directly.
 - `scripts/export_example.py` and `now_spinning/example/export.py` derive an
   example. `example/__init__.py` holds the `truth.*` kinds and `StartSource`,
