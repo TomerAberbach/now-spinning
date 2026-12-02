@@ -473,7 +473,7 @@ scripts/replay-on-pi recordings/<name>.wav      # Replay it on the Pi with real 
   track. Keep the constraint on weak acceptance only
 - A find answers every reading an identification could be, one per release, and
   the playhead narrows them. Above the playhead nothing learns a record was in
-  doubt except `at_end_of_side` and `at_end_of_record`, which answer only where
+  doubt except `at_end_of_side` and `on_last_side`, which answer only where
   every reading agrees. `settled` says whether anything may be written down
   against the reading
 - A seeded or learned duration arms the timing model and proves nothing

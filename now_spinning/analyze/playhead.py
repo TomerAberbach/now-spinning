@@ -179,10 +179,14 @@ class _Reading:
     def reached_by(self, reading: Reading) -> bool:
         return _reaches(reading, self.release, self.track)
 
-    def at_end_of_record(self, elapsed_ms: int) -> bool:
-        if not self.at_end_of_side(elapsed_ms):
-            return False
-        return self.track.side == self.release.sides[-1]
+    @property
+    def on_last_side(self) -> bool:
+        track = self.track
+        if not track.side:
+            # A tracklist with no side letters says nothing of where a side
+            # turns, so only its last track is sure to be on the last.
+            return self.release.next_on_side(track) is None
+        return track.side == self.release.sides[-1]
 
     def at_end_of_side(self, elapsed_ms: int) -> bool:
         if self.release.next_on_side(self.track) is not None:
@@ -362,17 +366,14 @@ class Playhead:
         elapsed_ms = anchored.elapsed_ms(now)
         return all(reading.at_end_of_side(elapsed_ms) for reading in anchored.readings)
 
-    def at_end_of_record(self, *, now: float) -> bool:
+    def on_last_side(self) -> bool:
         anchored = self._anchored
         if anchored is None:
             return False
-        elapsed_ms = anchored.elapsed_ms(now)
-        return all(
-            reading.at_end_of_record(elapsed_ms) for reading in anchored.readings
-        )
+        return all(reading.on_last_side for reading in anchored.readings)
 
     def near_track_end(self, *, now: float) -> bool:
-        # Any reading, unlike the two above: this arms a gap rule whose
+        # Any reading, unlike at_end_of_side: this arms a gap rule whose
         # catch a resume still has to prove, and a missed boundary is what
         # keeps the readings from narrowing.
         anchored = self._anchored

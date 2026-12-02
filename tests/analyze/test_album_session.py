@@ -28,7 +28,7 @@ from now_spinning.identify.identification import (
 from now_spinning.journal.reader import of_kind
 from now_spinning.playback import (
     PlaybackEnded,
-    SideEnded,
+    RecordEnded,
     TrackEnded,
     TrackIdentified,
     TrackStarted,
@@ -803,6 +803,29 @@ async def test_run_out_surviving_its_window_is_announced() -> None:
     assert states == ["track_ended"]
 
 
+async def test_an_answer_while_a_run_out_is_held_decides_whether_the_record_ended() -> (
+    None
+):
+    two_sided = replace(
+        RELEASE, tracks=(*RELEASE.tracks, Track(position="B1", title="Three"))
+    )
+    under_test = await seeded_album_session(release=two_sided)
+    await transition_at(
+        under_test, TurntableState.PLAYING, TurntableState.RUN_OUT, now=100.0
+    )
+
+    under_test.playhead.seed(
+        Readings(Reading(release=two_sided, track=two_sided.tracks[2], similarity=0.9)),
+        IDENTIFICATION,
+        now=105.0,
+    )
+    await under_test.album_session.step(112.5)  # past RUN_OUT_SETTLE_S (12)
+
+    (track_ended,) = under_test.sink.received
+    assert isinstance(track_ended, TrackEnded)
+    assert track_ended.record_ended
+
+
 async def test_music_after_a_settled_run_out_is_another_playback() -> None:
     under_test = await seeded_album_session()
     await transition_at(
@@ -822,7 +845,7 @@ async def test_music_after_a_settled_run_out_is_another_playback() -> None:
     ]
     ended = under_test.sink.received[0]
     assert isinstance(ended, PlaybackEnded)
-    assert isinstance(ended.ending, SideEnded)
+    assert isinstance(ended.ending, RecordEnded)
     assert under_test.playhead.now_playing is None
     assert pending_identify(under_test).due == 118.0 + 12.0
 

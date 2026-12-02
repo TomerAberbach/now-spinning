@@ -110,8 +110,6 @@ class HeldRunOut:
 class SettledRunOut:
     """Announced, and the needle is still in it."""
 
-    stamped: StampedTransition
-
 
 class RunOutHold:
     """The run-out the needle is in, from where it reached it to where it left."""
@@ -134,7 +132,7 @@ class RunOutHold:
             now - run_out.stamped.now < RUN_OUT_SETTLE_S
         ):
             return None
-        self._run_out = SettledRunOut(run_out.stamped)
+        self._run_out = SettledRunOut()
         journal.write(entries.RunOutSettled())
         return run_out.stamped
 

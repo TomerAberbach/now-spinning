@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import TracebackType
 from typing import Self
 
@@ -211,8 +211,8 @@ class AlbumSession:
                 if self._gap_hold.holding:
                     await self._resume_from_gap(transition, now)
                 return True
-            case SettledRunOut(stamped=stamped):
-                await self._playback_reporter.begin_after_run_out(stamped)
+            case SettledRunOut():
+                await self._playback_reporter.begin_after_run_out()
             case None:
                 pass
         return False
@@ -566,7 +566,10 @@ class AlbumSession:
         await self._settle_run_out(run_out_transition)
         self._identify_scheduler.abandon(ScheduleReason.RUN_OUT)
 
-    async def _settle_run_out(self, run_out_transition: StampedTransition) -> None:
+    async def _settle_run_out(self, held: StampedTransition) -> None:
+        # An answer applied while the run-out was held may have moved the
+        # playhead, and the ending is told of the track it moved to.
+        run_out_transition = replace(held, record_ended=self._playhead.on_last_side())
         # The gap ended the side whatever the playhead said when the silence
         # began: a duration running long leaves the playhead short of the end.
         await self._gap_hold.settle(run_out=run_out_transition)

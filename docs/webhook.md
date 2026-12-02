@@ -199,11 +199,10 @@ out.
 is true where the side's last track had reached its end when the silence began,
 and after a settled run-out regardless of the playhead, because the needle
 reaches the run-out only by playing off the last track. `record_ended` on a
-`track_ended` is true where the playhead was also at the end of the record, when
-the silence began or, after a settled run-out, when the run-out did. A record
-nothing identified has no tracklist to place the needle in, so only a settled
-run-out ends one of its sides, and its `playback_ended` is then its `type`
-alone.
+`track_ended` is true where the side that ended was the record's last, and the
+`playback_ended` after it agrees. A record nothing identified has no tracklist
+to place the needle in, so only a settled run-out ends one of its sides, and its
+`playback_ended` is then its `type` alone.
 
 ## Delivery
 

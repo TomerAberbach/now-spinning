@@ -43,23 +43,35 @@ def test_last_track_without_a_duration_counts_whole() -> None:
     assert playhead.at_end_of_side(now=10.0)
 
 
-def test_the_end_of_a_first_side_is_not_the_end_of_the_record() -> None:
+def test_a_first_side_of_two_is_not_the_last() -> None:
     playhead = playhead_on(TWO_SIDED, track_index=2)
 
-    assert playhead.at_end_of_side(now=170.0)
-    assert not playhead.at_end_of_record(now=170.0)
+    assert not playhead.on_last_side()
 
 
-def test_the_end_of_the_last_side_is_the_end_of_the_record() -> None:
+def test_the_second_of_two_sides_is_the_last() -> None:
     playhead = playhead_on(TWO_SIDED, track_index=3)
 
-    assert playhead.at_end_of_record(now=170.0)
+    assert playhead.on_last_side()
 
 
-def test_a_record_with_one_side_ends_when_that_side_does() -> None:
+def test_the_only_side_is_the_last() -> None:
     playhead = playhead_on(RELEASE, track_index=2)
 
-    assert playhead.at_end_of_record(now=170.0)
+    assert playhead.on_last_side()
+
+
+def test_without_side_letters_only_the_last_track_is_on_the_last_side() -> None:
+    unlettered = replace(
+        RELEASE,
+        tracks=(
+            Track(position="1", title="One", duration_ms=200_000),
+            Track(position="2", title="Two", duration_ms=200_000),
+        ),
+    )
+
+    assert not playhead_on(unlettered, track_index=1).on_last_side()
+    assert playhead_on(unlettered, track_index=2).on_last_side()
 
 
 def test_a_box_set_ends_on_the_side_its_tracklist_ends_on() -> None:
@@ -73,14 +85,8 @@ def test_a_box_set_ends_on_the_side_its_tracklist_ends_on() -> None:
         ),
     )
 
-    assert not playhead_on(box_set, track_index=1).at_end_of_record(now=170.0)
-    assert playhead_on(box_set, track_index=2).at_end_of_record(now=170.0)
-
-
-def test_mid_side_is_the_end_of_neither() -> None:
-    playhead = playhead_on(TWO_SIDED, track_index=3)
-
-    assert not playhead.at_end_of_record(now=60.0)
+    assert not playhead_on(box_set, track_index=1).on_last_side()
+    assert playhead_on(box_set, track_index=2).on_last_side()
 
 
 def test_seed_adopts_identified_duration_when_discogs_has_none() -> None:
@@ -359,7 +365,7 @@ def test_two_readings_are_unsettled_and_answer_as_the_likeliest() -> None:
     assert snapshot.release.discogs_id == EP.discogs_id
 
 
-def test_the_record_is_over_only_where_every_reading_says_so() -> None:
+def test_the_side_is_the_last_only_where_every_reading_says_so() -> None:
     playhead = Playhead()
     playhead.seed(
         Readings(_at(EP, "A3"), (_at(DELUXE, "B4"),)),
@@ -367,11 +373,10 @@ def test_the_record_is_over_only_where_every_reading_says_so() -> None:
         now=0.0,
     )
 
-    assert playhead.at_end_of_side(now=215.0)
-    assert not playhead.at_end_of_record(now=215.0)
+    assert not playhead.on_last_side()
 
 
-def test_the_record_is_over_where_both_readings_have_run_out() -> None:
+def test_the_side_is_the_last_where_both_readings_say_so() -> None:
     playhead = Playhead()
     playhead.seed(
         Readings(_at(EP, "A3"), (_at(ALBUM, "B4"),)),
@@ -379,7 +384,7 @@ def test_the_record_is_over_where_both_readings_have_run_out() -> None:
         now=0.0,
     )
 
-    assert playhead.at_end_of_record(now=215.0)
+    assert playhead.on_last_side()
 
 
 def test_an_unsettled_resume_asks_for_an_identification() -> None:

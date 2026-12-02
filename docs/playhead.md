@@ -213,14 +213,16 @@ Whether a track ending also ends the side is read where the track ends.
 | A run-out                                  | The side's end on its own, whatever the playhead expected: the needle reaches one only by playing off the last track |
 | Anything, on a record nothing identified   | Nothing. There is no playhead, so neither the side end nor the record end is detected                                |
 
-Whether playback ending also ends the record is read before the playhead is
-reset, since after the reset the record is unknown. The record ends when the
-tracked track is on the record's last side and at the side's end. So a playback
-ending records which endings are a flip and which are a record finished, and a
-sink suggesting what to put on next can tell them apart.
+The record ends when a side ends and the tracked track is on the record's last
+side, however much of that track the playhead counted. On a tracklist with no
+side letters, only the last track is known to be on the last side. After a
+run-out, the side is read once the run-out settles, because an answer may arrive
+while it is held. The playback's ending repeats what the track's ending
+recorded, so a sink suggesting what to put on next can tell a flip from a record
+finished.
 
-With several readings held, the side and the record end only where every reading
-agrees.
+With several readings held, only a run-out ends the side where the readings
+disagree, and the record ends only where every reading is on its last side.
 
 ## Reset
 

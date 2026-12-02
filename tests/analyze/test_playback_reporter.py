@@ -149,6 +149,40 @@ async def test_a_record_is_over_only_where_its_last_side_ran_out(
     assert track_ended(sink).record_ended is expected
 
 
+@pytest.mark.parametrize(
+    "track,expected",
+    [(LAST_TRACK_OF_SIDE, False), (LAST_TRACK_OF_RECORD, True), (None, False)],
+    ids=["side-a-out", "side-b-out", "unknown"],
+)
+async def test_a_run_out_before_the_listed_end_ends_the_record_in_both_events(
+    track: Track | None, expected: bool
+) -> None:
+    playback_reporter, sink = await reporting_from(track)
+
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.RUN_OUT),
+        MID_TRACK_S,
+    )
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.RUN_OUT, TurntableState.STOPPED),
+        TRACK_ALL_BUT_OVER_S,
+    )
+
+    assert track_ended(sink).record_ended is expected
+    assert record_ended(sink) is expected
+
+
+async def test_a_lift_mid_track_on_the_last_side_ends_no_record() -> None:
+    playback_reporter, sink = await reporting_from(LAST_TRACK_OF_RECORD)
+
+    await playback_reporter.report(
+        TurntableTransition(TurntableState.PLAYING, TurntableState.STOPPED), MID_TRACK_S
+    )
+
+    assert not track_ended(sink).record_ended
+    assert ended(sink) == Lifted()
+
+
 async def test_an_observation_is_believed_over_a_playhead_that_has_moved() -> None:
     event_dispatcher, sink = fakes.dispatcher_with_sink()
     playhead = Playhead()
