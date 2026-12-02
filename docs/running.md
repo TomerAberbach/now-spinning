@@ -54,6 +54,7 @@ is read from:
 | `[suggest]`     | Suggesting the next record when a record ends (optional, needs the history)                                                                      | [suggestions.md](suggestions.md)       |
 | `[facts]`       | A fact about the record when a side ends (optional)                                                                                              | [facts.md](facts.md)                   |
 | `[web]`         | The web app and its port (optional)                                                                                                              | [web.md](web.md)                       |
+| `[clips]`       | Saving the clip of each failed identify attempt (optional)                                                                                       | [identification.md](identification.md) |
 | `[journal]`     | The journal files, how many to keep, and the level trace                                                                                         | [journal.md](journal.md)               |
 
 The process validates the config on load, so on a contradiction such as a

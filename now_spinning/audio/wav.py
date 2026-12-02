@@ -30,7 +30,7 @@ class WavAudioSource(AudioSource):
         with wave.open(path, "rb") as wav:
             self.sample_rate = wav.getframerate()
             self.channels = wav.getnchannels()
-            self._data = _read_frames(wav)
+            self._data = read_frames(wav)
         self._total = self._data.shape[0]
         self._loop = loop
         self._clock = clock
@@ -75,7 +75,7 @@ class WavAudioSource(AudioSource):
         return int(elapsed * self.sample_rate)
 
 
-def _read_frames(wav: wave.Wave_read) -> Pcm:
+def read_frames(wav: wave.Wave_read) -> Pcm:
     """Every whole frame, dropping a partial one at the end: a recording cut off by
     a power loss can end partway through a frame."""
     sampwidth = wav.getsampwidth()

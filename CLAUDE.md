@@ -44,7 +44,8 @@ now-spinning
 │   │   ├── wav.py            # The WAV file source, and the writer a recording goes through
 │   │   ├── recorder.py       # A recording on request, beside its journal
 │   │   ├── levels.py         # In-band (300 Hz – 5 kHz) RMS levels
-│   │   └── clips.py          # The PCM excerpt sent for identification
+│   │   ├── clips.py          # The PCM excerpt sent for identification
+│   │   └── failed_clips.py   # The clips of failed attempts, kept to send again
 │   │
 │   ├── analyze/              # The three layers and their peers
 │   │   ├── audio_signal.py   # Layer 1: the source measured, floored and classified
@@ -188,6 +189,7 @@ now-spinning
 │   ├── test                  # pytest, finding fribidi first; the CI gate
 │   ├── journal               # The newest journal on the Pi, as a timeline
 │   ├── read_journal.py       # Print a journal as a timeline
+│   ├── resend_clips.py       # Send saved clips to the identifier again, varied
 │   ├── refind.py             # Re-run the find over a journal's recorded answers
 │   ├── export_example.py     # Turn a journal into an example
 │   ├── suggest.py            # What to put on next, offline
@@ -256,6 +258,7 @@ uv run now-spinning durations-report            # Observed vs Discogs durations
 # Read what happened
 scripts/journal [--list]                        # The newest journal on the Pi, as a timeline
 uv run python scripts/refind.py <journal.jsonl> # Re-run the find over its recorded answers
+uv run python scripts/resend_clips.py <clip>    # Identify a saved clip again, varied
 scripts/discogs <release-id>                    # What the API serves for a release
 
 # Offline analyses

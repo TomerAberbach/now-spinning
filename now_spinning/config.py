@@ -214,6 +214,12 @@ class JournalConfig(_Strict):
         return self.dir if self.enabled and self.levels else None
 
 
+class ClipsConfig(_Strict):
+    enabled: bool = False
+    dir: Path = Path("clips")
+    max_clips: int = Field(default=30, ge=1)
+
+
 class Secrets(BaseSettings):
     model_config = SettingsConfigDict(env_file_encoding="utf-8", extra="ignore")
 
@@ -247,6 +253,7 @@ class Config(_Strict):
     turntable: TurntableConfig = TurntableConfig()
     eink: EinkConfig = EinkConfig()
     journal: JournalConfig = JournalConfig()
+    clips: ClipsConfig = ClipsConfig()
     history: HistoryConfig = HistoryConfig()
     suggest: SuggestConfig = SuggestConfig()
     facts: FactsConfig = FactsConfig()

@@ -680,6 +680,17 @@ class IdentifyUnrecognized(Entry):
 
 
 @dataclass(frozen=True)
+class IdentifyClipSaved(Entry):
+    kind = "identify.clip_saved"
+    log_level = logging.DEBUG
+    attempt: int
+    path: str
+
+    def message(self) -> str:
+        return "Saved a clip that failed" + detail(attempt=self.attempt, path=self.path)
+
+
+@dataclass(frozen=True)
 class IdentifyBelowMinConfidence(Entry):
     kind = "identify.below_min_confidence"
     artist: str

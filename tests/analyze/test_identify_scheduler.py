@@ -21,9 +21,10 @@ from now_spinning.analyze.identify_scheduler import (
 from now_spinning.analyze.playhead import PlayheadAsk
 from now_spinning.analyze.resolve import Resolution, Resolver
 from now_spinning.audio.clips import UnmixedClip
+from now_spinning.audio.failed_clips import FailedClips
 from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import TrackRef
-from now_spinning.config import Config
+from now_spinning.config import ClipsConfig, Config
 from now_spinning.generation import SessionGeneration
 from now_spinning.identify.identification import (
     Identification,
@@ -136,6 +137,54 @@ async def test_the_clip_is_read_at_the_moment_of_the_request() -> None:
 
     assert read == [15.0]
     await settle(scheduler)
+
+
+async def test_a_failed_attempt_saves_its_clip(
+    tmp_path: Path, journal_file: Path
+) -> None:
+    failed_clips = FailedClips(ClipsConfig(dir=tmp_path / "clips"))
+    scheduler = build_scheduler(_Identifier(None), failed_clips=failed_clips)
+
+    await _reject(scheduler)
+
+    (saved_path,) = (tmp_path / "clips").iterdir()
+    journal.close()
+    (saved,) = of_kind(journal_file, "identify.clip_saved")
+    assert saved["path"] == saved_path.name
+
+
+async def test_an_unreachable_identifier_saves_no_clip(tmp_path: Path) -> None:
+    class _Exploding(_Identifier):
+        async def identify(self, wav: bytes, /) -> IdentifyOutcome:
+            raise RuntimeError("boom")
+
+    failed_clips = FailedClips(ClipsConfig(dir=tmp_path / "clips"))
+    scheduler = build_scheduler(_Exploding(), failed_clips=failed_clips)
+
+    await _reject(scheduler)
+
+    assert not (tmp_path / "clips").exists()
+
+
+async def test_a_clip_that_cannot_be_saved_is_journaled(
+    tmp_path: Path, journal_file: Path
+) -> None:
+    (tmp_path / "clips").write_text("a file where the directory goes")
+    failed_clips = FailedClips(ClipsConfig(dir=tmp_path / "clips"))
+    scheduler = build_scheduler(_Identifier(None), failed_clips=failed_clips)
+
+    await _reject(scheduler)
+
+    assert _failures(journal_file) == ["identify.save_clip"]
+
+
+async def _reject(scheduler: IdentifyScheduler) -> None:
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    scheduler.submit(12.0, music_since=0.0, preferred_track_ref=None)
+    await settle(scheduler)
+    scheduler.take()
+    scheduler.rejected(13.0, tracking=False)
+    await scheduler.aclose()
 
 
 async def test_nothing_comes_back_before_the_call_does() -> None:
@@ -413,6 +462,7 @@ def build_scheduler(
     resolve: Resolver | None = None,
     backstop_s: float | None = None,
     on_read: Callable[[float], None] | None = None,
+    failed_clips: FailedClips | None = None,
 ) -> IdentifyScheduler:
     async def resolve_to_reading(
         identifications: Sequence[Identification], preferred_track_ref: TrackRef | None
@@ -434,6 +484,7 @@ def build_scheduler(
         read_clip=read_clip,
         resolve=resolve or resolve_to_reading,
         session_generation=session_generation or SessionGeneration(),
+        failed_clips=failed_clips,
         **({} if backstop_s is None else {"backstop_s": backstop_s}),
     )
 

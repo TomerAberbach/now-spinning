@@ -12,6 +12,7 @@ __pycache__/
 /config.toml
 /cache/
 /history/
+/clips/
 /journals/
 /recordings/
 

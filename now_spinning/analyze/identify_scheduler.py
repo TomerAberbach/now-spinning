@@ -7,6 +7,7 @@ from enum import StrEnum
 
 from .. import journal
 from ..audio.clips import Clip, UnmixedClip, build_clip
+from ..audio.failed_clips import FailedClips
 from ..collection.collection import Readings
 from ..collection.release import TrackRef
 from ..config import AudioConfig, IdentifyConfig
@@ -80,6 +81,15 @@ class _InFlight:
     attempt: int
     captured_at: float
     clip_s: float
+    unmixed_clip: UnmixedClip
+
+
+@dataclass(frozen=True)
+class _Judged:
+    """A clip the identifier judged, which nothing has been accepted from yet."""
+
+    unmixed_clip: UnmixedClip
+    attempt: int
 
 
 @dataclass(frozen=True)
@@ -109,6 +119,7 @@ class IdentifyScheduler:
         read_clip: Callable[[float], UnmixedClip],
         resolve: Resolver,
         session_generation: SessionGeneration,
+        failed_clips: FailedClips | None = None,
         backstop_s: float = _TASK_BACKSTOP_S,
     ):
         self._audio_config = audio_config
@@ -122,6 +133,8 @@ class IdentifyScheduler:
         self._interrupted_identify: PendingIdentify | None = None
         self._in_flight: _InFlight | None = None
         self._submissions = 0
+        self._failed_clips = failed_clips
+        self._judged: _Judged | None = None
 
     @property
     def pending_identify(self) -> PendingIdentify | None:
@@ -179,6 +192,8 @@ class IdentifyScheduler:
         self._pending_identify = None
         if in_flight is not None:
             await in_flight.offloaded.wait()
+        if self._failed_clips is not None:
+            await self._failed_clips.aclose()
 
     def _cancel(self, reason: ScheduleReason) -> None:
         in_flight = self._in_flight
@@ -298,6 +313,7 @@ class IdentifyScheduler:
             attempt=attempt,
             captured_at=now,
             clip_s=seconds,
+            unmixed_clip=unmixed_clip,
         )
 
     async def _ask(
@@ -388,6 +404,13 @@ class IdentifyScheduler:
                 return None
             case Failed(error=error):
                 outcome, resolution = _unreachable(error, self._backstop_s), None
+        # A call refused or unreachable shows nothing about its clip.
+        self._judged = (
+            None
+            if isinstance(outcome, (Refused, Unreachable))
+            or _unowned(outcome, resolution, self._identify_config.min_confidence)
+            else _Judged(in_flight.unmixed_clip, in_flight.attempt)
+        )
         return _answer(in_flight, outcome, resolution)
 
     def _count_attempt(self, in_flight: _InFlight) -> None:
@@ -398,6 +421,7 @@ class IdentifyScheduler:
 
     def stop_asking(self) -> None:
         self._pending_identify = None
+        self._judged = None
 
     def refused(self, now: float, refused: Refused) -> bool:
         """Waits out what the service asked for, spending no attempt. True
@@ -419,6 +443,7 @@ class IdentifyScheduler:
         """None where nothing is pending, and for a late attempt, whose track was
         already given up on. ``tracking`` is whether a track is tracked, which
         late attempts would add nothing to."""
+        self._save_judged()
         pending_identify = self._pending_identify
         if pending_identify is None:
             return None
@@ -440,6 +465,12 @@ class IdentifyScheduler:
         )
         return NextAttempt(attempts=attempts)
 
+    def _save_judged(self) -> None:
+        judged, self._judged = self._judged, None
+        if judged is None or self._failed_clips is None:
+            return
+        self._failed_clips.keep(judged.unmixed_clip, judged.attempt + 1)
+
     def _give_up(self, now: float, attempts: int, *, tracking: bool) -> GaveUp:
         journal.write(entries.IdentifyGaveUp(attempts=attempts))
         if tracking:
@@ -460,6 +491,17 @@ class IdentifyScheduler:
         self._pending_identify = PendingIdentify(
             due=now + _LATE_ATTEMPT_SPACING_S, attempts=attempts, late=True
         )
+
+
+def _unowned(
+    outcome: IdentifyOutcome, resolution: Resolution | None, min_confidence: float
+) -> bool:
+    """A confident answer found on no release: the clip identified."""
+    return (
+        isinstance(outcome, Recognized)
+        and resolution is None
+        and (outcome.best.confidence or 0) >= min_confidence
+    )
 
 
 def _unreachable(error: BaseException, waited_s: float) -> Unreachable:

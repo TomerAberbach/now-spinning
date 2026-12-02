@@ -55,8 +55,7 @@ class Clip:
 _FINGERPRINT_SAMPLERATE = 8_000
 """The identifier's fingerprinting library takes 8 kHz mono audio, so a higher rate or a
 second channel adds nothing a fingerprint uses. At 8 kHz mono a 20 s clip is 320 KB,
-where the source's 44.1 kHz stereo would be 3.5 MB. Resampling costs tens of
-milliseconds."""
+where the source's 44.1 kHz stereo would be 3.5 MB."""
 
 
 def read_clip(source: AudioSource, *, seconds: float) -> UnmixedClip:
@@ -173,13 +172,13 @@ _INT16_MIN = -32768
 _INT16_MAX = 32767
 
 
-def pcm_to_wav_bytes(mono: Pcm, sample_rate: int) -> bytes:
+def pcm_to_wav_bytes(pcm: Pcm, sample_rate: int) -> bytes:
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as wav:
-        wav.setnchannels(1)
+        wav.setnchannels(1 if pcm.ndim == 1 else pcm.shape[1])
         wav.setsampwidth(2)
         wav.setframerate(sample_rate)
-        wav.writeframes(mono.astype("<i2").tobytes())
+        wav.writeframes(pcm.astype("<i2").tobytes())
     return buffer.getvalue()
 
 

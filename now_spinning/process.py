@@ -18,6 +18,7 @@ from .analyze.playback_reporter import PlaybackReporter
 from .analyze.playhead import Playhead
 from .analyze.resolve import resolver_over
 from .analyze.turntable import SignalTurntable, Turntable
+from .audio.failed_clips import FailedClips
 from .audio.levels import band_rms_dbfs
 from .audio.pcm import Pcm
 from .audio.source import AudioSource, AudioStalledError
@@ -86,6 +87,9 @@ def build_album_session(
         read_clip=turntable.clip,
         resolve=resolve,
         session_generation=session_generation,
+        failed_clips=FailedClips(config.clips, wall_clock=wall_clock)
+        if config.clips.enabled
+        else None,
     )
     held_identification = HeldIdentification(
         collection, resolve=resolve, session_generation=session_generation

@@ -191,6 +191,13 @@ port = 8080
 # addresses. A request addressed to any other name is refused.
 hosts = []
 
+[clips]
+# Saves the audio of each identify attempt that failed, so a change to how a clip
+# is made can be judged on it (scripts/resend_clips.py). A clip is up to 3.5 MB.
+enabled = false
+dir = "clips"
+max_clips = 30        # The oldest past this are deleted
+
 [journal]
 # The session journal: one JSONL entry per thing that happens, on the audio's
 # own time base, and the source of every line the terminal shows. One file per

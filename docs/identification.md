@@ -102,6 +102,16 @@ were. One more failed answer, other than a late attempt's, settles the album
 session's journal as unidentified, unless
 [the side may be the next of the record in the open file](journal.md#where-a-file-divides).
 
+## Saved clips
+
+With `[clips]` on, the clip of each attempt the service judged and nothing was
+accepted from is saved as a WAV at the source's rate and channels, up to
+`max_clips` of them. A clip that confidently named a record not in the
+collection is not saved. `scripts/resend_clips.py` sends saved clips to the
+service again in several variations, such as one channel alone or a later start,
+each as a real call. A variation that identifies where the clip failed is
+evidence for making clips that way.
+
 ## Outcomes
 
 | Outcome           | What it means                                                                          | Costs an attempt |
@@ -223,6 +233,7 @@ tracks keeps it.
   (`_ATTEMPT_SPACING_GROWTH`, `_MAX_ATTEMPT_SPACING_S`), the late attempts
   (`_LATE_ATTEMPTS`, `_LATE_ATTEMPT_SPACING_S`) and the two-minute bound on a
   whole attempt (`_TASK_BACKSTOP_S`)
+- `now_spinning/audio/failed_clips.py`: the saved clips
 - `now_spinning/analyze/acceptance.py`: the confidence bar, the credit check
   (`_MIN_CREDIT_AGREEMENT`, `_UNCORROBORATED_CREDIT_AGREEMENT`) and the reach
   check
