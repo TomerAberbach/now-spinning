@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from .. import journal
-from ..audio.clips import Clip
+from ..audio.clips import Clip, UnmixedClip, build_clip
 from ..collection.collection import Readings
 from ..collection.release import TrackRef
 from ..config import AudioConfig, IdentifyConfig
@@ -103,7 +103,7 @@ class IdentifyScheduler:
         identify_config: IdentifyConfig,
         identifier: Identifier,
         *,
-        make_clip: Callable[[float], Clip],
+        read_clip: Callable[[float], UnmixedClip],
         resolve: Resolver,
         session_generation: SessionGeneration,
         backstop_s: float = _TASK_BACKSTOP_S,
@@ -111,7 +111,7 @@ class IdentifyScheduler:
         self._audio_config = audio_config
         self._identify_config = identify_config
         self._identifier = identifier
-        self._make_clip = make_clip
+        self._read_clip = read_clip
         self._resolve = resolve
         self._session_generation = session_generation
         self._backstop_s = backstop_s
@@ -224,7 +224,7 @@ class IdentifyScheduler:
         )
         return None
 
-    async def poll(
+    def poll(
         self,
         now: float,
         *,
@@ -244,14 +244,14 @@ class IdentifyScheduler:
             music_since = max(music_since, pending_identify.clip_from)
         if now < max(pending_identify.due, music_since + self._audio_config.min_clip_s):
             return
-        await self.submit(
+        self.submit(
             now,
             music_since=music_since,
             preferred_track_ref=preferred_track_ref,
             attempt=pending_identify.attempts,
         )
 
-    async def submit(
+    def submit(
         self,
         now: float,
         *,
@@ -261,30 +261,21 @@ class IdentifyScheduler:
     ) -> None:
         # Before the music began is the needle drop or the silence of a gap.
         seconds = min(self._audio_config.max_clip_s, now - music_since)
-        clip = await to_thread(self._make_clip, seconds)
-        measurement = clip.measurement
-        journal.write(
-            entries.IdentifyRequest(
-                attempt=attempt + 1,
-                seconds=seconds,
-                clip_start_t=journal.elapsed(now - seconds),
-                clip_end_t=journal.elapsed(now),
-                bytes=len(clip.wav),
-                rate=measurement.rate,
-                samples=measurement.samples,
-                channel_imbalance_db=measurement.channel_imbalance_db,
-                rms_dbfs=measurement.rms_dbfs,
-                peak_dbfs=measurement.peak_dbfs,
-                clamped=measurement.clamped,
-                antialias_loss_db=measurement.antialias_loss_db,
-                above_cutoff_db=measurement.above_cutoff_db,
-            )
-        )
+        # Read here because the ring moves on, and built in the task because the
+        # resampling outlasts a block.
+        unmixed_clip = self._read_clip(seconds)
         self._submissions += 1
         self._in_flight = _InFlight(
             offloaded=Offloaded(
                 asyncio.create_task(
-                    self._ask(clip.wav, preferred_track_ref), name="identify"
+                    self._ask(
+                        unmixed_clip,
+                        preferred_track_ref,
+                        attempt=attempt,
+                        captured_at=now,
+                        clip_s=seconds,
+                    ),
+                    name="identify",
                 ),
                 label="identify",
                 session_generation=self._session_generation,
@@ -295,10 +286,60 @@ class IdentifyScheduler:
         )
 
     async def _ask(
-        self, wav: bytes, preferred_track_ref: TrackRef | None
+        self,
+        unmixed_clip: UnmixedClip,
+        preferred_track_ref: TrackRef | None,
+        *,
+        attempt: int,
+        captured_at: float,
+        clip_s: float,
     ) -> tuple[IdentifyOutcome, Resolution | None]:
         return await asyncio.wait_for(
-            self._identify_and_resolve(wav, preferred_track_ref), self._backstop_s
+            self._build_and_identify(
+                unmixed_clip,
+                preferred_track_ref,
+                attempt=attempt,
+                captured_at=captured_at,
+                clip_s=clip_s,
+            ),
+            self._backstop_s,
+        )
+
+    async def _build_and_identify(
+        self,
+        unmixed_clip: UnmixedClip,
+        preferred_track_ref: TrackRef | None,
+        *,
+        attempt: int,
+        captured_at: float,
+        clip_s: float,
+    ) -> tuple[IdentifyOutcome, Resolution | None]:
+        clip = await to_thread(build_clip, unmixed_clip)
+        self._journal_request(
+            clip, attempt=attempt, captured_at=captured_at, clip_s=clip_s
+        )
+        return await self._identify_and_resolve(clip.wav, preferred_track_ref)
+
+    def _journal_request(
+        self, clip: Clip, *, attempt: int, captured_at: float, clip_s: float
+    ) -> None:
+        measurement = clip.measurement
+        journal.write(
+            entries.IdentifyRequest(
+                attempt=attempt + 1,
+                seconds=clip_s,
+                clip_start_t=journal.elapsed(captured_at - clip_s),
+                clip_end_t=journal.elapsed(captured_at),
+                bytes=len(clip.wav),
+                rate=measurement.rate,
+                samples=measurement.samples,
+                channel_imbalance_db=measurement.channel_imbalance_db,
+                rms_dbfs=measurement.rms_dbfs,
+                peak_dbfs=measurement.peak_dbfs,
+                clamped=measurement.clamped,
+                antialias_loss_db=measurement.antialias_loss_db,
+                above_cutoff_db=measurement.above_cutoff_db,
+            )
         )
 
     async def _identify_and_resolve(

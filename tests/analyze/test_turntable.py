@@ -18,11 +18,11 @@ from now_spinning.analyze.turntable import (
     TurntableState,
     TurntableTransition,
 )
-from now_spinning.audio.clips import Clip
+from now_spinning.audio.clips import UnmixedClip
 from now_spinning.audio.levels import LOWEST_LEVEL_DBFS
 from now_spinning.config import TurntableConfig
 from now_spinning.journal.reader import of_kind
-from tests.fakes import clip_of
+from tests.fakes import unmixed_clip
 
 
 def test_transition_order_over_a_whole_side() -> None:
@@ -768,8 +768,8 @@ class _ScriptedSignal(AudioSignal):
         self.adoptions.append(adoption)
         return classify(self.level, self.floor, self._turntable_config)
 
-    def clip(self, seconds: float) -> Clip:
-        return clip_of()
+    def clip(self, seconds: float) -> UnmixedClip:
+        return unmixed_clip()
 
     def flush(self) -> None:
         pass

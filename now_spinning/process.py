@@ -83,7 +83,7 @@ def build_album_session(
         config.audio,
         config.identify,
         identifier,
-        make_clip=turntable.clip,
+        read_clip=turntable.clip,
         resolve=resolve,
         session_generation=session_generation,
     )

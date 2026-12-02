@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 
 from .. import journal
-from ..audio.clips import Clip, build_clip
+from ..audio.clips import UnmixedClip, read_clip
 from ..audio.levels import LOWEST_LEVEL_DBFS, NoiseFloorTracker, band_rms_dbfs
 from ..audio.pcm import Pcm, frames_for
 from ..audio.source import AudioSource
@@ -92,9 +92,7 @@ class AudioSignal(ABC):
         ...
 
     @abstractmethod
-    def clip(self, seconds: float) -> Clip:
-        """Blocks for tens of milliseconds on a Pi."""
-        ...
+    def clip(self, seconds: float) -> UnmixedClip: ...
 
     @abstractmethod
     def flush(self) -> None: ...
@@ -230,8 +228,8 @@ class AudioSourceSignal(AudioSignal):
         self._dropped_blocks_reported = total
         self._dropped_blocks_reported_at = now
 
-    def clip(self, seconds: float) -> Clip:
-        return build_clip(self._audio_source, seconds=seconds)
+    def clip(self, seconds: float) -> UnmixedClip:
+        return read_clip(self._audio_source, seconds=seconds)
 
     def flush(self) -> None:
         self._level_trace.flush(floor=self._floor_dbfs)

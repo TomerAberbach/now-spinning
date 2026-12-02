@@ -4,11 +4,14 @@ import wave
 import numpy as np
 
 from now_spinning.audio.clips import (
+    Clip,
     build_clip,
     downmix_mono,
     pcm_to_wav_bytes,
+    read_clip,
     to_int16,
 )
+from now_spinning.audio.source import AudioSource
 from tests.fakes import BufferSource
 
 
@@ -52,7 +55,7 @@ _SRC_RATE = 44_100
 
 
 def resampled(mono: np.ndarray, rate: int = _SRC_RATE) -> np.ndarray:
-    clip = build_clip(BufferSource(mono, sample_rate=rate), seconds=1.0)
+    clip = clip_from(BufferSource(mono, sample_rate=rate))
     with wave.open(io.BytesIO(clip.wav)) as wav:
         return np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
 
@@ -78,7 +81,7 @@ def test_int16_cast_clamps_the_filter_overshoot() -> None:
 def test_clip_measures_what_went_out() -> None:
     source = BufferSource(tone(1_000))
 
-    measurement = build_clip(source, seconds=1.0).measurement
+    measurement = clip_from(source).measurement
 
     assert measurement.rate == _DST_RATE
     assert measurement.samples == _DST_RATE
@@ -88,8 +91,8 @@ def test_clip_measures_what_went_out() -> None:
 
 
 def test_clip_measures_the_antialias_filter() -> None:
-    above_measurement = build_clip(BufferSource(tone(15_000)), seconds=1.0).measurement
-    within_measurement = build_clip(BufferSource(tone(1_000)), seconds=1.0).measurement
+    above_measurement = clip_from(BufferSource(tone(15_000))).measurement
+    within_measurement = clip_from(BufferSource(tone(1_000))).measurement
 
     assert (
         above_measurement.above_cutoff_db is not None
@@ -110,8 +113,8 @@ def test_clip_measures_the_antialias_filter() -> None:
 
 
 def test_a_clip_no_filter_ran_over_reports_no_filtering() -> None:
-    at_rate_measurement = build_clip(
-        BufferSource(tone(1_000, rate=_DST_RATE), sample_rate=_DST_RATE), seconds=1.0
+    at_rate_measurement = clip_from(
+        BufferSource(tone(1_000, rate=_DST_RATE), sample_rate=_DST_RATE)
     ).measurement
 
     assert at_rate_measurement.antialias_loss_db is None
@@ -124,13 +127,11 @@ def test_a_clip_at_full_scale_is_not_counted_as_clamped() -> None:
     t = np.arange(rate) / rate
     full_scale = np.round(32_767 * np.sin(2 * np.pi * 300 * t)).astype(np.int16)
 
-    assert build_clip(BufferSource(full_scale), seconds=1.0).measurement.clamped == 0
+    assert clip_from(BufferSource(full_scale)).measurement.clamped == 0
 
 
 def test_clip_reports_a_short_read() -> None:
-    measurement = build_clip(
-        BufferSource(tone(1_000, seconds=0.25)), seconds=1.0
-    ).measurement
+    measurement = clip_from(BufferSource(tone(1_000, seconds=0.25))).measurement
 
     assert measurement.samples == _DST_RATE // 4
 
@@ -143,7 +144,7 @@ def test_clip_counts_the_samples_that_would_not_fit() -> None:
     t = np.arange(rate) / rate
     square = (np.sign(np.sin(2 * np.pi * 220 * t)) * 32_700).astype(np.int16)
 
-    measurement = build_clip(BufferSource(square), seconds=1.0).measurement
+    measurement = clip_from(BufferSource(square)).measurement
 
     assert measurement.clamped > 0
     assert measurement.peak_dbfs == 0.0
@@ -154,8 +155,8 @@ def test_clip_measures_the_channels_before_the_downmix() -> None:
     balanced = np.stack([music, music], axis=1)
     one_dead = np.stack([music, np.zeros_like(music)], axis=1)
 
-    balanced_measurement = build_clip(BufferSource(balanced), seconds=1.0).measurement
-    one_dead_measurement = build_clip(BufferSource(one_dead), seconds=1.0).measurement
+    balanced_measurement = clip_from(BufferSource(balanced)).measurement
+    one_dead_measurement = clip_from(BufferSource(one_dead)).measurement
 
     assert balanced_measurement.channel_imbalance_db == 0.0
     assert one_dead_measurement.channel_imbalance_db > 60
@@ -165,3 +166,7 @@ def test_clip_measures_the_channels_before_the_downmix() -> None:
 def tone(hz: float, seconds: float = 1.0, rate: int = _SRC_RATE) -> np.ndarray:
     t = np.arange(int(rate * seconds)) / rate
     return np.round(0.5 * np.sin(2 * np.pi * hz * t) * 32767).astype(np.int16)
+
+
+def clip_from(source: AudioSource) -> Clip:
+    return build_clip(read_clip(source, seconds=1.0))

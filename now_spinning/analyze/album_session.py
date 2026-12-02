@@ -89,7 +89,7 @@ class AlbumSession:
         if transition is not None:
             await self._handle(transition, now)
         await self._apply_identify(now)
-        await self._identify_scheduler.poll(
+        self._identify_scheduler.poll(
             now,
             music_since=None if self._music is None else self._music.since,
             preferred_track_ref=self._preferred_track_ref(),

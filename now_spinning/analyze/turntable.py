@@ -10,7 +10,7 @@ from enum import Enum, StrEnum, auto
 from typing import Literal
 
 from .. import journal
-from ..audio.clips import Clip
+from ..audio.clips import UnmixedClip
 from ..config import TurntableConfig
 from ..journal import entries
 from .audio_signal import AudioSignal, Classification, FloorAdoption
@@ -73,7 +73,7 @@ class Turntable(ABC):
         ...
 
     @abstractmethod
-    def clip(self, seconds: float) -> Clip: ...
+    def clip(self, seconds: float) -> UnmixedClip: ...
 
     @abstractmethod
     def flush(self) -> None: ...
@@ -553,7 +553,7 @@ class SignalTurntable(Turntable):
             return onset_at
         return max(audible_since, onset_at - _MAX_FAINT_INTRO_S)
 
-    def clip(self, seconds: float) -> Clip:
+    def clip(self, seconds: float) -> UnmixedClip:
         return self._audio_signal.clip(seconds)
 
     def flush(self) -> None:

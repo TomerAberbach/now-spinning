@@ -23,7 +23,7 @@ from now_spinning.analyze.turntable import (
     TurntableState,
     TurntableTransition,
 )
-from now_spinning.audio.clips import Clip, ClipMeasurement, build_clip
+from now_spinning.audio.clips import UnmixedClip, read_clip
 from now_spinning.audio.pcm import Pcm
 from now_spinning.audio.source import AudioSource
 from now_spinning.clock import utc_now
@@ -304,10 +304,10 @@ class ScriptedTurntable(Turntable):
         self.state = transition.to_state
         return transition
 
-    def clip(self, seconds: float) -> Clip:
+    def clip(self, seconds: float) -> UnmixedClip:
         if self._source is None:
-            return clip_of()
-        return build_clip(self._source, seconds=seconds)
+            return unmixed_clip()
+        return read_clip(self._source, seconds=seconds)
 
     def flush(self) -> None:
         pass
@@ -350,7 +350,7 @@ def album_session(
         config.audio,
         config.identify,
         identifier,
-        make_clip=turntable.clip,
+        read_clip=turntable.clip,
         resolve=resolve,
         session_generation=session_generation,
     )
@@ -383,20 +383,8 @@ def album_session(
     )
 
 
-def clip_of(wav: bytes = b"wav") -> Clip:
-    return Clip(
-        wav=wav,
-        measurement=ClipMeasurement(
-            rate=8_000,
-            samples=160_000,
-            channel_imbalance_db=0.4,
-            rms_dbfs=-24.0,
-            peak_dbfs=-6.0,
-            clamped=0,
-            antialias_loss_db=2.0,
-            above_cutoff_db=-9.0,
-        ),
-    )
+def unmixed_clip() -> UnmixedClip:
+    return UnmixedClip(pcm=np.zeros((8_000, 2), dtype=np.int16), sample_rate=8_000)
 
 
 def dispatcher_with_sink() -> tuple[EventDispatcher, FakeSink]:

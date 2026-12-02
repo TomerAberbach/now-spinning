@@ -107,6 +107,7 @@ async def test_an_overrun_clip_begins_where_the_track_should_have_ended(
     await under_test.album_session.step(215.0)
 
     await under_test.album_session.step(216.0)
+    await under_test.identify_scheduler.wait_for_answer()
 
     journal.close()
     (request,) = of_kind(journal_file, "identify.request")
@@ -371,9 +372,7 @@ async def test_an_identification_that_errored_before_being_dropped_is_journaled(
     journal_file: Path,
 ) -> None:
     under_test = fakes.album_session(identifier=_BrokenIdentifier())
-    await under_test.identify_scheduler.submit(
-        0.0, music_since=0.0, preferred_track_ref=None
-    )
+    under_test.identify_scheduler.submit(0.0, music_since=0.0, preferred_track_ref=None)
     await settle(under_test)
 
     under_test.identify_scheduler.interrupt(ScheduleReason.GAP)
@@ -1408,7 +1407,7 @@ async def _given_up_on_a_track(
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
     for _ in range(under_test.config.identify.max_attempts - 1):
         under_test.identify_scheduler.rejected(0.0)
-    await under_test.identify_scheduler.submit(
+    under_test.identify_scheduler.submit(
         5.0,
         music_since=0.0,
         preferred_track_ref=None,
@@ -1443,7 +1442,7 @@ async def test_a_playback_lifted_before_anything_was_asked_stays_in_the_file(
 async def test_arbitration_after_an_interrupted_call_keeps_its_attempts() -> None:
     under_test = await unseeded_album_session(None)
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    await under_test.identify_scheduler.submit(
+    under_test.identify_scheduler.submit(
         12.0, music_since=0.0, preferred_track_ref=None
     )
 
@@ -1456,7 +1455,7 @@ async def test_arbitration_after_an_interrupted_call_keeps_its_attempts() -> Non
 async def test_a_verify_after_an_interrupted_call_keeps_its_attempts() -> None:
     under_test = await seeded_album_session()
     under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    await under_test.identify_scheduler.submit(
+    under_test.identify_scheduler.submit(
         12.0, music_since=0.0, preferred_track_ref=None
     )
 

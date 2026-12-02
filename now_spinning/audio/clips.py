@@ -39,6 +39,14 @@ class ClipMeasurement:
 
 
 @dataclass(frozen=True)
+class UnmixedClip:
+    """A clip as the source delivered it, before the downmix."""
+
+    pcm: Pcm
+    sample_rate: int
+
+
+@dataclass(frozen=True)
 class Clip:
     wav: bytes
     measurement: ClipMeasurement
@@ -51,10 +59,16 @@ where the source's 44.1 kHz stereo would be 3.5 MB. Resampling costs tens of
 milliseconds."""
 
 
-def build_clip(source: AudioSource, *, seconds: float) -> Clip:
-    pcm = source.read_seconds(seconds)
+def read_clip(source: AudioSource, *, seconds: float) -> UnmixedClip:
+    return UnmixedClip(source.read_seconds(seconds), source.sample_rate)
+
+
+def build_clip(unmixed_clip: UnmixedClip) -> Clip:
+    pcm = unmixed_clip.pcm
     mono = downmix_mono(pcm)
-    resampled, shaping = _resample(mono, source.sample_rate, _FINGERPRINT_SAMPLERATE)
+    resampled, shaping = _resample(
+        mono, unmixed_clip.sample_rate, _FINGERPRINT_SAMPLERATE
+    )
     return Clip(
         wav=pcm_to_wav_bytes(resampled, _FINGERPRINT_SAMPLERATE),
         measurement=_measure(

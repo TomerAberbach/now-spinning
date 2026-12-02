@@ -19,7 +19,7 @@ from now_spinning.analyze.identify_scheduler import (
 )
 from now_spinning.analyze.playhead import PlayheadAsk
 from now_spinning.analyze.resolve import Resolution, Resolver
-from now_spinning.audio.clips import Clip
+from now_spinning.audio.clips import UnmixedClip
 from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import TrackRef
 from now_spinning.config import Config
@@ -33,12 +33,12 @@ from now_spinning.identify.identification import (
     Unrecognized,
 )
 from now_spinning.journal.reader import of_kind
-from tests.fakes import clip_of
+from tests.fakes import unmixed_clip
 
 
 async def test_an_answer_carries_the_moment_its_clip_was_taken() -> None:
     scheduler = build_scheduler()
-    await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
+    scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     answer = recognized(scheduler)
@@ -51,7 +51,7 @@ async def test_the_anchor_backs_off_the_clip_the_identifier_left_unmatched() -> 
     scheduler = build_scheduler(
         _Identifier(replace(IDENTIFICATION, clip_end_ms=matched_to_ms))
     )
-    await scheduler.submit(100.0, music_since=88.0, preferred_track_ref=None)
+    scheduler.submit(100.0, music_since=88.0, preferred_track_ref=None)
     await settle(scheduler)
 
     answer = recognized(scheduler)
@@ -61,7 +61,7 @@ async def test_the_anchor_backs_off_the_clip_the_identifier_left_unmatched() -> 
 
 async def test_the_clip_ends_the_anchor_when_the_matched_region_is_unknown() -> None:
     scheduler = build_scheduler(_Identifier(replace(IDENTIFICATION, clip_end_ms=None)))
-    await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
+    scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     answer = recognized(scheduler)
@@ -73,7 +73,7 @@ async def test_a_clip_over_the_whole_ring_anchors_where_the_match_ended() -> Non
     scheduler = build_scheduler(
         _Identifier(replace(IDENTIFICATION, clip_end_ms=matched_to_ms))
     )
-    await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
+    scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     answer = recognized(scheduler)
@@ -90,7 +90,7 @@ def recognized(scheduler: IdentifyScheduler) -> Identified:
 async def test_an_answer_from_a_replaced_belief_is_stale() -> None:
     session_generation = SessionGeneration()
     scheduler = build_scheduler(session_generation=session_generation)
-    await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
+    scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     session_generation.bump()
@@ -102,7 +102,7 @@ async def test_an_answer_about_a_replaced_belief_still_costs_its_call() -> None:
     session_generation = SessionGeneration()
     scheduler = build_scheduler(session_generation=session_generation)
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    await scheduler.submit(12.0, music_since=0.0, preferred_track_ref=None)
+    scheduler.submit(12.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     session_generation.bump()
@@ -118,7 +118,7 @@ async def test_a_call_that_raised_is_an_answer_rather_than_a_crash() -> None:
 
     scheduler = build_scheduler(_Exploding())
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    await scheduler.submit(12.0, music_since=0.0, preferred_track_ref=None)
+    scheduler.submit(12.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     answer = scheduler.take()
@@ -127,9 +127,19 @@ async def test_a_call_that_raised_is_an_answer_rather_than_a_crash() -> None:
     assert isinstance(answer.outcome, Unreachable)
 
 
+async def test_the_clip_is_read_at_the_moment_of_the_request() -> None:
+    read: list[float] = []
+    scheduler = build_scheduler(on_read=read.append)
+
+    scheduler.submit(100.0, music_since=85.0, preferred_track_ref=None)
+
+    assert read == [15.0]
+    await settle(scheduler)
+
+
 async def test_nothing_comes_back_before_the_call_does() -> None:
     scheduler = build_scheduler()
-    await scheduler.submit(0.0, music_since=0.0, preferred_track_ref=None)
+    scheduler.submit(0.0, music_since=0.0, preferred_track_ref=None)
 
     assert scheduler.take() is None
     await settle(scheduler)
@@ -214,7 +224,7 @@ def scheduled(scheduler: IdentifyScheduler) -> PendingIdentify:
 async def test_an_interrupted_call_counts_its_attempt() -> None:
     scheduler = build_scheduler()
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
-    await scheduler.submit(12.0, music_since=0.0, preferred_track_ref=None)
+    scheduler.submit(12.0, music_since=0.0, preferred_track_ref=None)
 
     scheduler.interrupt(ScheduleReason.GAP)
 
@@ -238,7 +248,7 @@ async def test_resuming_with_no_attempts_left_gives_up() -> None:
     scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
     for _ in range(Config().identify.max_attempts - 1):
         scheduler.rejected(now=10.0)
-    await scheduler.submit(
+    scheduler.submit(
         12.0,
         music_since=0.0,
         preferred_track_ref=None,
@@ -289,7 +299,7 @@ async def test_a_find_that_never_returns_is_bounded_like_the_call() -> None:
         return None
 
     scheduler = build_scheduler(resolve=resolve_forever, backstop_s=0.01)
-    await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
+    scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
 
     answer = scheduler.take()
@@ -305,7 +315,7 @@ async def test_a_stale_answer_that_raised_is_journaled(journal_file: Path) -> No
 
     session_generation = SessionGeneration()
     scheduler = build_scheduler(_Exploding(), session_generation=session_generation)
-    await scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
+    scheduler.submit(100.0, music_since=0.0, preferred_track_ref=None)
     await settle(scheduler)
     session_generation.bump()
 
@@ -344,6 +354,7 @@ def build_scheduler(
     session_generation: SessionGeneration | None = None,
     resolve: Resolver | None = None,
     backstop_s: float | None = None,
+    on_read: Callable[[float], None] | None = None,
 ) -> IdentifyScheduler:
     async def resolve_to_reading(
         identifications: Sequence[Identification], preferred_track_ref: TrackRef | None
@@ -352,15 +363,17 @@ def build_scheduler(
             return None
         return Resolution(identification=identifications[0], readings=Readings(reading))
 
-    def make_clip(seconds: float) -> Clip:
-        return clip_of()
+    def read_clip(seconds: float) -> UnmixedClip:
+        if on_read is not None:
+            on_read(seconds)
+        return unmixed_clip()
 
     config = Config()
     return IdentifyScheduler(
         config.audio,
         config.identify,
         identifier or _Identifier(),
-        make_clip=make_clip,
+        read_clip=read_clip,
         resolve=resolve or resolve_to_reading,
         session_generation=session_generation or SessionGeneration(),
         **({} if backstop_s is None else {"backstop_s": backstop_s}),
