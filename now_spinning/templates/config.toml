@@ -211,7 +211,8 @@ max_clips = 30        # The oldest past this are deleted
 enabled = true
 dir = "journals"
 max_sessions = 50     # Journals kept. The oldest are deleted at startup and at
-                      # each new file, unnamed ones first
+                      # each new file, unnamed ones first but for the newest
+                      # three
 levels = true         # The per-block level trace: most of the size, and what
                       # lets a journal alone reconstruct a session's shape
 idle_level_period_s = 1.0

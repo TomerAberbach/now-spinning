@@ -365,10 +365,11 @@ _SLUG_MAX = 48
 
 
 def prune(directory: Path, keep: int, *, open_path: Path | None = None) -> None:
-    """Delete the oldest journals past ``keep``, unnamed ones first, and the
-    recordings named after them. The open file counts toward ``keep`` but is
-    never deleted: an unlinked file still takes the entries written to it, and
-    the next header would name a file that is gone."""
+    """Delete the oldest journals past ``keep``, unnamed ones first but for the
+    newest few, and the recordings named after them. The open
+    file counts toward ``keep`` but is never deleted: an unlinked file still
+    takes the entries written to it, and the next header would name a file that
+    is gone."""
     try:
         paths = list(directory.iterdir())
     except OSError:
@@ -382,14 +383,22 @@ def prune(directory: Path, keep: int, *, open_path: Path | None = None) -> None:
     if excess <= 0:
         return
     recordings = _recordings_by_stem(paths)
-    for stale_path in sorted(journal_paths, key=lambda path: (named(path), path.name))[
-        :excess
-    ]:
+    # A process that failed while idle leaves an unnamed journal, and the next
+    # process prunes as it starts.
+    recent = set(journal_paths[-_NEWEST_SPARED:])
+    for stale_path in sorted(
+        journal_paths,
+        key=lambda path: (path in recent, named(path), path.name),
+    )[:excess]:
         for path in (stale_path, *recordings.get(stale_path.stem, [])):
             try:
                 path.unlink()
             except OSError:
                 pass
+
+
+_NEWEST_SPARED = 3
+"""More would cost a restart loop that fails while idle as many named journals."""
 
 
 def _recordings_by_stem(paths: list[Path]) -> dict[str, list[Path]]:

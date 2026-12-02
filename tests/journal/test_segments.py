@@ -398,6 +398,28 @@ def test_prune_deletes_unnamed_journals_first(tmp_path: Path) -> None:
     ]
 
 
+def test_prune_spares_a_recent_unnamed_journal_over_an_older_named_one(
+    tmp_path: Path,
+) -> None:
+    for name in (
+        "20260101-000000-abhi-the-nomad-marbled",
+        "20260102-000000-abhi-the-nomad-marbled",
+        "20260103-000000-abhi-the-nomad-marbled",
+        "20260104-000000-abhi-the-nomad-marbled",
+        "20260105-000000",
+    ):
+        (tmp_path / f"{name}.jsonl").write_text("{}\n")
+
+    prune(tmp_path, keep=4)
+
+    assert journal_names(tmp_path) == [
+        "20260102-000000-abhi-the-nomad-marbled.jsonl",
+        "20260103-000000-abhi-the-nomad-marbled.jsonl",
+        "20260104-000000-abhi-the-nomad-marbled.jsonl",
+        "20260105-000000.jsonl",
+    ]
+
+
 def test_prune_spares_the_open_journal_however_it_sorts(tmp_path: Path) -> None:
     for name in (
         "20260101-000000-abhi-the-nomad-marbled",
