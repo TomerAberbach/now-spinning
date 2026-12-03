@@ -213,16 +213,33 @@ def _identification(music: dict[str, Any]) -> Identification:
         text(as_object(artist_payload).get("name"))
         for artist_payload in as_array(music.get("artists"))
     )
+    play_offset_ms, clip_end_ms = _matched_end(music)
     return Identification(
         title=(text(music.get("title")) or "").strip(),
         artist=", ".join(filter(None, names)).strip(),
         release_title=text(as_object(music.get("album")).get("name")),
         fingerprint_id=text(music.get("acrid")),
         duration_ms=integer(music.get("duration_ms")),
-        play_offset_ms=integer(music.get("play_offset_ms")),
+        play_offset_ms=play_offset_ms,
         confidence=number(music.get("score")),
-        clip_end_ms=integer(music.get("sample_end_time_offset_ms")),
+        clip_end_ms=clip_end_ms,
     )
+
+
+def _matched_end(music: dict[str, Any]) -> tuple[int | None, int | None]:
+    """Where the match ends in the track, and in the clip.
+
+    The `*_time_offset_ms` fields place the match in both, see
+    https://docs.acrcloud.com/metadata/music. ``play_offset_ms`` is the track's
+    position near the clip's end, but no later than about 14.5 s into it, so
+    pairing it with the match's end in the clip misplaces the track's start by
+    up to several seconds.
+    """
+    track_end_ms = integer(music.get("db_end_time_offset_ms"))
+    clip_end_ms = integer(music.get("sample_end_time_offset_ms"))
+    if track_end_ms is None or clip_end_ms is None:
+        return integer(music.get("play_offset_ms")), None
+    return track_end_ms, clip_end_ms
 
 
 def status_code(payload: dict[str, Any]) -> int | None:

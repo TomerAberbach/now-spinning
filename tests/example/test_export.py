@@ -574,6 +574,7 @@ def acr(
         "title": title,
         "score": 90,
         "play_offset_ms": play_offset_ms,
+        "db_end_time_offset_ms": play_offset_ms,
         "sample_end_time_offset_ms": clip_end_ms,
         "artists": [{"name": "Abhi the Nomad"}],
         "album": {"name": "Marbled"},

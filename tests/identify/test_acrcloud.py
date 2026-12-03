@@ -54,6 +54,39 @@ def test_parse_response_success() -> None:
     assert identification.confidence == 93
 
 
+@pytest.mark.parametrize(
+    ("offsets", "expected_play_offset_ms", "expected_clip_end_ms"),
+    [
+        (
+            {
+                "play_offset_ms": 29360,
+                "db_end_time_offset_ms": 27940,
+                "sample_end_time_offset_ms": 13160,
+            },
+            27940,
+            13160,
+        ),
+        ({"play_offset_ms": 29360, "sample_end_time_offset_ms": 13160}, 29360, None),
+        ({"play_offset_ms": 29360, "db_end_time_offset_ms": 27940}, 29360, None),
+    ],
+    ids=["both match ends", "no track end", "no clip end"],
+)
+def test_parse_response_measures_the_offset_where_the_match_ends(
+    offsets: dict[str, int],
+    expected_play_offset_ms: int,
+    expected_clip_end_ms: int | None,
+) -> None:
+    payload = {
+        "status": {"code": 0},
+        "metadata": {"music": [{"title": "Texas Soul", **offsets}]},
+    }
+
+    (identification,) = parse_response(payload)
+
+    assert identification.play_offset_ms == expected_play_offset_ms
+    assert identification.clip_end_ms == expected_clip_end_ms
+
+
 def test_parse_response_drops_fields_of_the_wrong_type() -> None:
     payload = {
         "status": {"code": 0},

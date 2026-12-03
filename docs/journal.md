@@ -327,8 +327,8 @@ identifier ranked, including ones the parser ignores today.
 
 `identify.accepted` records `clip_end_ms` beside `play_offset_ms` because
 together they are the anchor, the moment that pins the track's start to the time
-base: the identifier matches a region of the clip and measures the offset
-against the end of that region, so the track started at
+base: `play_offset_ms` is where the region the identifier matched ends in the
+track, and `clip_end_ms` where it ends in the clip, so the track started at
 `clip_start_t + clip_end_ms - play_offset_ms`. `medley_part` is set where the
 identification and the track share only part of a medley.
 
