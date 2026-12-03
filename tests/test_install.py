@@ -82,7 +82,7 @@ def _settings_beside_defaults(
     return settings
 
 
-_RECOMMENDATIONS = {"audio.device", "webhook.url"}
+_RECOMMENDATIONS = {"audio.device", "web.port", "webhook.url"}
 
 
 def test_the_unit_names_the_config_it_was_given(tmp_path: Path) -> None:

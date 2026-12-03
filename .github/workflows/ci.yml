@@ -135,7 +135,9 @@ jobs:
 
       - name: Serve the frontend from the installed wheel
         run: |
-          sed -i '/^\[web\]/,/^\[/ s/^enabled = false/enabled = true/' \
+          # Only the unit may listen on the template's port 80.
+          sed -i -e '/^\[web\]/,/^\[/ s/^enabled = false/enabled = true/' \
+            -e '/^\[web\]/,/^\[/ s/^port = 80$/port = 8080/' \
             /tmp/config/config.toml
           /tmp/install/bin/now-spinning --config /tmp/config/config.toml web &
           curl --fail --silent --show-error --retry 15 --retry-all-errors \

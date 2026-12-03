@@ -189,8 +189,9 @@ enabled = true
 # docs/usage.md.
 enabled = false
 # 80 leaves the port out of the address. The unit `now-spinning web-unit` prints
-# may listen on it, and a foreground `now-spinning web` may not.
-port = 8080
+# may listen on it. On Linux a foreground `now-spinning web` may not, and needs
+# a port such as 8080.
+port = 80
 # Names the app is reached by, beyond this machine's own name and its
 # addresses. A request addressed to any other name is refused.
 hosts = []

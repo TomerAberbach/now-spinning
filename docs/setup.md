@@ -138,8 +138,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now now-spinning-web
 ```
 
-Open `http://now-spinning.local:8080` on your phone. With `[web] port = 80`, the
-address is `http://now-spinning.local`.
+Open `http://now-spinning.local` on your phone.
 
 ## Updating
 
