@@ -191,7 +191,9 @@ class WavesharePanel(Panel):
             _white_border(self._epd)
             if self._controller is _Controller.WOKEN:
                 # The manual: the first refresh after deep sleep may be unclean.
-                self._epd.Clear()
+                # A white frame's own refresh is that clear.
+                if not _all_white(shades):
+                    self._epd.Clear()
                 self._controller = _Controller.FULL
         # Only the midtones need the 4-gray waveform.
         if bool(midtones.any()):
@@ -395,6 +397,10 @@ def _pack_mono(shades: Shades) -> bytes:
     import numpy as np
 
     return np.packbits(shades >= _PAPER_SHADE, axis=1).tobytes()
+
+
+def _all_white(shades: Shades) -> bool:
+    return bool((shades == len(GRAY_SHADES) - 1).all())
 
 
 def shades_of(image: Image) -> Shades:

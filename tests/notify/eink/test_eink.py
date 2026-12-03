@@ -1290,16 +1290,26 @@ def test_the_bilevel_path_keeps_the_stock_waveform() -> None:
     assert not [c for c in epd.calls if c[0] == "Lut"]
 
 
-def test_waveshare_full_refresh_clears_once_when_waking_from_sleep() -> None:
+@pytest.mark.parametrize(
+    ("ink_rows", "expected"),
+    [
+        (8, ["init", "Clear", "display_Base", "init_Part"]),
+        (0, ["init", "display_Base", "init_Part"]),
+    ],
+)
+def test_waking_from_sleep_clears_once_unless_the_frame_is_white(
+    ink_rows: int, expected: list[str]
+) -> None:
     epd = FakeEpd()
     panel = waveshare(epd)
-
+    image = panel_image(epd)
+    image.paste(0, (0, 0, epd.width, ink_rows))
     panel.sleep()
     epd.calls.clear()
-    panel.paint_full(panel_image(epd))
-    names = driver_calls(epd)
 
-    assert names == ["init", "Clear", "display_Base", "init_Part"]
+    panel.paint_full(image)
+
+    assert driver_calls(epd) == expected
 
 
 @pytest.mark.parametrize("woken", [False, True])
