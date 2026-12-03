@@ -6,7 +6,7 @@ import { Page } from '../components/page.tsx'
 import { SCREENS, SLOTS } from '../panel/slots.ts'
 
 const Stats = () => (
-  <Page title='History' isWide>
+  <Page title='History'>
     <HistoryTabs />
     <ul className='lg:grid lg:grid-cols-2 lg:gap-x-12'>
       {SLOTS.map(slot => (
