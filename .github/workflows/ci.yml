@@ -158,7 +158,7 @@ jobs:
                   side="A",
                   number="3",
                   progress=TrackProgress(90_000, 337_000),
-                  next_track="All Blues",
+                  up_next="All Blues",
               )
           )
           PY
