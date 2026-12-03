@@ -1,25 +1,33 @@
-import { useSearchParams } from 'react-router'
+import { useLocation, useNavigation, useSearchParams } from 'react-router'
 import type { ShouldRevalidateFunctionArgs } from 'react-router'
 
-/** Sets one parameter of the page's address, or drops it for null */
-export const useSetParam = (): ((
-  name: string,
-  value: string | null,
-) => void) => {
+/** The page's parameters as last chosen, before their data has loaded, and what
+ * changes those given, dropping a null one */
+export const useChosenParams = (): [
+  params: URLSearchParams,
+  changeParams: (changes: Record<string, string | null>) => void,
+] => {
+  const { pathname, search } = useLocation()
+  const { location: next } = useNavigation()
   const [, setParams] = useSearchParams()
-  return (name, value) =>
-    setParams(
-      previous => {
-        const next = new URLSearchParams(previous)
+  const params = new URLSearchParams(
+    next?.pathname === pathname ? next.search : search,
+  )
+  return [
+    params,
+    changes => {
+      const changed = new URLSearchParams(params)
+      for (const [name, value] of Object.entries(changes)) {
         if (value === null) {
-          next.delete(name)
+          changed.delete(name)
         } else {
-          next.set(name, value)
+          changed.set(name, value)
         }
-        return next
-      },
-      { replace: true },
-    )
+      }
+      // Synchronous, so a control never shows its old value again
+      setParams(changed, { replace: true, flushSync: true })
+    },
+  ]
 }
 
 /** For a route whose loader ignores the page's parameters */

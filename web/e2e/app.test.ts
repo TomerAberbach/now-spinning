@@ -130,6 +130,27 @@ test(`suggestions are narrowed by genre`, async ({ page }) => {
   await expect(page.getByRole(`listitem`)).toHaveCount(1)
 })
 
+test(`a choice stands while its suggestions load`, async ({ page }) => {
+  await page.goto(`/pick`)
+  await page.route(`/api/suggestions?*`, () => {})
+
+  await page.getByLabel(`Genre or style`).selectOption(`Disco`)
+
+  await expect(page.getByLabel(`Genre or style`)).toHaveValue(`Disco`)
+})
+
+test(`a second choice keeps the first while its suggestions load`, async ({
+  page,
+}) => {
+  await page.goto(`/pick`)
+  await page.route(`/api/suggestions?*`, () => {})
+  await page.getByLabel(`Genre or style`).selectOption(`Disco`)
+
+  await page.getByRole(`button`, { name: `Fits this hour` }).click()
+
+  await expect(page.getByLabel(`Genre or style`)).toHaveValue(`Disco`)
+})
+
 test(`a slow load shows that it is loading`, async ({ page }) => {
   await page.route(`/api/live`, () => {})
 

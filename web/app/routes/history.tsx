@@ -21,7 +21,7 @@ import {
 } from '../format/format.ts'
 import { isPlaying, lastHeard } from '../live/connection.ts'
 import { useConnection } from '../live/live-provider.tsx'
-import { useSetParam } from '../routing.ts'
+import { useChosenParams } from '../routing.ts'
 import type { Route } from './+types/history.ts'
 
 const historyBefore = (before: string | null) =>
@@ -44,7 +44,7 @@ const History = ({ loaderData: newest }: Route.ComponentProps) => {
   const [params] = useSearchParams()
   const to = dayIn(params)
   const [isJumping, setIsJumping] = useState(false)
-  const setParam = useSetParam()
+  const [, changeParams] = useChosenParams()
   if (!newest.history) {
     return (
       <Page title='History'>
@@ -73,7 +73,7 @@ const History = ({ loaderData: newest }: Route.ComponentProps) => {
           Jump to a date
         </Button>
         {to === null ? null : (
-          <Button className={LINK} onPress={() => setParam(`to`, null)}>
+          <Button className={LINK} onPress={() => changeParams({ to: null })}>
             Back to the newest
           </Button>
         )}
@@ -85,7 +85,7 @@ const History = ({ loaderData: newest }: Route.ComponentProps) => {
             onClose={() => setIsJumping(false)}
             onJump={day => {
               setIsJumping(false)
-              setParam(`to`, day)
+              changeParams({ to: day })
             }}
           />
         </Suspense>

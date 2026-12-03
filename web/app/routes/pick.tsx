@@ -8,7 +8,7 @@ import { Page } from '../components/page.tsx'
 import { ReleaseRow } from '../components/release-row.tsx'
 import { Select } from '../components/select.tsx'
 import { clock, counted, dayOf, minutesText } from '../format/format.ts'
-import { useSetParam } from '../routing.ts'
+import { useChosenParams } from '../routing.ts'
 import type { Route } from './+types/pick.ts'
 
 export const clientLoader = ({ request }: Route.ClientLoaderArgs) =>
@@ -17,8 +17,7 @@ export const clientLoader = ({ request }: Route.ClientLoaderArgs) =>
   )
 
 const Pick = ({ loaderData: answer }: Route.ComponentProps) => {
-  const [params, setParams] = useSearchParams()
-  const choose = useSetParam()
+  const [params, changeParams] = useChosenParams()
   return (
     <Page title='Pick a record' hasHeading>
       <div className='flex flex-wrap items-center gap-x-5 gap-y-2'>
@@ -27,23 +26,25 @@ const Pick = ({ loaderData: answer }: Route.ComponentProps) => {
           options={[ANY, ...TIMES]}
           chosen={chosenTime(params) ?? ANY.id}
           onChoose={time =>
-            setParams(
-              previous => withTime(previous, time === ANY.id ? null : time),
-              { replace: true },
-            )
+            changeParams({
+              side_minutes: null,
+              minutes: null,
+              unknown: null,
+              ...Object.fromEntries(new URLSearchParams(time)),
+            })
           }
         />
         <Select
           label='Genre or style'
           options={[ANY, ...answer.tags.map(tag => ({ id: tag, text: tag }))]}
           chosen={params.get(`tag`) ?? ANY.id}
-          onChoose={tag => choose(`tag`, tag === ANY.id ? null : tag)}
+          onChoose={tag => changeParams({ tag: tag === ANY.id ? null : tag })}
         />
         <ToggleButton
           className={CHIP}
           isSelected={params.get(`this_hour`) === `true`}
           onChange={isSelected =>
-            choose(`this_hour`, isSelected ? `true` : null)
+            changeParams({ this_hour: isSelected ? `true` : null })
           }
         >
           Fits this hour
@@ -68,25 +69,11 @@ const TIMES = [
 ]
 
 const chosenTime = (params: URLSearchParams): string | null =>
-  TIMES.find(({ id }) => {
-    const [name = ``, minutes] = id.split(`=`)
-    return params.get(name) === minutes
-  })?.id ?? null
-
-const withTime = (
-  params: URLSearchParams,
-  time: string | null,
-): URLSearchParams => {
-  const next = new URLSearchParams(params)
-  for (const name of [`side_minutes`, `minutes`, `unknown`]) {
-    next.delete(name)
-  }
-  if (time !== null) {
-    const [name = ``, minutes = ``] = time.split(`=`)
-    next.set(name, minutes)
-  }
-  return next
-}
+  TIMES.find(({ id }) =>
+    [...new URLSearchParams(id)].every(
+      ([name, minutes]) => params.get(name) === minutes,
+    ),
+  )?.id ?? null
 
 const Suggestions = ({ answer }: { answer: SuggestionsAnswer }) => {
   const [params] = useSearchParams()
@@ -130,14 +117,15 @@ const Suggestions = ({ answer }: { answer: SuggestionsAnswer }) => {
 
 /** Whether records of unknown length count, shown where they would matter */
 const UnknownToggle = ({ answer }: { answer: SuggestionsAnswer }) => {
-  const [params] = useSearchParams()
-  const setParam = useSetParam()
+  const [params, changeParams] = useChosenParams()
   const isOn = params.get(`unknown`) === `true`
   return answer.unknown === 0 && !isOn ? null : (
     <ToggleButton
       className={`${CHIP} self-center`}
       isSelected={isOn}
-      onChange={isSelected => setParam(`unknown`, isSelected ? `true` : null)}
+      onChange={isSelected =>
+        changeParams({ unknown: isSelected ? `true` : null })
+      }
     >
       {isOn
         ? `Unknown lengths included`

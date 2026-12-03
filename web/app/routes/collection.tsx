@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button, Input, SearchField } from 'react-aria-components'
-import { Link, useSearchParams } from 'react-router'
+import { Link } from 'react-router'
 import type { CollectionAnswer, ReleaseSummary } from '../api/answers.ts'
 import { fetchAnswer } from '../api/fetch-answer.ts'
 import {
@@ -20,7 +20,7 @@ import { ReleaseRow } from '../components/release-row.tsx'
 import { Select } from '../components/select.tsx'
 import { Sheet } from '../components/sheet.tsx'
 import { counted, dayOf } from '../format/format.ts'
-import { useSetParam } from '../routing.ts'
+import { useChosenParams } from '../routing.ts'
 import type { Route } from './+types/collection.ts'
 
 export const clientLoader = () =>
@@ -29,8 +29,7 @@ export const clientLoader = () =>
 export { shouldRevalidate } from '../routing.ts'
 
 const Collection = ({ loaderData: { releases } }: Route.ComponentProps) => {
-  const [params] = useSearchParams()
-  const set = useSetParam()
+  const [params, changeParams] = useChosenParams()
   const [query, setQuery] = useState(``)
   const [openFacet, setOpenFacet] = useState<Facet | null>(null)
   const filters = filtersIn(params)
@@ -86,7 +85,7 @@ const Collection = ({ loaderData: { releases } }: Route.ComponentProps) => {
                   aria-label={`Remove the filter ${filters[facet]}`}
                   data-selected
                   className={`${CHIP} max-w-full gap-2`}
-                  onPress={() => set(facet, null)}
+                  onPress={() => changeParams({ [facet]: null })}
                 >
                   <span className='truncate'>{filters[facet]}</span>
                   <Icon path='M5 5l14 14M19 5L5 19' size={14} />
@@ -100,7 +99,7 @@ const Collection = ({ loaderData: { releases } }: Route.ComponentProps) => {
               label='Sort by'
               options={SORTS.map(one => ({ id: one, text: SORT_NAMES[one] }))}
               chosen={sort}
-              onChoose={one => set(`sort`, one)}
+              onChoose={one => changeParams({ sort: one })}
             />
           </div>
           <Releases releases={shown} sort={sort} />
@@ -114,7 +113,7 @@ const Collection = ({ loaderData: { releases } }: Route.ComponentProps) => {
           releases={filtered(releases, filters)}
           onClose={() => setOpenFacet(null)}
           onChoose={value => {
-            set(openFacet, value)
+            changeParams({ [openFacet]: value })
             setOpenFacet(null)
           }}
         />

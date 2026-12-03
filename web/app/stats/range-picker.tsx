@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Button, ToggleButton, ToggleButtonGroup } from 'react-aria-components'
-import { useSearchParams } from 'react-router'
 import { BUTTON, INPUT, SEGMENT, SEGMENTS } from '../components/classes.ts'
 import { Sheet } from '../components/sheet.tsx'
 import { isoDay } from '../format/format.ts'
+import { useChosenParams } from '../routing.ts'
 
 const YEAR = `year`
 const PRESETS = [
@@ -21,7 +21,7 @@ export const RangePicker = ({
   first: string
   last: string
 }) => {
-  const [params, setParams] = useSearchParams()
+  const [params, changeParams] = useChosenParams()
   const [isOpen, setIsOpen] = useState(false)
   const isCustom = params.has(`first`) || params.has(`last`)
   const chosen = isCustom ? CUSTOM : (params.get(`days`) ?? YEAR)
@@ -36,8 +36,10 @@ export const RangePicker = ({
           if (key === CUSTOM || key === chosen) {
             setIsOpen(chosen === CUSTOM || key === CUSTOM)
           } else {
-            setParams(key === YEAR ? {} : { days: String(key) }, {
-              replace: true,
+            changeParams({
+              first: null,
+              last: null,
+              days: key === YEAR ? null : String(key),
             })
           }
         }}
@@ -55,7 +57,7 @@ export const RangePicker = ({
           last={last}
           onClose={() => setIsOpen(false)}
           onApply={range => {
-            setParams(range, { replace: true })
+            changeParams({ days: null, ...range })
             setIsOpen(false)
           }}
         />
