@@ -106,8 +106,8 @@ wall-clock `at` appears on dispatched events, and the two answer different
 questions: `t` is when the pipeline concluded something; `at` is when a sink was
 told.
 
-`docs/journal.md` lists every entry kind and its fields. Some contain more than
-their names suggest:
+`now_spinning/journal/entries.py` defines every entry kind and its fields. Some
+contain more than their names suggest:
 
 - `turntable.transitioned` contains a `rule` as well as the two states. Three
   rules conclude a gap and two end a side, so the states alone don't show which

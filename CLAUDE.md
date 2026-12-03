@@ -83,7 +83,7 @@ now-spinning
 │   │   ├── discogs/          # The Discogs API alone, knowing nothing about matching
 │   │   └── musicbrainz/      # The MusicBrainz API alone, knowing nothing about matching
 │   │
-│   ├── journal/              # See docs/journal.md
+│   ├── journal/              # The account of each album session, as JSONL
 │   │   ├── entries.py        # One dataclass per entry kind
 │   │   ├── writer.py         # The one file, and the only place a log line is emitted
 │   │   ├── segments.py       # Which file the next entries go to
@@ -97,8 +97,7 @@ now-spinning
 │   │                         # lines.py writes and reads every line kind, and sides.py says
 │   │                         # which side each listen was on
 │   │
-│   ├── web/                  # The web app's process, apart from the one that listens. See
-│   │   │                     # docs/web.md
+│   ├── web/                  # The web app's process, apart from the one that listens
 │   │   ├── server.py         # uvicorn and its limits
 │   │   ├── app.py            # The routes
 │   │   ├── guard.py          # The checks on every request
@@ -207,11 +206,11 @@ now-spinning
 │   └── deploy-to-pi          # Sync + restart + verify (refuses mid-record)
 │
 ├── typings/                  # Stubs for sounddevice and epaper
-├── docs/                     # One document per feature, for a user: hardware, setup,
-│                             # running, audio-signal, turntable, identification, playhead,
-│                             # collection, durations, webhook, eink, history, facts,
-│                             # suggestions, journal, web, debugging. Code names go in each
-│                             # document's appendix, never inline
+├── docs/                     # For users, not contributors
+│   ├── setup.md              # Blank SD card to running service
+│   ├── usage.md              # Operating it, and troubleshooting
+│   ├── data.md               # The webhook's payload and the history's lines
+│   └── how-it-works.md       # A short overview for the curious
 ├── .claude/
 │   ├── skills/               # audit-journal, export-example and audit-recording
 │   └── hooks/lint-format.sh  # Lints and formats each written file
@@ -300,6 +299,14 @@ scripts/replay-on-pi recordings/<name>.wav      # Replay it on the Pi with real 
 
 ## Principles
 
+### Docs
+
+- `docs/` holds what a user needs to operate Now Spinning, and one overview of
+  how it works. Keep thresholds, rules and code names out of it. They belong in
+  the code and its comments
+- Update `docs/data.md` when a webhook or history field changes, and
+  `docs/usage.md` when a command or an idle screen does
+
 ### Config and install
 
 - Secrets are stored in `.env` only. `config.toml` holds the rest. Both are
@@ -355,17 +362,20 @@ scripts/replay-on-pi recordings/<name>.wav      # Replay it on the Pi with real 
   `journal/entries.py` and `journal.write(...)` it. `-v` filters the terminal
   alone, never the files. `[journal] enabled` is about the files alone, so a
   feature must never journal to get a log line, nor stay quiet because files are
-  off. Messages follow the shape in docs/journal.md, and
-  `tests/journal/test_journal.py` checks it
+  off. A message is one line,
+  `Statement[; consequence] [(key=value, key=value)]`, and
+  `tests/journal/test_journal.py` checks it. Use sentence case with no trailing
+  period, and put numbers, thresholds and flags in the trailing group under
+  snake case keys. Write a release as `Artist — "Title"` and a track as
+  `A1 "Title"`, levels in `dBFS`, and durations in `s` or `ms`
 - Where the journal files divide arrives through `journal.*` (`playback_began`,
   `identified`, `unidentified`, `playback_ended`), the same ambient way as
   `journal.write`. Keep `hold`/`commit`/`rotate`/`rename` off that surface: they
   are the mechanics `segments.py` drives, and a caller reaching them places
   entries behind the segmenter's back. Use `journal.write_once` for an entry
   written once per journal, because only the journal knows when a file rotated
-- A history line records what happened, never a verdict on it (see
-  docs/history.md). A new field is additive and `v` moves only when an existing
-  one changes meaning
+- A history line records what happened, never a verdict on it. A new field is
+  additive and `v` moves only when an existing one changes meaning
 - Only `HistorySink` (`notify/history.py`) writes the history directory, on its
   one worker. It writes the fact and suggestion lines from the enriched ending.
   `FactFinder` and `Suggester` read the history they are handed and write
@@ -452,10 +462,6 @@ scripts/replay-on-pi recordings/<name>.wav      # Replay it on the Pi with real 
   the layers so a test can hand any piece in already made
   (`tests.fakes.ScriptedTurntable`). `AudioSignal.classify` stays one call
   because the floor must take the level before that level is classified
-- `docs/audio-signal.md`, `docs/turntable.md`, `docs/identification.md` and
-  `docs/playhead.md` mirror the detection code. Update the one concerned in the
-  same change as a block classification, a transition rule, resume/identify
-  behavior, acceptance, or their config keys
 
 ### Identifying
 
@@ -502,11 +508,12 @@ scripts/replay-on-pi recordings/<name>.wav      # Replay it on the Pi with real 
   over one event and nothing about the ones before it
 - A held event is stamped where it happens (`StampedTransition`). Don't add a
   back-dating parameter to `emit`; put the answer on the transition
-- A fact says what the sleeve and the last twenty minutes could not (see
-  docs/facts.md). The words *never*, *ever*, *first* and *yet* are banned, every
-  count names its window, and a fact states a measurement rather than a verdict.
-  `rarity` is declared per shape from `scripts/facts.py --rates`, so re-run it
-  when the catalog or the collection changes
+- A fact says what the sleeve and the last twenty minutes could not. The words
+  *never*, *ever*, *first* and *yet* are banned, every count names its window,
+  and a fact states a measurement rather than a verdict. It fits two wrapped
+  lines on the panel, with at most one number. `rarity` is declared per shape
+  from `scripts/facts.py --rates`, so re-run it when the catalog or the
+  collection changes
 
 ### E-ink
 

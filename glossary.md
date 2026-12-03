@@ -152,7 +152,7 @@ the "Avoid" column is banned for that concept everywhere.
 | **Panel**                            | The e-ink hardware                                                                                         | Display                              |
 | **Screen**                           | What should be shown: card, status, blank, held, or an idle screen                                         | Page, view                           |
 | **Standing screen**                  | An end-of-side or end-of-record screen left up for a set time before the idle rotation resumes             | Hold (for this)                      |
-| **Idle rotation**                    | The idle screens (see docs/eink.md) shown between records, a new one every few hours                       | Screensaver, idle mode               |
+| **Idle rotation**                    | The idle screens (see docs/usage.md) shown between records, a new one every few hours                      | Screensaver, idle mode               |
 | **Slot**                             | A screen's place in the idle rotation, which also identifies it in the journal                             | —                                    |
 | **Queued slot**                      | The slot the idle rotation shows at its next move, ahead of its own order                                  | Next (for this), scheduled           |
 | **Night**                            | The hours the idle rotation stands still                                                                   | Quiet hours                          |

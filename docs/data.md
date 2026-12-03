@@ -1,0 +1,201 @@
+# Using the data
+
+Your own code can read what is playing from the [webhook](#webhook), and
+everything you have listened to from the [history](#history).
+
+## Webhook
+
+Set `[webhook] enabled = true` and a `url`, and each event is sent there as a
+JSON `POST`, in order:
+
+| `type`             | When it is sent                                                             |
+| ------------------ | --------------------------------------------------------------------------- |
+| `playback_started` | The needle went down                                                        |
+| `track_started`    | Music began. The track is not known yet                                     |
+| `track_identified` | The track is known. This is never sent for a track that can't be identified |
+| `track_ended`      | The track ended                                                             |
+| `playback_ended`   | The side ended, or the needle was lifted                                    |
+
+```json
+{
+  "event": {
+    "type": "track_identified",
+    "artist": "Muse",
+    "release_title": "Absolution",
+    "discogs_release_id": 123456,
+    "side": "A",
+    "track_position": "A2",
+    "track_index": 2,
+    "track_title": "Apocalypse Please",
+    "play_offset_ms": 45000,
+    "duration_ms": 252000,
+    "fingerprint_id": "…",
+    "similarity": 0.93,
+    "settled": true,
+    "cover_image": "https://…",
+    "next_track": {
+      "side": "A",
+      "track_position": "A3",
+      "track_index": 3,
+      "track_title": "Time Is Running Out",
+      "duration_ms": 236000
+    }
+  },
+  "previous_event": { "type": "track_started" },
+  "occurred_at": "2026-06-29T21:30:00Z"
+}
+```
+
+`occurred_at` is when the event happened, in UTC. It can be earlier than when
+the event was sent, because a silence is reported only once it is clear whether
+the track ended. `previous_event` is the event sent before this one, or null for
+the first.
+
+### `track_identified`
+
+| Field            | Meaning                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------ |
+| `artist`         | The release's artist, or null for a compilation                                                  |
+| `side`           | The side, or an empty string if the tracklist has no sides                                       |
+| `play_offset_ms` | How far into the track the needle is. It can run past `duration_ms`                              |
+| `duration_ms`    | The track's duration, or null if unknown                                                         |
+| `fingerprint_id` | ACRCloud's ID for the track, or null if the track was worked out from the tracklist              |
+| `similarity`     | How closely ACRCloud's title matches the tracklist's, from 0 to 1. Null when `fingerprint_id` is |
+| `settled`        | False while another record you own could equally be the one playing                              |
+| `cover_image`    | The cover's URL on Discogs, or null                                                              |
+| `next_track`     | The next track on the tracklist, which may be on another side, or null if there is none          |
+| `corrects`       | True if this replaces the track reported before it. Absent otherwise                             |
+
+If you store what was played:
+
+- Replace the last track when `corrects` is true.
+- Replace the last track when the same track is reported again. The new event
+  adds details, such as a duration.
+- Wait for `settled` before relying on the release.
+- Work out when the track started as `occurred_at` minus `play_offset_ms`.
+
+### Endings
+
+These fields are present only when they apply:
+
+| Field          | On                              | Meaning                    |
+| -------------- | ------------------------------- | -------------------------- |
+| `side_ended`   | `track_ended`                   | True if the side is over   |
+| `record_ended` | `track_ended`, `playback_ended` | True if the record is over |
+| `fact`         | `playback_ended`                | A fact about the record    |
+| `suggestion`   | `playback_ended`                | A record to put on next    |
+
+```json
+{
+  "type": "playback_ended",
+  "record_ended": true,
+  "fact": {
+    "text": "Recorded at Van Gelder Studio",
+    "shape": "studio",
+    "group": "record"
+  },
+  "suggestion": {
+    "artist": "Chet Baker",
+    "title": "Chet Baker Sings",
+    "discogs_release_id": 2,
+    "cover_image": null,
+    "shared": ["Cool Jazz", "Jazz"]
+  }
+}
+```
+
+`shape` and `group` classify the fact. `shared` is the genres and styles that
+the suggestion has in common with the record that ended.
+
+### Delivery
+
+An event is sent again after a network error or a 408, 429, or 5xx response, up
+to `[webhook] max_attempts` times in all. After that, or after any other 4xx
+response, it is dropped.
+
+## History
+
+With `[history] enabled`, what you listen to is written to `history/`, one
+[JSON Lines](https://jsonlines.org) file per month, such as `2026-08.jsonl`.
+These files are never deleted, and they can't be recreated, so back them up.
+
+Every line has a `kind`, a format version `v`, a `started_at` time in UTC, and
+the `release` it is about. New fields can appear at any time. `v` changes only
+when an existing field changes meaning.
+
+### `listen`
+
+One track played:
+
+```json
+{
+  "v": 1,
+  "kind": "listen",
+  "started_at": "2026-08-08T20:14:03.512000Z",
+  "ended_at": "2026-08-08T20:17:41.902000Z",
+  "release": {
+    "discogs_id": 12345,
+    "artist": "Talk Talk",
+    "title": "Spirit of Eden"
+  },
+  "track": {
+    "side": "A",
+    "position": "A2",
+    "index": 2,
+    "title": "Eden",
+    "duration_ms": 380000
+  },
+  "anchored_by": "fingerprint",
+  "similarity": 0.94,
+  "corrected": false,
+  "ended_side": false
+}
+```
+
+| Field              | Meaning                                                                                        |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `release`, `track` | What played, or null if it could not be identified                                             |
+| `anchored_by`      | `fingerprint` if ACRCloud named the track, `tracklist` if it was worked out from the tracklist |
+| `similarity`       | How closely ACRCloud's title matches the tracklist's, from 0 to 1                              |
+| `corrected`        | True if the track's start or name was worked out late                                          |
+| `ended_side`       | True if the track played to the end of the side                                                |
+
+### `playback`
+
+One side played, from needle down to needle up. It is written even when nothing
+was identified:
+
+```json
+{
+  "v": 1,
+  "kind": "playback",
+  "started_at": "2026-08-08T20:13:58.104000Z",
+  "ended_at": "2026-08-08T20:41:12.660000Z",
+  "release": {
+    "discogs_id": 12345,
+    "artist": "Talk Talk",
+    "title": "Spirit of Eden"
+  },
+  "side": "A",
+  "listens": 6,
+  "ended_side": true
+}
+```
+
+`listens` is the number of `listen` lines for the side. `ended_side` is false if
+the needle was lifted early.
+
+### `suggestion` and `fact`
+
+What was suggested or told when a side ended. A `suggestion` line has the
+suggested record as `release` and the record that ended as `after`, which may be
+null. A `fact` line has the same `fact` object as the webhook.
+
+### Reading it
+
+- Count how often a record was played from `playback` lines. Treat sides of one
+  record played within an hour of each other as one play.
+- Tracks cut short are included. Compare `ended_at - started_at` with
+  `track.duration_ms` to leave them out.
+- Group by `release.discogs_id`, because two pressings can share a title.
+- Skip a line that isn't valid JSON. Losing power can cut one short.

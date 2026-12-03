@@ -98,9 +98,9 @@ Arguments: $ARGUMENTS
    - the `playhead.*` entries
 7. Decide what the comparison shows, following "What the comparison decides",
    and trace the cause into the code. CLAUDE.md maps each concern to its
-   module, and `docs/` describes the rules each module applies. Re-read a
-   stretch of either journal with `--from`/`--to`, adding `--levels` when the
-   cause is in the audio signal
+   module, and the module's code and comments hold the rules it applies.
+   Re-read a stretch of either journal with `--from`/`--to`, adding `--levels`
+   when the cause is in the audio signal
 8. Check the find and the releases locally, on the saved copies.
    `uv run python scripts/refind.py <copy.jsonl>` re-runs the find and
    acceptance over a journal's recorded answers under the current code.
@@ -125,7 +125,7 @@ Arguments: $ARGUMENTS
 
 **The replay reproduces the failure.** The pipeline's logic produces it from
 this audio. Find the entry where the decision went wrong and the rule that made
-the decision. Check that rule against CLAUDE.md and the doc that describes it.
+the decision. Check that rule against CLAUDE.md and the module's comments.
 
 **The replay identifies what the live process missed.** Compare the clip spans.
 The same span answered differently shows the identifier's variance. A different

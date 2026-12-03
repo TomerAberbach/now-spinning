@@ -142,7 +142,7 @@ grayscale = true
 # clean-up flashes, though never more than 3 minutes apart, when the panel
 # would sleep. Because every refresh counts toward the panel's ~1M-refresh
 # life, keep this at 15-30s and avoid low values (e.g. 3s) on an always-on
-# build. See docs/eink.md.
+# build.
 min_progress_refresh_s = 30.0
 # Between records the panel changes screen every 3 hours, except at night: a
 # change due from the start hour to the end hour (local time) waits until the
@@ -155,15 +155,15 @@ night_end_hour = 7
 # month and never pruned. The journals, by contrast, record how a session was
 # decided and are deleted within weeks. A line is ~300 bytes, so a year of
 # listening is about a megabyte.
-# See docs/history.md.
+# See docs/data.md.
 enabled = true
 dir = "history"
 
 [suggest]
-# When a record finishes, suggest what to put on next: the record that has
-# gone longest unplayed among those most like the one that just played. It
-# ranks on the history, so it needs `[history] enabled`. Nothing is filtered
-# out, so it always has an answer. See docs/suggestions.md.
+# When a record finishes, suggest what to put on next: the record that has gone
+# longest unplayed, and among those equally long unplayed, the one most like the
+# record that just played. It ranks on the history, so it needs
+# `[history] enabled`. Nothing is filtered out, so it always has an answer.
 enabled = true
 # How long a record waits after being suggested before it can be suggested
 # again. Declining a suggestion changes nothing about the record, so without
@@ -175,7 +175,7 @@ min_repeat_interval_days = 14
 # minutes of listening could not have told you: where a track turns up again,
 # how the side ahead compares, where the record stands in the collection. It
 # ranks against the collection and the history, so it needs `[history]
-# enabled`. See docs/facts.md.
+# enabled`.
 enabled = true
 # A plant's distance needs `[home]`. The plant's address comes from Discogs and
 # is turned into a point once per plant, then kept in the cache directory
@@ -186,7 +186,7 @@ enabled = true
 # and the collection. Anyone on the network may use it, with no login, and the
 # only changes it makes are to the panel's screen and to renew a cache. It runs
 # as a process of its own, `now-spinning web`, and needs the `web` extra. See
-# docs/web.md.
+# docs/usage.md.
 enabled = false
 # 80 leaves the port out of the address. The unit `now-spinning web-unit` prints
 # may listen on it, and a foreground `now-spinning web` may not.
@@ -205,7 +205,7 @@ max_clips = 30        # The oldest past this are deleted
 [journal]
 # The session journal: one JSONL entry per thing that happens, on the audio's
 # own time base, and the source of every line the terminal shows. One file per
-# record played, named for it. See docs/journal.md.
+# record played, named for it.
 #
 # `enabled` is about the files alone, and like every feature it defaults off.
 # The terminal shows the same entries either way, and `-v` selects which of
