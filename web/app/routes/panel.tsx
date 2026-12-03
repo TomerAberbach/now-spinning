@@ -4,12 +4,13 @@ import type { IdleSlot, LiveState, PanelStatus } from '../api/answers.ts'
 import { postChange } from '../api/post-change.ts'
 import type { ChangeResult } from '../api/post-change.ts'
 import { QUIET_BUTTON } from '../components/classes.ts'
-import { Empty, Note, Spinner, Warning } from '../components/notices.tsx'
+import { Empty, Note, Warning } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
 import { Tag } from '../components/tag.tsx'
 import { WhileHeard } from '../components/while-heard.tsx'
 import { timeOfDay } from '../format/format.ts'
 import { isPlaying } from '../live/connection.ts'
+import { PanelBezel } from '../panel/panel-bezel.tsx'
 import { PreviewSheet } from '../panel/preview-sheet.tsx'
 import { screenName, SCREENS, SLOTS } from '../panel/slots.ts'
 
@@ -69,12 +70,9 @@ const PanelControls = ({
           <Button
             className={QUIET_BUTTON}
             isDisabled={
-              !isLive ||
-              isSendingNext ||
-              isRecordOn ||
-              historyOff ||
-              panel.painting !== null
+              !isLive || isRecordOn || historyOff || panel.painting !== null
             }
+            isPending={isSendingNext}
             onPress={() => void showNext()}
           >
             Show the next screen now
@@ -84,13 +82,6 @@ const PanelControls = ({
           )}
         </div>
         <div className='flex flex-col gap-3.5'>
-          {panel.painting === null ? null : (
-            <Note>
-              <p className='flex items-center gap-3 font-semibold'>
-                <Spinner /> Painting {screenName(panel.painting)}
-              </p>
-            </Note>
-          )}
           {panel.failed ? (
             <Warning title='The panel failed to paint'>
               <p>The journal has the reason.</p>
@@ -150,27 +141,29 @@ const Picture = ({ panel }: { panel: PanelStatus }) => {
   const [failedAt, setFailedAt] = useState<string | null>(null)
   return (
     <>
-      {panel.showing === null || failedAt === panel.painted_at ? (
-        <div className='flex aspect-[960/680] items-center justify-center border-8 border-frame bg-white text-muted'>
-          {panel.showing === null
-            ? `Nothing painted yet`
-            : screenName(panel.showing)}
-        </div>
-      ) : (
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- A load failure is no interaction
-        <img
-          // A card's progress is repainted in part, which this doesn't follow
-          key={panel.painted_at}
-          src={`/api/panel/picture?at=${encodeURIComponent(panel.painted_at ?? ``)}`}
-          alt={`The panel, showing ${screenName(panel.showing)}`}
-          onError={() => setFailedAt(panel.painted_at)}
-          className='w-full border-8 border-frame bg-white'
-        />
-      )}
-      <p className='font-mono text-sm text-muted'>
-        {panel.painted_at === null
-          ? ``
-          : `Painted ${timeOfDay(panel.painted_at)}. `}
+      <PanelBezel>
+        {panel.showing === null ? (
+          `Nothing painted yet`
+        ) : failedAt === panel.painted_at ? (
+          screenName(panel.showing)
+        ) : (
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- A load failure is no interaction
+          <img
+            // A card's progress is repainted in part, which this doesn't follow
+            src={`/api/panel/picture?at=${encodeURIComponent(panel.painted_at ?? ``)}`}
+            alt={`The panel, showing ${screenName(panel.showing)}`}
+            decoding='sync'
+            onError={() => setFailedAt(panel.painted_at)}
+            className='size-full'
+          />
+        )}
+      </PanelBezel>
+      <p className='min-h-10 font-mono text-sm text-muted'>
+        {panel.painting === null
+          ? panel.painted_at === null
+            ? ``
+            : `Painted ${timeOfDay(panel.painted_at)}. `
+          : `Painting ${screenName(panel.painting)}. `}
         {panel.next_slot === null || panel.moves_at === null
           ? ``
           : `Next: ${screenName(panel.queued ?? panel.next_slot)}, about ${timeOfDay(panel.moves_at)}`}

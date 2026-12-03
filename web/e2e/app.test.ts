@@ -138,6 +138,26 @@ test(`a slow load shows that it is loading`, async ({ page }) => {
   await expect(page.getByLabel(`Loading`, { exact: true })).toBeVisible()
 })
 
+test(`the panel's picture takes its place before it loads`, async ({
+  page,
+}) => {
+  const answered = Promise.withResolvers<undefined>()
+  await page.route(`/api/panel/picture?*`, async route => {
+    await answered.promise
+    await route.fulfill({ status: 404, body: `` })
+  })
+  // The load event waits for the picture
+  await page.goto(`/panel`, { waitUntil: `commit` })
+  const next = page.getByRole(`button`, { name: `Show the next screen now` })
+  await expect(next).toBeVisible()
+  const before = await next.boundingBox()
+
+  answered.resolve(undefined)
+  await expect(page.getByText(`The record playing`)).toBeVisible()
+
+  expect(await next.boundingBox()).toEqual(before)
+})
+
 test(`a renewal shows its progress, then its cool-off`, async ({ page }) => {
   await page.goto(`/data`)
   await page.getByRole(`button`, { name: `Fetch everything again` }).click()

@@ -4,8 +4,9 @@ import type { IdleSlot } from '../api/answers.ts'
 import { postChange } from '../api/post-change.ts'
 import type { ChangeResult } from '../api/post-change.ts'
 import { BUTTON, QUIET_BUTTON } from '../components/classes.ts'
-import { Note, Skeleton } from '../components/notices.tsx'
+import { Note, Spinner } from '../components/notices.tsx'
 import { Sheet } from '../components/sheet.tsx'
+import { PanelBezel } from './panel-bezel.tsx'
 import { SCREENS } from './slots.ts'
 
 type Preview =
@@ -31,11 +32,8 @@ export const PreviewSheet = ({
 }) => {
   const preview = usePreview(slot)
   const [isSending, setIsSending] = useState(false)
-  const canSend =
-    isLive &&
-    !isSending &&
-    preview.state !== `loading` &&
-    (preview.state === `drawn` || preview.canShow)
+  const isPending = isSending || preview.state === `loading`
+  const canSend = isLive && (preview.state !== `missing` || preview.canShow)
   const send = async (change: `show` | `queue`) => {
     setIsSending(true)
     onChanged(await postChange(`/api/panel/${change}/${slot}`))
@@ -48,13 +46,15 @@ export const PreviewSheet = ({
         <Button
           className={BUTTON}
           isDisabled={!canSend || whyNotNow !== null}
+          isPending={isPending}
           onPress={() => void send(`show`)}
         >
-          {isSending ? `Sending` : `Show now`}
+          Show now
         </Button>
         <Button
           className={QUIET_BUTTON}
           isDisabled={!canSend}
+          isPending={isPending}
           onPress={() => void send(`queue`)}
         >
           Show next
@@ -127,17 +127,26 @@ const PreviewPicture = ({
 }) => {
   switch (preview.state) {
     case `loading`:
-      return <Skeleton heights={[`aspect-[960/680]`]} />
+      return (
+        <PanelBezel>
+          <output aria-label='Loading' className='appear-late'>
+            <Spinner />
+          </output>
+        </PanelBezel>
+      )
     case `missing`:
       return <Note title={preview.title} />
     case `drawn`:
       return (
         <>
-          <img
-            src={preview.src}
-            alt={`${name} as the panel would show it now`}
-            className='w-full border-8 border-frame bg-white'
-          />
+          <PanelBezel>
+            <img
+              src={preview.src}
+              alt={`${name} as the panel would show it now`}
+              decoding='sync'
+              className='size-full'
+            />
+          </PanelBezel>
           {preview.isSparse ? (
             <Note title='The rotation skips this one'>
               <p>It has too little to show so far. You can still show it.</p>

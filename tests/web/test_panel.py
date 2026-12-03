@@ -30,6 +30,13 @@ async def test_the_picture_is_the_panels_own(socket_path: Path) -> None:
     assert response.content == b"a png"
 
 
+async def test_the_picture_is_cached_by_the_browser_alone(socket_path: Path) -> None:
+    async with listening(socket_path, PaintedPanel(b"a png")):
+        response = await picture_from(socket_path)
+
+    assert response.headers["cache-control"].startswith("private, max-age=")
+
+
 async def test_there_is_no_picture_of_a_panel_yet_to_be_painted(
     socket_path: Path,
 ) -> None:

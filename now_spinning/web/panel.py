@@ -25,7 +25,13 @@ def panel_routes(control: ControlClient, previews: Previews) -> list[Route]:
             return refused(409, picture.detail)
         if picture.png is None:
             return refused(404, "the panel is yet to be painted")
-        return Response(picture.png, media_type="image/png")
+        return Response(
+            picture.png,
+            media_type="image/png",
+            # The page asks by when the panel was painted, so only a card's
+            # progress can be out of date.
+            headers={"Cache-Control": "private, max-age=60"},
+        )
 
     async def preview(request: Request) -> Response:
         slot = named(IdleSlot, request.path_params["name"])
