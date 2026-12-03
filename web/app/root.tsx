@@ -8,6 +8,7 @@ import stylesheet from './app.css?url'
 import { QUIET_BUTTON } from './components/classes.ts'
 import { Empty, Skeleton } from './components/notices.tsx'
 import { Page } from './components/page.tsx'
+import { IdleProvider } from './live/idle-provider.tsx'
 import { LiveProvider } from './live/live-provider.tsx'
 import NotFound from './routes/not-found.tsx'
 
@@ -46,7 +47,9 @@ export const Layout = ({ children }: { children: ReactNode }) => (
 
 const App = () => (
   <LiveProvider>
-    <Outlet />
+    <IdleProvider>
+      <Outlet />
+    </IdleProvider>
   </LiveProvider>
 )
 export default App

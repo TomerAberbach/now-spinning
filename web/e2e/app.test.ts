@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { SLOTS } from '../app/panel/slots.ts'
 
 // A policy violation is logged as an error, so this also proves the policy
@@ -283,17 +284,43 @@ test(`the collection is sorted by what each record then shows`, async ({
   await expect(page.getByText(/^\d+ plays?$/u).first()).toBeVisible()
 })
 
+test(`with nothing playing, the last record is shown`, async ({ page }) => {
+  await hearNothingPlaying(page)
+
+  await page.goto(`/`)
+
+  await expect(page.getByText(/^Last: /u)).toBeVisible()
+})
+
+test(`with nothing playing, the page stands without its history`, async ({
+  page,
+}) => {
+  await hearNothingPlaying(page)
+  await page.route(`/api/history`, () => {})
+
+  await page.goto(`/`)
+
+  await expect(
+    page.getByRole(`link`, { name: `Pick something else` }),
+  ).toBeVisible()
+})
+
+const hearNothingPlaying = (page: Page) =>
+  hearLive(page, { ...liveState(false), playing: { kind: `nothing` } })
+
+const hearLive = (page: Page, heard: unknown) =>
+  page.route(`/api/live`, route =>
+    route.fulfill({
+      contentType: `text/event-stream`,
+      body: `data: ${JSON.stringify(heard)}\n\n`,
+    }),
+  )
+
 test(`the cover keeps its size between tracks`, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   const sizes: (number | undefined)[] = []
   for (const isBetween of [false, true]) {
-    await page.route(`/api/live`, async route => {
-      const heard = liveState(isBetween)
-      await route.fulfill({
-        contentType: `text/event-stream`,
-        body: `data: ${JSON.stringify(heard)}\n\n`,
-      })
-    })
+    await hearLive(page, liveState(isBetween))
     await page.goto(`/`)
     const cover = page.getByRole(`main`).locator(`.aspect-square`)
     await expect(cover).toBeVisible()

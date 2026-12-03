@@ -14,7 +14,7 @@ import { Audio } from '../components/audio.tsx'
 import { BUTTON } from '../components/classes.ts'
 import { Cover } from '../components/cover.tsx'
 import { Icon, RECORD } from '../components/icons.tsx'
-import { Label, Note, Spinner } from '../components/notices.tsx'
+import { Label, Note, Skeleton, Spinner } from '../components/notices.tsx'
 import { Page } from '../components/page.tsx'
 import { ReleaseLink } from '../components/release-link.tsx'
 import { Sheet } from '../components/sheet.tsx'
@@ -22,8 +22,8 @@ import { useIsWide } from '../components/use-is-wide.ts'
 import { WhileHeard } from '../components/while-heard.tsx'
 import { clock, longDay } from '../format/format.ts'
 import { lastHeard } from '../live/connection.ts'
+import { useIdle } from '../live/idle-provider.tsx'
 import { useConnection } from '../live/live-provider.tsx'
-import { useIdle } from '../live/use-idle.ts'
 import { useNow } from '../live/use-now.ts'
 
 const Now = () => {
@@ -100,22 +100,27 @@ const PlayingNow = ({ live, isLive }: { live: LiveState; isLive: boolean }) => {
 /** The last record and what to put on, as last suggested or as ranked now */
 const Idle = () => {
   const idle = useIdle()
-  const last = idle?.last ?? null
   return (
     <>
       <h2 className='font-display text-3xl'>Nothing playing</h2>
-      {last === null ? null : (
-        <p className='text-muted'>
-          Last: {last.release.title}, {longDay(last.day)}
-        </p>
+      {idle === null ? (
+        <Skeleton heights={[`h-6 w-1/2`, `h-32`, `h-12`]} />
+      ) : (
+        <>
+          {idle.last === null ? null : (
+            <p className='text-muted'>
+              Last: {idle.last.release.title}, {longDay(idle.last.day)}
+            </p>
+          )}
+          {idle.suggested === null ? null : (
+            <Note>
+              <Label>Suggestion</Label>
+              <ReleaseLink release={idle.suggested} />
+            </Note>
+          )}
+          <PickLink after={idle.last?.release.discogs_id} />
+        </>
       )}
-      {idle?.suggested ? (
-        <Note>
-          <Label>Suggestion</Label>
-          <ReleaseLink release={idle.suggested} />
-        </Note>
-      ) : null}
-      <PickLink after={last?.release.discogs_id} />
     </>
   )
 }
