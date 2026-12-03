@@ -79,14 +79,19 @@ class Unidentified:
 IdentifyAnswer = Identified | Unidentified
 
 
-@dataclass
-class _InFlight:
-    offloaded: Offloaded[tuple[IdentifyOutcome, Resolution | None]]
+@dataclass(frozen=True)
+class _Request:
+    unmixed_clip: UnmixedClip
     attempt: int
     captured_at: float
     clip_s: float
     stretch: float
-    unmixed_clip: UnmixedClip
+
+
+@dataclass
+class _InFlight:
+    offloaded: Offloaded[tuple[IdentifyOutcome, Resolution | None]]
+    request: _Request
 
 
 @dataclass(frozen=True)
@@ -311,90 +316,50 @@ class IdentifyScheduler:
         seconds = min(self._audio_config.max_clip_s, now - music_since)
         # Read here because the ring moves on, and built in the task because the
         # resampling outlasts a block.
-        unmixed_clip = self._read_clip(seconds)
-        stretch = self._stretch_order[attempt % len(self._stretch_order)]
+        request = _Request(
+            unmixed_clip=self._read_clip(seconds),
+            attempt=attempt,
+            captured_at=now,
+            clip_s=seconds,
+            stretch=self._stretch_order[attempt % len(self._stretch_order)],
+        )
         self._submissions += 1
         self._in_flight = _InFlight(
             offloaded=Offloaded(
                 asyncio.create_task(
-                    self._ask(
-                        unmixed_clip,
-                        preferred_track_ref,
-                        attempt=attempt,
-                        captured_at=now,
-                        clip_s=seconds,
-                        stretch=stretch,
-                    ),
-                    name="identify",
+                    self._ask(request, preferred_track_ref), name="identify"
                 ),
                 label="identify",
                 session_generation=self._session_generation,
             ),
-            attempt=attempt,
-            captured_at=now,
-            clip_s=seconds,
-            stretch=stretch,
-            unmixed_clip=unmixed_clip,
+            request=request,
         )
 
     async def _ask(
-        self,
-        unmixed_clip: UnmixedClip,
-        preferred_track_ref: TrackRef | None,
-        *,
-        attempt: int,
-        captured_at: float,
-        clip_s: float,
-        stretch: float,
+        self, request: _Request, preferred_track_ref: TrackRef | None
     ) -> tuple[IdentifyOutcome, Resolution | None]:
         return await asyncio.wait_for(
-            self._build_and_identify(
-                unmixed_clip,
-                preferred_track_ref,
-                attempt=attempt,
-                captured_at=captured_at,
-                clip_s=clip_s,
-                stretch=stretch,
-            ),
+            self._build_and_identify(request, preferred_track_ref),
             self._backstop_s,
         )
 
     async def _build_and_identify(
-        self,
-        unmixed_clip: UnmixedClip,
-        preferred_track_ref: TrackRef | None,
-        *,
-        attempt: int,
-        captured_at: float,
-        clip_s: float,
-        stretch: float,
+        self, request: _Request, preferred_track_ref: TrackRef | None
     ) -> tuple[IdentifyOutcome, Resolution | None]:
-        clip = await to_thread(partial(build_clip, stretch=stretch), unmixed_clip)
-        self._journal_request(
-            clip,
-            attempt=attempt,
-            captured_at=captured_at,
-            clip_s=clip_s,
-            stretch=stretch,
+        clip = await to_thread(
+            partial(build_clip, stretch=request.stretch), request.unmixed_clip
         )
+        self._journal_request(clip, request)
         return await self._identify_and_resolve(clip.wav, preferred_track_ref)
 
-    def _journal_request(
-        self,
-        clip: Clip,
-        *,
-        attempt: int,
-        captured_at: float,
-        clip_s: float,
-        stretch: float,
-    ) -> None:
+    def _journal_request(self, clip: Clip, request: _Request) -> None:
         measurement = clip.measurement
         journal.write(
             entries.IdentifyRequest(
-                attempt=attempt + 1,
-                seconds=clip_s,
-                clip_start_t=journal.elapsed(captured_at - clip_s),
-                clip_end_t=journal.elapsed(captured_at),
+                attempt=request.attempt + 1,
+                seconds=request.clip_s,
+                clip_start_t=journal.elapsed(request.captured_at - request.clip_s),
+                clip_end_t=journal.elapsed(request.captured_at),
                 bytes=len(clip.wav),
                 rate=measurement.rate,
                 samples=measurement.samples,
@@ -404,8 +369,8 @@ class IdentifyScheduler:
                 clamped=measurement.clamped,
                 antialias_loss_db=measurement.antialias_loss_db,
                 above_cutoff_db=measurement.above_cutoff_db,
-                late=attempt >= self._identify_config.max_attempts or None,
-                stretch=None if stretch == 1.0 else stretch,
+                late=request.attempt >= self._identify_config.max_attempts or None,
+                stretch=None if request.stretch == 1.0 else request.stretch,
             )
         )
 
@@ -444,14 +409,14 @@ class IdentifyScheduler:
             None
             if isinstance(outcome, (Refused, Unreachable))
             or _unowned(outcome, resolution, self._identify_config.min_confidence)
-            else _Judged(in_flight.unmixed_clip, in_flight.attempt)
+            else _Judged(in_flight.request.unmixed_clip, in_flight.request.attempt)
         )
         return _answer(in_flight, outcome, resolution)
 
     def _count_attempt(self, in_flight: _InFlight) -> None:
         if self._pending_identify is not None:
             self._pending_identify = replace(
-                self._pending_identify, attempts=in_flight.attempt + 1
+                self._pending_identify, attempts=in_flight.request.attempt + 1
             )
 
     def accepted(self, answer: Identified) -> None:
@@ -558,8 +523,9 @@ def _answer(
     in_flight: _InFlight, outcome: IdentifyOutcome, resolution: Resolution | None
 ) -> IdentifyAnswer:
     if not isinstance(outcome, Recognized):
-        return Unidentified(outcome=outcome, attempt=in_flight.attempt)
-    stretch = in_flight.stretch
+        return Unidentified(outcome=outcome, attempt=in_flight.request.attempt)
+    request = in_flight.request
+    stretch = request.stretch
     return Identified(
         identification=(
             outcome.best if resolution is None else resolution.identification
@@ -569,9 +535,9 @@ def _answer(
             identification.as_played(stretch)
             for identification in outcome.identifications
         ),
-        captured_at=in_flight.captured_at,
-        clip_s=in_flight.clip_s,
-        stretch=in_flight.stretch,
+        captured_at=request.captured_at,
+        clip_s=request.clip_s,
+        stretch=stretch,
     )
 
 
