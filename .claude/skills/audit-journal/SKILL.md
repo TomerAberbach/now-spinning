@@ -130,8 +130,9 @@ contain more than their names suggest:
   difference is a hold, or the reporter answering `side_ended` from where the
   playhead was as the track ended rather than from the state that followed
 
-CLAUDE.md contains the rules the pipeline is meant to follow. When something in
-the journal looks wrong, look there for the rule it breaks.
+`now_spinning/analyze/CLAUDE.md` and the comments in that directory contain the
+rules the pipeline is meant to follow. When something in the journal looks
+wrong, look there for the rule it breaks.
 
 # What to look for
 
@@ -190,8 +191,7 @@ for a correction arriving late, an event whose snapshot disagrees with the
 entries behind it, a `side_ended` on a track that was not the side's last, or a
 playback started and ended around a lift that put no music on the platter.
 
-This list isn't exhaustive. Reason from the rules in CLAUDE.md when none of
-these fits.
+This list isn't exhaustive. Reason from those rules when none of these fits.
 
 # Reporting
 

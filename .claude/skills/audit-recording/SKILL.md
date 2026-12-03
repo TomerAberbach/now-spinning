@@ -97,8 +97,8 @@ Arguments: $ARGUMENTS
      `identify.not_in_collection`
    - the `playhead.*` entries
 7. Decide what the comparison shows, following "What the comparison decides",
-   and trace the cause into the code. CLAUDE.md maps each concern to its
-   module, and the module's code and comments hold the rules it applies.
+   and trace the cause into the code. `now_spinning/CLAUDE.md` maps each concern
+   to its package, and the code and its comments hold the rules it applies.
    Re-read a stretch of either journal with `--from`/`--to`, adding `--levels`
    when the cause is in the audio signal
 8. Check the find and the releases locally, on the saved copies.
@@ -125,7 +125,8 @@ Arguments: $ARGUMENTS
 
 **The replay reproduces the failure.** The pipeline's logic produces it from
 this audio. Find the entry where the decision went wrong and the rule that made
-the decision. Check that rule against CLAUDE.md and the module's comments.
+the decision. Check that rule against `now_spinning/analyze/CLAUDE.md` and the
+module's comments.
 
 **The replay identifies what the live process missed.** Compare the clip spans.
 The same span answered differently shows the identifier's variance. A different

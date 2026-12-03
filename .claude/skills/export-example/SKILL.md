@@ -76,31 +76,10 @@ With no name, `export_example.py` slugifies the release's title.
 
 # Reviewing the truth
 
-`export_example.py` prints each track start with the start source it derived. It
-marks `REVIEW` on `unlisted`, `boundary` and `extrapolated`, the sources that
-guess at least the identity:
-
-- `fingerprint` measured the time and the identity, to a tenth of a second.
-  Nothing to check
-- `unlisted` has the identifier's time, and takes the identity from the
-  tracklist order. This is what a hidden or untitled track looks like. Check
-  the identity
-- `boundary` read the time off the level trace, where music rose out of the
-  gap, and takes the identity from the tracklist order. Check the identity
-- `extrapolated` is a guess, running durations out from the last placed track.
-  It means the session measured nothing here. Check both
-- `legacy` predates start sources and counts as reviewed
-- `manual` is what a corrected start becomes
-
-A track printed as `NOT PLACED` has no `truth.track_start` line: nothing
-identified it, no gap appeared before it, and no duration ran out to it. Write
-the line by hand, with the source `manual`.
-
-Correct a start by editing the `t` on its `truth.track_start` line in
-`data.jsonl` and setting that line's `source` to `manual`. A re-export's guess
-never overwrites a `manual` or `legacy` start, though a fingerprint's own
-measurement does, so correcting and re-exporting is safe. `examples/readme.md`
-is the reference.
+`export_example.py` prints each track start with how it was found, and marks the
+ones that guess with `REVIEW`. `examples/CLAUDE.md` lists what to check for each
+source, how to correct a start, and what to do with a track printed as
+`NOT PLACED`.
 
 # When the replay fails
 
