@@ -180,9 +180,7 @@ class WavesharePanel(Panel):
             # must not leave partials driving it.
             self._controller = _Controller.FULL
         self._epd.init()
-        # Shades 1 and 2 are the midtones.
-        midtones = shades % 3 != 0
-        if bool(midtones.mean() > _THROUGH_BLACK_MIDTONE_SHARE):
+        if _large_gray_area(shades):
             # A clear from the frame before leaves a trace of it that a large
             # midtone shows, because a gray is the shade least saturated by its
             # drive. Driven to black first, every pixel starts the gray refresh
@@ -198,7 +196,7 @@ class WavesharePanel(Panel):
                     self._epd.Clear()
                 self._controller = _Controller.FULL
         # Only the midtones need the 4-gray waveform.
-        if bool(midtones.any()):
+        if bool(_midtones(shades).any()):
             self._paint_gray(shades)
         else:
             # display_Base writes both banks: the base later partials compare to.
@@ -250,18 +248,19 @@ class WavesharePanel(Panel):
         if holding_lut is not None:
             # init_Part loads the stock table, so this must follow it.
             self._epd.Lut(holding_lut)
-            self._deepen_ink(shades, flattened)
+            if _large_gray_area(shades):
+                self._deepen_ink(shades, flattened)
         self._write_banks(flattened, flattened)
 
     def _deepen_ink(self, shades: Shades, flattened: bytes) -> None:
         """Drive the black pixels to black again through the partial waveform.
 
         Where much of the frame is a midtone, the 4-gray waveform shows black
-        while it runs and leaves it gray at its end, so every gray refresh
-        ends with this pass. The old bank holds paper under the black pixels
-        alone, so only they move, from paper to ink. Every other pixel agrees
-        across the banks, and the holding waveform leaves it as the 4-gray
-        one set it.
+        while it runs and leaves it gray at its end, so a frame with a large
+        gray area ends with this pass. The old bank holds paper under the
+        black pixels alone, so only they move, from paper to ink. Every other
+        pixel agrees across the banks, and the holding waveform leaves it as
+        the 4-gray one set it.
         """
         import numpy as np
 
@@ -369,9 +368,19 @@ class ChipSelectStillParked(RuntimeError):
         super().__init__(f"GPIO {pin} could not be handed back to the SPI controller")
 
 
-_THROUGH_BLACK_MIDTONE_SHARE = 0.05
-"""The share of midtone pixels past which a frame is cleared through black. A card's
-antialiased type stays under 2%, so a track change is not."""
+def _large_gray_area(shades: Shades) -> bool:
+    return bool(_midtones(shades).mean() > _LARGE_GRAY_SHARE)
+
+
+def _midtones(shades: Shades) -> NDArray[np.bool_]:
+    # Shades 1 and 2 are the midtones.
+    return shades % 3 != 0
+
+
+_LARGE_GRAY_SHARE = 0.05
+"""The share of midtone pixels past which a frame's gray area is large: the frame is
+cleared through black, and its black driven again after the gray refresh. A card's
+antialiased type stays under 2%, so a track change is neither."""
 
 _PIN_TOOLS = ("pinctrl", "raspi-gpio")
 """The kernel's SPI driver owns the chip select, so the GPIO character device cannot

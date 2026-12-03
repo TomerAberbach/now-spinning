@@ -1223,7 +1223,7 @@ def test_the_deep_clean_leaves_the_border_on_the_init_that_flashes_it() -> None:
 def test_a_gray_refresh_leaves_the_banks_describing_the_whole_panel() -> None:
     epd = FakeEpd()
     panel = waveshare(epd)
-    image = panel_image(epd, gray=True)
+    image = large_gray_image(epd)
 
     panel.paint_full(image)
     names = [c[0] for c in epd.calls]
@@ -1244,9 +1244,17 @@ def test_a_gray_refresh_leaves_the_banks_describing_the_whole_panel() -> None:
     assert set(midtone_rows) == set(white_rows) == {0xFF}
 
 
-def test_a_gray_refresh_drives_only_the_black_pixels_again() -> None:
+def test_a_frame_gray_only_at_its_type_gets_no_black_pass() -> None:
     epd = FakeEpd()
-    image = panel_image(epd, gray=True)
+
+    waveshare(epd).paint_full(panel_image(epd, gray=True))
+
+    assert "TurnOnDisplay_Part" not in driver_calls(epd)
+
+
+def test_a_large_gray_area_drives_only_the_black_pixels_again() -> None:
+    epd = FakeEpd()
+    image = large_gray_image(epd)
     for top, shade in ((8, 0), (16, 85)):
         image.paste(shade, (0, top, epd.width, top + 8))
 
@@ -1359,7 +1367,7 @@ def test_the_first_paint_after_opening_clears_the_panel_once(
 
 def large_gray_image(epd: Any) -> Image:
     image = panel_image(epd, gray=True)
-    image.paste(170, (0, 0, epd.width, epd.height // 10))
+    image.paste(170, (0, epd.height - epd.height // 10, epd.width, epd.height))
     return image
 
 

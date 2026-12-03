@@ -262,14 +262,14 @@ rows without the flash. Each screen arriving gets one of the following.
 
 A strip is full-width and black and white only. With `grayscale` on, text is
 [antialiased](https://en.wikipedia.org/wiki/Spatial_anti-aliasing) into the
-panel's four shades and a full refresh uses the slower 4-gray waveform. Where
-much of a frame is gray, that waveform leaves black looking gray, so a partial
-refresh follows it and drives the black pixels alone to black again. A frame
-more than a twentieth gray is cleared through black before it is painted,
-because a single clear leaves a trace of the frame before that a large gray
-shows. A card's antialiased type stays under that, so a track change is not
-cleared through black. The bar's strip is flattened to black and white so its
-partial refreshes stay flash-free.
+panel's four shades and a full refresh uses the slower 4-gray waveform. A frame
+more than a twentieth gray takes two more refreshes. It is cleared through black
+first, because a single clear leaves a trace of the frame before that a large
+gray shows. Then a partial refresh drives the black pixels alone to black again,
+because on such a frame the 4-gray waveform leaves black looking gray. A card's
+antialiased type stays under a twentieth, so a track change takes neither. The
+bar's strip is flattened to black and white so its partial refreshes stay
+flash-free.
 
 ### The progress bar
 
