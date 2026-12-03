@@ -1,5 +1,8 @@
 import displayFont from '@fontsource/dm-serif-display/files/dm-serif-display-latin-400-normal.woff2?url'
 import sansFont from '@fontsource/instrument-sans/files/instrument-sans-latin-400-normal.woff2?url'
+import semiboldFont from '@fontsource/instrument-sans/files/instrument-sans-latin-600-normal.woff2?url'
+import serifFont from '@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2?url'
+import monoFont from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2?url'
 import type { ReactNode } from 'react'
 import { Links, Meta, Outlet, Scripts, ScrollRestoration } from 'react-router'
 import type { Route } from './+types/root.ts'
@@ -7,7 +10,7 @@ import { hasStatus } from './api/fetch-answer.ts'
 import stylesheet from './app.css?url'
 import { QUIET_BUTTON } from './components/classes.ts'
 import { Empty, Skeleton } from './components/notices.tsx'
-import { Page } from './components/page.tsx'
+import { Page, PageFallback } from './components/page.tsx'
 import { IdleProvider } from './live/idle-provider.tsx'
 import { LiveProvider } from './live/live-provider.tsx'
 import NotFound from './routes/not-found.tsx'
@@ -16,7 +19,7 @@ export const links: Route.LinksFunction = () => [
   { rel: `stylesheet`, href: stylesheet },
   { rel: `icon`, href: `/icon.svg`, type: `image/svg+xml`, sizes: `any` },
   { rel: `manifest`, href: `/manifest.webmanifest` },
-  ...[sansFont, displayFont].map(href => ({
+  ...[sansFont, semiboldFont, displayFont, serifFont, monoFont].map(href => ({
     rel: `preload`,
     href,
     as: `font`,
@@ -55,9 +58,9 @@ const App = () => (
 export default App
 
 export const HydrateFallback = () => (
-  <main className='mx-auto w-full max-w-3xl px-5 pt-18'>
+  <PageFallback>
     <Skeleton heights={[`h-72`, `h-8 w-3/4`, `h-6 w-1/2`]} />
-  </main>
+  </PageFallback>
 )
 
 export const ErrorBoundary = ({ error }: Route.ErrorBoundaryProps) => (

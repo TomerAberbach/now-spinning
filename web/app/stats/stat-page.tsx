@@ -20,7 +20,7 @@ export const StatPage = ({
       back={{ to: `/history/stats`, label: `All stats` }}
     >
       <div
-        className={`flex flex-col gap-3.5 ${isLoading ? `opacity-50` : ``}`}
+        className='flex flex-col gap-3.5 aria-busy:dim-late'
         aria-busy={isLoading}
       >
         {children}

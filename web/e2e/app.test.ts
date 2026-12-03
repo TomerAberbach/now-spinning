@@ -130,6 +130,14 @@ test(`suggestions are narrowed by genre`, async ({ page }) => {
   await expect(page.getByRole(`listitem`)).toHaveCount(1)
 })
 
+test(`a slow load shows that it is loading`, async ({ page }) => {
+  await page.route(`/api/live`, () => {})
+
+  await page.goto(`/panel`)
+
+  await expect(page.getByLabel(`Loading`, { exact: true })).toBeVisible()
+})
+
 test(`a renewal shows its progress, then its cool-off`, async ({ page }) => {
   await page.goto(`/data`)
   await page.getByRole(`button`, { name: `Fetch everything again` }).click()
@@ -190,6 +198,20 @@ test(`a day's sides are the server's, whatever the browser's day is`, async ({
     .click()
 
   await expect(page.getByRole(`link`, { name: `Kind of Blue` })).toBeVisible()
+})
+
+test(`a day's sides stay until the next day's load`, async ({ page }) => {
+  await page.goto(`/history/stats/listening`)
+  const days = page.getByRole(`button`, { name: /[1-9] min$/u })
+  await days.last().click()
+  const side = page.getByRole(`link`, { name: `Kind of Blue` })
+  await expect(side).toBeVisible()
+  await page.route(`/api/history?*`, () => {})
+
+  await days.first().click()
+
+  await expect(days.first()).toHaveAttribute(`aria-pressed`, `true`)
+  await expect(side).toBeVisible()
 })
 
 test(`the days a chart counts over are chosen`, async ({ page }) => {

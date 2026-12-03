@@ -28,7 +28,7 @@ export const Page = ({
   return (
     <>
       <title>{`${title} · Now Spinning`}</title>
-      <header className='sticky top-0 z-1 border-b border-line bg-paper'>
+      <header className={HEADER}>
         <div className='mx-auto grid h-14 w-full max-w-6xl grid-cols-[minmax(0,1fr)_auto] items-center gap-4 pr-3 pl-5 lg:h-16 lg:grid-cols-[1fr_auto_1fr] lg:pr-5'>
           <h1 className='truncate font-display text-2xl lg:hidden'>{title}</h1>
           <Link
@@ -57,8 +57,10 @@ export const Page = ({
         {isLoading ? (
           <div
             aria-hidden
-            className='absolute inset-x-0 -bottom-px h-0.5 animate-pulse bg-accent'
-          />
+            className='absolute inset-x-0 -bottom-px appear-late'
+          >
+            <div className='h-0.5 animate-pulse bg-accent' />
+          </div>
         ) : null}
       </header>
       <main
@@ -84,7 +86,7 @@ export const Page = ({
         </h1>
         {children}
       </main>
-      <div className='fixed inset-x-0 bottom-0 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] lg:hidden'>
+      <div className={FOOTER}>
         <Tabs
           className='mx-auto grid h-16 w-full max-w-3xl grid-cols-4'
           tabClassName='flex-col border-t-3 text-xs [&[data-shown]]:border-t-ink'
@@ -95,10 +97,30 @@ export const Page = ({
   )
 }
 
+const HEADER = `sticky top-0 z-1 border-b border-line bg-paper`
+const FOOTER = `fixed inset-x-0 bottom-0 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] lg:hidden`
+
+/** The bars of a page whose path isn't known yet */
+export const PageFallback = ({ children }: { children: ReactNode }) => (
+  <>
+    <header className={HEADER}>
+      <div className='h-14 lg:h-16' />
+    </header>
+    <main className='mx-auto w-full max-w-3xl flex-1 px-5 pt-4 lg:pt-8'>
+      {children}
+    </main>
+    <div className={FOOTER}>
+      <div className='h-16' />
+    </div>
+  </>
+)
+
 const ConnectionStatus = () => {
   const { connection } = useConnection()
   return (
-    <output className='flex items-center gap-2 text-sm whitespace-nowrap text-muted'>
+    <output
+      className={`flex items-center gap-2 text-sm whitespace-nowrap text-muted ${connection.state === `connecting` ? `appear-late` : ``}`}
+    >
       <span
         aria-hidden
         className={`size-2 rounded-full ${connection.state === `live` ? `bg-accent` : `border-2 border-muted`}`}

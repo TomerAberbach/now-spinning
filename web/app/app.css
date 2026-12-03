@@ -34,12 +34,36 @@
 @layer base {
   html {
     @apply bg-paper font-sans text-ink;
+
+    /* How long a load takes before the page shows that it is loading */
+    --slow-load: 300ms;
+
+    /* A page that scrolls is as wide as one that doesn't */
+    scrollbar-gutter: stable;
   }
 
   /* Tailwind 4 leaves buttons with the default cursor */
   button:not(:disabled) {
     cursor: pointer;
   }
+}
+
+/* Hides a loading indicator until a load proves slow */
+@utility appear-late {
+  animation: appear-late 0s var(--slow-load) backwards;
+}
+
+@keyframes appear-late {
+  from {
+    visibility: hidden;
+  }
+}
+
+/* Dims what is about to be replaced once its replacement proves slow */
+@utility dim-late {
+  @apply opacity-50 transition-opacity;
+
+  transition-delay: var(--slow-load);
 }
 
 /* Removes the browser's outline and rings a control focused from the keyboard */

@@ -79,7 +79,7 @@ export const Listening = ({ stats }: Props) => {
         </svg>
       </div>
       <Key least='No record' most={minutesText(most / 60)} />
-      {tapped === null ? null : <DaySides key={tapped} day={tapped} />}
+      {tapped === null ? null : <DaySides day={tapped} />}
     </>
   )
 }

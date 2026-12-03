@@ -44,7 +44,7 @@ export const Empty = ({
 
 /** Blocks the shape of what is loading */
 export const Skeleton = ({ heights }: { heights: readonly string[] }) => (
-  <output aria-label='Loading' className='flex flex-col gap-3.5'>
+  <output aria-label='Loading' className='flex appear-late flex-col gap-3.5'>
     {heights.map((height, at) => (
       <div key={at} className={`bg-fill ${height}`} />
     ))}

@@ -13,33 +13,17 @@ import {
   timeOfDay,
 } from '../format/format.ts'
 
-/** The sides played on a day */
+type Loaded = { day: string; sides: readonly SideAnswer[] | `failed` }
+
+/** The sides played on a day, and the last day's until they load */
 export const DaySides = ({ day }: { day: string }) => {
-  const [sides, setSides] = useState<
-    readonly SideAnswer[] | `loading` | `failed`
-  >(`loading`)
+  const [loaded, setLoaded] = useState<Loaded | null>(null)
   useEffect(() => {
     let isStale = false
     const load = async () => {
-      try {
-        const { days } = await fetchAnswer<HistoryAnswer>(
-          `/api/history?before=${isoDay(addDays(dayFrom(day), 1))}`,
-        )
-        if (!isStale) {
-          // A side that went on before midnight is heard into the day too
-          setSides(
-            days.flatMap(({ day: begun, sides: ofDay }) =>
-              ofDay.filter(
-                ({ listens }) =>
-                  begun === day || listens.some(one => one.day === day),
-              ),
-            ),
-          )
-        }
-      } catch {
-        if (!isStale) {
-          setSides(`failed`)
-        }
+      const sides = await sidesOn(day).catch(() => `failed` as const)
+      if (!isStale) {
+        setLoaded({ day, sides })
       }
     }
     void load()
@@ -47,21 +31,32 @@ export const DaySides = ({ day }: { day: string }) => {
       isStale = true
     }
   }, [day])
-  return (
-    <Note title={longDay(day)}>
-      <Sides sides={sides} />
-    </Note>
+  return loaded === null ? (
+    <div className='appear-late'>
+      <Spinner />
+    </div>
+  ) : (
+    <div aria-busy={loaded.day !== day} className='aria-busy:dim-late'>
+      <Note title={longDay(loaded.day)}>
+        <Sides sides={loaded.sides} />
+      </Note>
+    </div>
   )
 }
 
-const Sides = ({
-  sides,
-}: {
-  sides: readonly SideAnswer[] | `loading` | `failed`
-}) => {
-  if (sides === `loading`) {
-    return <Spinner />
-  }
+const sidesOn = async (day: string): Promise<SideAnswer[]> => {
+  const { days } = await fetchAnswer<HistoryAnswer>(
+    `/api/history?before=${isoDay(addDays(dayFrom(day), 1))}`,
+  )
+  // A side that went on before midnight is heard into the day too
+  return days.flatMap(({ day: begun, sides }) =>
+    sides.filter(
+      ({ listens }) => begun === day || listens.some(one => one.day === day),
+    ),
+  )
+}
+
+const Sides = ({ sides }: { sides: Loaded[`sides`] }) => {
   if (sides === `failed`) {
     return <p role='alert'>That day couldn’t be loaded.</p>
   }

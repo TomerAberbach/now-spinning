@@ -146,10 +146,10 @@ const Timeline = ({ newest }: { newest: HistoryAnswer }) => {
       ) : (
         <Button
           className={QUIET_BUTTON}
-          isDisabled={isLoading}
+          isPending={isLoading}
           onPress={() => void loadOlder()}
         >
-          {isLoading ? `Loading` : `Older days`}
+          Older days
         </Button>
       )}
     </>
