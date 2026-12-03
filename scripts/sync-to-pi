@@ -4,9 +4,9 @@
 #
 # It syncs beside the config directory rather than into it, so a release
 # install and a checkout install share one config, one collection cache and one
-# set of journals. Point the command at the checkout once with:
+# set of journals. Point the command at the checkout once, on the Pi, with:
 #
-#   uv tool install --force --editable ~/now-spinning-src
+#   ~/now-spinning-src/scripts/pi-setup
 #
 # Usage: scripts/sync-to-pi
 set -euo pipefail

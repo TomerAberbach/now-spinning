@@ -79,7 +79,7 @@ case "$resolved" in
     echo "verified: the service runs from the synced checkout" ;;
   *)
     echo "PROBLEM:  the service is NOT running from $src." >&2
-    echo "          Re-point it: uv tool install --force --editable $src" >&2
+    echo "          Run $src/scripts/pi-setup on the Pi, then deploy again." >&2
     exit 1 ;;
 esac
 if systemctl is-enabled --quiet now-spinning-web 2>/dev/null; then
