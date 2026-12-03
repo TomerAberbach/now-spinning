@@ -461,8 +461,9 @@ class IdentifyScheduler:
         if attempts >= self._identify_config.max_attempts:
             return self._give_up(now, attempts, tracking=tracking)
         due = now + min(
-            self._audio_config.min_clip_s * (1 + _ATTEMPT_SPACING_GROWTH * attempts),
-            _MAX_ATTEMPT_SPACING_S,
+            self._audio_config.min_clip_s
+            + self._identify_config.attempt_interval_growth_s * attempts,
+            _MAX_ATTEMPT_INTERVAL_S,
         )
         self._pending_identify = replace(pending_identify, attempts=attempts, due=due)
         journal.write(
@@ -492,11 +493,11 @@ class IdentifyScheduler:
             return
         journal.write(
             entries.IdentifyScheduled(
-                reason=ScheduleReason.LATE_ATTEMPT, delay_s=_LATE_ATTEMPT_SPACING_S
+                reason=ScheduleReason.LATE_ATTEMPT, delay_s=_LATE_ATTEMPT_INTERVAL_S
             )
         )
         self._pending_identify = PendingIdentify(
-            due=now + _LATE_ATTEMPT_SPACING_S, attempts=attempts, late=True
+            due=now + _LATE_ATTEMPT_INTERVAL_S, attempts=attempts, late=True
         )
 
 
@@ -541,14 +542,11 @@ def _answer(
     )
 
 
-# Each attempt waits this much longer than the last, as a fraction of min_clip_s,
-# so later clips drift past an intro that failed to fingerprint. The cap
-# keeps a long run of attempts clipping the track at a steady spacing.
-_ATTEMPT_SPACING_GROWTH = 0.5
-_MAX_ATTEMPT_SPACING_S = 45.0
+# Keeps a long run of attempts clipping the track at a steady interval.
+_MAX_ATTEMPT_INTERVAL_S = 45.0
 
 
 # Spread over the rest of a long track, whose later minutes may fingerprint where
 # the first three did not.
 _LATE_ATTEMPTS = 3
-_LATE_ATTEMPT_SPACING_S = 75.0
+_LATE_ATTEMPT_INTERVAL_S = 75.0

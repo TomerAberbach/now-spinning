@@ -47,8 +47,10 @@ began, so it holds neither the needle drop nor the silence of a gap.
 ## Attempts
 
 Each call to the identifier is one attempt, and a track gets `max_attempts` of
-them. After a failed attempt the next one waits longer than the last: half a
-`min_clip_s` more each time, capped at 45 seconds. At the defaults:
+them. The first waits for `min_clip_s` of music. After a failed attempt the next
+one waits `min_clip_s`, plus `attempt_interval_growth_s` for each attempt made,
+up to 45 seconds. The growing wait moves later clips past an intro that fails to
+fingerprint. At the defaults:
 
 | Attempt | Wait after the last | Seconds into the track |
 | ------- | ------------------- | ---------------------- |
@@ -241,10 +243,9 @@ tracks keeps it.
 
 - `now_spinning/analyze/identify_scheduler.py`: the schedule, attempts,
   cancellation, the clip's length, the wait between attempts
-  (`_ATTEMPT_SPACING_GROWTH`, `_MAX_ATTEMPT_SPACING_S`), the late attempts
-  (`_LATE_ATTEMPTS`, `_LATE_ATTEMPT_SPACING_S`), the stretches the attempts take
-  turns at (`STRETCHED`) and the two-minute bound on a whole attempt
-  (`_TASK_BACKSTOP_S`)
+  (`_MAX_ATTEMPT_INTERVAL_S`), the late attempts (`_LATE_ATTEMPTS`,
+  `_LATE_ATTEMPT_INTERVAL_S`), the stretches the attempts take turns at
+  (`STRETCHED`) and the two-minute bound on a whole attempt (`_TASK_BACKSTOP_S`)
 - `now_spinning/audio/failed_clips.py`: the saved clips
 - `now_spinning/analyze/acceptance.py`: the confidence bar, the credit check
   (`_MIN_CREDIT_AGREEMENT`, `_UNCORROBORATED_CREDIT_AGREEMENT`) and the reach

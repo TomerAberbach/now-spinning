@@ -75,9 +75,13 @@ min_confidence = 50.0                # An identification at least this confident
                                      # is accepted. Below it, identify again
 min_confidence_in_collection = 25.0  # Lower bar when the identification is in the collection
 max_attempts = 6                # Identify attempts per track
-                                # (~12s, 30s, 54s, 84s, 120s, 162s in: a whole track).
+                                # (at the defaults ~12s, 30s, 54s, 84s, 120s, 162s in).
                                 # A resume keeps the count, and a refused call spends none.
                                 # A track with nothing tracked gets three more, 75s apart
+attempt_interval_growth_s = 6.0 # The first attempt waits min_clip_s of music, and each
+                                # wait after a failed one adds this per attempt made,
+                                # up to 45s. Later clips drift past an intro that fails
+                                # to fingerprint
 max_overrun_s = 10.0            # Playhead this far past a track's end with no gap
                                 # seen is an overrun: identify again
 

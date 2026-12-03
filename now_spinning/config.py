@@ -53,6 +53,7 @@ class IdentifyConfig(_Strict):
     """Live album sessions show correct identifications of owned records down to a
     confidence of about 31."""
     max_attempts: int = Field(default=6, ge=1)
+    attempt_interval_growth_s: float = Field(default=6.0, ge=0)
     max_overrun_s: float = Field(default=10.0, ge=0)
 
     @field_validator("min_confidence_in_collection")

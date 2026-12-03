@@ -24,7 +24,7 @@ from now_spinning.audio.clips import UnmixedClip
 from now_spinning.audio.failed_clips import FailedClips
 from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import Release, Track, TrackRef
-from now_spinning.config import ClipsConfig, Config
+from now_spinning.config import ClipsConfig, Config, IdentifyConfig
 from now_spinning.generation import SessionGeneration
 from now_spinning.identify.identification import (
     Identification,
@@ -267,6 +267,23 @@ async def test_a_rejected_answer_keeps_the_attempts_moving() -> None:
 
     assert rejection == NextAttempt(attempts=1)
     assert scheduled(scheduler).due > 20.0
+
+
+@pytest.mark.parametrize(
+    ("growth_s", "expected_wait_s"),
+    [(0.0, 12.0), (6.0, 18.0), (40.0, 45.0)],
+    ids=["flat", "growing", "capped"],
+)
+async def test_the_next_attempt_waits_min_clip_plus_the_growth_up_to_the_cap(
+    growth_s: float, expected_wait_s: float
+) -> None:
+    identify_config = IdentifyConfig(attempt_interval_growth_s=growth_s)
+    scheduler = build_scheduler(identify_config=identify_config)
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+
+    scheduler.rejected(now=20.0, tracking=True)
+
+    assert scheduled(scheduler).due == 20.0 + expected_wait_s
 
 
 async def test_using_every_attempt_gives_up() -> None:
@@ -537,6 +554,7 @@ def build_scheduler(
     backstop_s: float = 120.0,
     on_read: Callable[[float], None] | None = None,
     failed_clips: FailedClips | None = None,
+    identify_config: IdentifyConfig | None = None,
 ) -> IdentifyScheduler:
     async def resolve_to_reading(
         identifications: Sequence[Identification], preferred_track_ref: TrackRef | None
@@ -553,7 +571,7 @@ def build_scheduler(
     config = Config()
     return IdentifyScheduler(
         config.audio,
-        config.identify,
+        identify_config or config.identify,
         identifier or _Identifier(),
         read_clip=read_clip,
         resolve=resolve or resolve_to_reading,
