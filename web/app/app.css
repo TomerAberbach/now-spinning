@@ -66,6 +66,19 @@
   transition-delay: var(--slow-load);
 }
 
+/* Fills an image's place only once the image proves slow */
+@utility fill-late {
+  @apply bg-fill;
+
+  animation: fill-late 0s var(--slow-load) backwards;
+}
+
+@keyframes fill-late {
+  from {
+    background-color: transparent;
+  }
+}
+
 /* Removes the browser's outline and rings a control focused from the keyboard */
 @utility focus-ring {
   @apply outline-none;

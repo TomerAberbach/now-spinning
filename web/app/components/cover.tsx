@@ -1,5 +1,8 @@
 import { useState } from 'react'
 
+/** The covers loaded, which the browser can draw again at once */
+const loaded = new Set<string>()
+
 /** A cover from Discogs, or the title where there is none to load */
 export const Cover = ({
   src,
@@ -23,9 +26,12 @@ export const Cover = ({
     <img
       src={src}
       alt=''
-      loading='lazy'
+      // A lazy image is blank for a frame even where it is cached
+      loading={loaded.has(src) ? `eager` : `lazy`}
+      decoding={loaded.has(src) ? `sync` : `auto`}
+      onLoad={() => loaded.add(src)}
       onError={() => setFailed(src)}
-      className={`shrink-0 border border-line bg-fill object-cover ${className}`}
+      className={`shrink-0 fill-late border border-line object-cover ${className}`}
     />
   )
 }
