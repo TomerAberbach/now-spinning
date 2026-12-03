@@ -37,7 +37,7 @@ export const clientLoader = ({ request }: Route.ClientLoaderArgs) => {
 /** The day jumped to, null where the address holds none */
 const dayIn = (params: URLSearchParams): string | null => {
   const to = params.get(`to`)
-  return to !== null && !Number.isNaN(dayFrom(to).getTime()) ? to : null
+  return to === null || Number.isNaN(dayFrom(to).getTime()) ? null : to
 }
 
 const History = ({ loaderData: newest }: Route.ComponentProps) => {

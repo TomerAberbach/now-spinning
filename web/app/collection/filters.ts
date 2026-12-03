@@ -36,12 +36,12 @@ export const facetCounts = (
     }
   }
   const entries = [...counts]
-  return facet === `decade`
-    ? entries.toSorted(([left], [right]) => left.localeCompare(right))
-    : entries.toSorted(
-        ([left, leftCount], [right, rightCount]) =>
+  return entries.toSorted(
+    facet === `decade`
+      ? ([left], [right]) => left.localeCompare(right)
+      : ([left, leftCount], [right, rightCount]) =>
           rightCount - leftCount || left.localeCompare(right),
-      )
+  )
 }
 
 export const filtered = (
