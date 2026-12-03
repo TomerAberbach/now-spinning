@@ -49,8 +49,8 @@ began, so it holds neither the needle drop nor the silence of a gap.
 Each call to the identifier is one attempt, and a track gets `max_attempts` of
 them. The first waits for `min_clip_s` of music. After a failed attempt the next
 one waits `min_clip_s`, plus `attempt_interval_growth_s` for each attempt made,
-up to 45 seconds. The growing wait moves later clips past an intro that fails to
-fingerprint. At the defaults:
+up to 45 seconds or `min_clip_s`, whichever is longer. The growing wait moves
+later clips past an intro that fails to fingerprint. At the defaults:
 
 | Attempt | Wait after the last | Seconds into the track |
 | ------- | ------------------- | ---------------------- |

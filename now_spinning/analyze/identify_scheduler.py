@@ -460,10 +460,11 @@ class IdentifyScheduler:
             return None
         if attempts >= self._identify_config.max_attempts:
             return self._give_up(now, attempts, tracking=tracking)
+        min_clip_s = self._audio_config.min_clip_s
         due = now + min(
-            self._audio_config.min_clip_s
-            + self._identify_config.attempt_interval_growth_s * attempts,
-            _MAX_ATTEMPT_INTERVAL_S,
+            min_clip_s + self._identify_config.attempt_interval_growth_s * attempts,
+            # Sooner than a whole clip, the attempt would wait for one anyway.
+            max(_MAX_ATTEMPT_INTERVAL_S, min_clip_s),
         )
         self._pending_identify = replace(pending_identify, attempts=attempts, due=due)
         journal.write(

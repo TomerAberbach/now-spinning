@@ -24,7 +24,7 @@ from now_spinning.audio.clips import UnmixedClip
 from now_spinning.audio.failed_clips import FailedClips
 from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import Release, Track, TrackRef
-from now_spinning.config import ClipsConfig, Config, IdentifyConfig
+from now_spinning.config import AudioConfig, ClipsConfig, Config, IdentifyConfig
 from now_spinning.generation import SessionGeneration
 from now_spinning.identify.identification import (
     Identification,
@@ -284,6 +284,16 @@ async def test_the_next_attempt_waits_min_clip_plus_the_growth_up_to_the_cap(
     scheduler.rejected(now=20.0, tracking=True)
 
     assert scheduled(scheduler).due == 20.0 + expected_wait_s
+
+
+async def test_the_next_attempt_waits_for_a_whole_clip_past_the_cap() -> None:
+    audio_config = AudioConfig(min_clip_s=60.0, max_clip_s=70.0)
+    scheduler = build_scheduler(audio_config=audio_config)
+    scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+
+    scheduler.rejected(now=100.0, tracking=True)
+
+    assert scheduled(scheduler).due == 100.0 + 60.0
 
 
 async def test_using_every_attempt_gives_up() -> None:
@@ -555,6 +565,7 @@ def build_scheduler(
     on_read: Callable[[float], None] | None = None,
     failed_clips: FailedClips | None = None,
     identify_config: IdentifyConfig | None = None,
+    audio_config: AudioConfig | None = None,
 ) -> IdentifyScheduler:
     async def resolve_to_reading(
         identifications: Sequence[Identification], preferred_track_ref: TrackRef | None
@@ -570,7 +581,7 @@ def build_scheduler(
 
     config = Config()
     return IdentifyScheduler(
-        config.audio,
+        audio_config or config.audio,
         identify_config or config.identify,
         identifier or _Identifier(),
         read_clip=read_clip,

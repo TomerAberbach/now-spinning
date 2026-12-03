@@ -80,8 +80,8 @@ max_attempts = 6                # Identify attempts per track
                                 # A track with nothing tracked gets three more, 75s apart
 attempt_interval_growth_s = 6.0 # The first attempt waits min_clip_s of music, and each
                                 # wait after a failed one adds this per attempt made,
-                                # up to 45s. Later clips drift past an intro that fails
-                                # to fingerprint
+                                # up to 45s or min_clip_s. Later clips drift past an
+                                # intro that fails to fingerprint
 max_overrun_s = 10.0            # Playhead this far past a track's end with no gap
                                 # seen is an overrun: identify again
 
