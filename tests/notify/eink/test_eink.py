@@ -1318,13 +1318,11 @@ def test_a_frame_with_a_large_gray_area_is_cleared_through_black_first(
 ) -> None:
     epd = FakeEpd()
     panel = waveshare(epd)
-    image = panel_image(epd, gray=True)
-    image.paste(170, (0, 0, epd.width, epd.height // 10))
     if woken:
         panel.sleep()
     epd.calls.clear()
 
-    panel.paint_full(image)
+    panel.paint_full(large_gray_image(epd))
     names = driver_calls(epd)
 
     assert names[: names.index("init_4GRAY")] == ["init", "display", "Clear"]
@@ -1332,14 +1330,45 @@ def test_a_frame_with_a_large_gray_area_is_cleared_through_black_first(
     assert set(black) == {0x00}
 
 
-def test_a_clear_through_black_runs_before_the_border_is_held() -> None:
+def test_opening_the_panel_refreshes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     epd = FakeEpd()
-    panel = waveshare(epd)
+
+    opened_waveshare(epd, monkeypatch)
+
+    assert driver_calls(epd) == ["init"]
+
+
+@pytest.mark.parametrize(
+    ("gray_rows", "cleared"),
+    [(0, ["init", "Clear"]), (64, ["init", "display", "Clear"])],
+)
+def test_the_first_paint_after_opening_clears_the_panel_once(
+    monkeypatch: pytest.MonkeyPatch, gray_rows: int, cleared: list[str]
+) -> None:
+    epd = FakeEpd()
+    panel = opened_waveshare(epd, monkeypatch)
     image = panel_image(epd, gray=True)
-    image.paste(170, (0, 0, epd.width, epd.height // 10))
+    image.paste(170, (0, epd.height - gray_rows, epd.width, epd.height))
     epd.calls.clear()
 
     panel.paint_full(image)
+    names = driver_calls(epd)
+
+    assert names[: names.index("init_4GRAY")] == cleared
+
+
+def large_gray_image(epd: Any) -> Image:
+    image = panel_image(epd, gray=True)
+    image.paste(170, (0, 0, epd.width, epd.height // 10))
+    return image
+
+
+def test_a_clear_through_black_runs_before_the_border_is_held() -> None:
+    epd = FakeEpd()
+    panel = waveshare(epd)
+    epd.calls.clear()
+
+    panel.paint_full(large_gray_image(epd))
 
     cleared_at = [name for name, _ in epd.calls].index("Clear")
     assert epd.calls.index(("send_command", (0x3C,))) > cleared_at
@@ -1520,11 +1549,25 @@ def test_a_full_refresh_that_failed_leaves_partials_disarmed() -> None:
     assert not partials_armed(panel, epd)
 
 
-def test_an_open_that_failed_after_init_sleeps_the_panel(
+def test_an_open_whose_init_failed_sleeps_the_panel(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     epd = FakeEpd()
-    epd.Clear = _raising(OSError(5, "Input/output error"))
+    epd.init = _raising(OSError(5, "Input/output error"))
+    install_driver(epd, monkeypatch)
+
+    assert WavesharePanel.open("epd13in3k") is None
+    assert [c[0] for c in epd.calls][-1] == "sleep"
+
+
+def opened_waveshare(epd: Any, monkeypatch: pytest.MonkeyPatch) -> WavesharePanel:
+    install_driver(epd, monkeypatch)
+    panel = WavesharePanel.open("epd13in3k")
+    assert panel is not None
+    return panel
+
+
+def install_driver(epd: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     module = types.SimpleNamespace(EPD=lambda: epd, epdconfig=FakeEpdConfig())
 
     def driver_module(driver: str) -> types.SimpleNamespace:
@@ -1533,9 +1576,6 @@ def test_an_open_that_failed_after_init_sleeps_the_panel(
     monkeypatch.setitem(
         sys.modules, "epaper", types.SimpleNamespace(epaper=driver_module)
     )
-
-    assert WavesharePanel.open("epd13in3k") is None
-    assert [c[0] for c in epd.calls][-1] == "sleep"
 
 
 def test_a_sleep_that_failed_still_leaves_the_bus_to_be_reopened() -> None:

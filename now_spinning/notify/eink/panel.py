@@ -146,13 +146,15 @@ class WavesharePanel(Panel):
         panel = cls(epd, module.epdconfig)
         try:
             epd.init()
-            _white_border(epd)
-            epd.Clear()
         except Exception:
             journal.write(entries.EinkUnavailable(driver=driver))
-            # init may have powered the module before what followed it raised.
+            # init may have powered the module before it raised.
             panel.sleep()
             return None
+        # The panel still shows what the last process left. Its first refresh
+        # clears it, as after any sleep, rather than a clear here and another
+        # before a large gray area.
+        panel._controller = _Controller.WOKEN
         return panel
 
     def paint_partial(self, image: Image, strip: Strip) -> bool:
