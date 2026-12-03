@@ -74,11 +74,13 @@ the "Avoid" column is banned for that concept everywhere.
 | **Identifier**          | The external service asked what a clip is (ACRCloud, named only in its module, the user docs and its env vars)                 | ACR, ACRCloud (elsewhere)   |
 | **Identification**      | One track the identifier named in a clip                                                                                       | Ident, candidate, recording |
 | **Fingerprint**         | The identifier's measurement of where in a track a clip falls                                                                  | —                           |
+| **Copy**                | The identifier's recording of a track, which it matches a clip against                                                         | Reference, database file    |
 | **Edit**                | One form of a performance (album, radio or extended), whose duration and intro differ from another's                           | —                           |
 | **Identify outcome**    | How a call ended: recognized, unrecognized, clip unusable, refused, unreachable                                                | Result                      |
 | **Identify answer**     | What the scheduler concludes: identified (with readings) or unidentified                                                       | Response                    |
 | **Identify scheduler**  | When to ask, and the attempts and cancellations                                                                                | Identify, sched, pause      |
 | **Attempt**             | One call counted against a maximum: an identify's `max_attempts` or a webhook's; `attempt` is its number, `attempts` the count | Try, retry, budget          |
+| **Stretch**             | How many times longer a clip as sent plays than the audio it was made from: above 1 slowed, below 1 sped up                    | Pitch                       |
 | **Give up**             | To stop the ordinary attempts on a track once they run out                                                                     | —                           |
 | **Late attempt**        | An attempt on a track already given up on, made while nothing is tracked                                                       | —                           |
 | **Acceptance**          | Whether an answer stands: accepted, not in collection, rejected                                                                | Verdict, validation         |
@@ -181,6 +183,7 @@ the "Avoid" column is banned for that concept everywhere.
   or more **Releases**
 - An **Album session** holds one **Playback** per time a side goes on; each
   begins at a **Needle drop** and ends when the **Turntable** returns to idle
+- An **Attempt** sends its **Clip** at exactly one **Stretch**
 - A **Clip** produces one **Identify outcome**; a recognized one holds
   **Identifications**, and an accepted **Identify answer** **Seeds** the
   **Playhead** at an **Anchor**

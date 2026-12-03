@@ -238,7 +238,11 @@ def answers(lines: list[Line]) -> list[RecordedOutcome]:
                 latest = None
                 if identify_request is None:
                     continue
-                identifications = identifications_in(raw)
+                stretch = identify_request.stretch or 1.0
+                identifications = tuple(
+                    identification.as_played(stretch)
+                    for identification in identifications_in(raw)
+                )
                 answer = RecordedOutcome(
                     clip_start_t=identify_request.clip_start_t,
                     clip_end_t=identify_request.clip_end_t,

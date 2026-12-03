@@ -219,6 +219,9 @@ async def drive(
         identifier,
         event_dispatcher,
         wall_clock=clock.wall,
+        # The truth's offsets are in the audio as played, which a stretched
+        # clip's answer would be converted out of.
+        stretched=(),
     )
     process = Process(source, album_session, block_ms=config.audio.block_ms)
 

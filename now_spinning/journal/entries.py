@@ -640,6 +640,9 @@ class IdentifyRequest(Entry):
     reading is a filter that did not run."""
     late: bool | None = None
     """The track was already given up on."""
+    stretch: float | None = None
+    """How many times longer the clip as sent played than the audio it was made
+    from, absent where it was sent as played."""
 
     def message(self) -> str:
         return "Sending a clip to the identifier" + detail(
@@ -649,6 +652,7 @@ class IdentifyRequest(Entry):
             rms=None if self.rms_dbfs is None else _dbfs(self.rms_dbfs),
             peak=None if self.peak_dbfs is None else _dbfs(self.peak_dbfs),
             clamped=self.clamped or None,
+            stretch=self.stretch,
         )
 
 

@@ -23,7 +23,7 @@ from now_spinning.analyze.resolve import Resolution, Resolver
 from now_spinning.audio.clips import UnmixedClip
 from now_spinning.audio.failed_clips import FailedClips
 from now_spinning.collection.collection import Reading, Readings
-from now_spinning.collection.release import TrackRef
+from now_spinning.collection.release import Release, Track, TrackRef
 from now_spinning.config import ClipsConfig, Config
 from now_spinning.generation import SessionGeneration
 from now_spinning.identify.identification import (
@@ -81,6 +81,69 @@ async def test_a_clip_over_the_whole_ring_anchors_where_the_match_ended() -> Non
     answer = recognized(scheduler)
     assert answer.clip_s == Config().audio.max_clip_s
     assert answer.measured_at() == 100.0 - (20.0 - 9.5)
+
+
+async def test_a_stretched_answer_times_the_track_in_the_audio_as_played() -> None:
+    stretch = 1.005
+    scheduler = build_scheduler(
+        _Identifier(
+            replace(
+                IDENTIFICATION,
+                play_offset_ms=round(60_000 * stretch),
+                clip_end_ms=round(9_000 * stretch),
+            )
+        )
+    )
+
+    answer = await _answer_of(scheduler, attempt=1)
+
+    assert answer.stretch == stretch
+    assert answer.identification.play_offset_ms == 60_000
+    assert answer.measured_at() == pytest.approx(100.0 - (12.0 - 9.0))
+
+
+@pytest.mark.parametrize(
+    ("attempt", "expected_stretch"), [(0, 1.0), (1, 1.005), (2, 0.995), (3, 1.0)]
+)
+async def test_attempts_take_turns_at_the_speed_their_clip_is_sent_at(
+    attempt: int, expected_stretch: float
+) -> None:
+    scheduler = build_scheduler()
+
+    answer = await _answer_of(scheduler, attempt)
+
+    assert answer.stretch == expected_stretch
+
+
+async def test_the_stretch_of_an_accepted_answer_is_tried_first() -> None:
+    scheduler = build_scheduler()
+    stretched = await _answer_of(scheduler, attempt=1)
+
+    scheduler.accepted(stretched)
+
+    assert (await _answer_of(scheduler, attempt=0)).stretch == stretched.stretch
+
+
+async def test_a_playback_ending_forgets_the_stretch_of_an_accepted_answer() -> None:
+    scheduler = build_scheduler()
+    scheduler.accepted(await _answer_of(scheduler, attempt=1))
+
+    scheduler.abandon(ScheduleReason.PLAYBACK_ENDED)
+
+    assert (await _answer_of(scheduler, attempt=0)).stretch == 1.0
+
+
+async def test_the_stretch_of_an_unaccepted_answer_is_not_tried_first() -> None:
+    scheduler = build_scheduler(reading=READING)
+    await _answer_of(scheduler, attempt=1)
+
+    assert (await _answer_of(scheduler, attempt=0)).stretch == 1.0
+
+
+async def _answer_of(scheduler: IdentifyScheduler, attempt: int) -> Identified:
+    scheduler.submit(100.0, music_since=88.0, preferred_track_ref=None, attempt=attempt)
+    await settle(scheduler)
+    return recognized(scheduler)
 
 
 def recognized(scheduler: IdentifyScheduler) -> Identified:
@@ -442,6 +505,17 @@ IDENTIFICATION = Identification(
 )
 
 
+RELEASE = Release(
+    discogs_id=1,
+    title="Title",
+    artist="Artist",
+    tracks=(Track(position="A1", title="One", duration_ms=200_000),),
+)
+READING = Reading(
+    release=RELEASE, track=RELEASE.tracks[0], similarity=1.0, artist_similarity=1.0
+)
+
+
 class _Identifier(Identifier):
     def __init__(self, identification: Identification | None = IDENTIFICATION):
         self._identification = identification
@@ -460,7 +534,7 @@ def build_scheduler(
     reading: Reading | None = None,
     session_generation: SessionGeneration | None = None,
     resolve: Resolver | None = None,
-    backstop_s: float | None = None,
+    backstop_s: float = 120.0,
     on_read: Callable[[float], None] | None = None,
     failed_clips: FailedClips | None = None,
 ) -> IdentifyScheduler:
@@ -485,7 +559,7 @@ def build_scheduler(
         resolve=resolve or resolve_to_reading,
         session_generation=session_generation or SessionGeneration(),
         failed_clips=failed_clips,
-        **({} if backstop_s is None else {"backstop_s": backstop_s}),
+        backstop_s=backstop_s,
     )
 
 

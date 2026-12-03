@@ -82,12 +82,16 @@ ssh "$pi_host" "cd $pi_install && $pi_python $pi_src/scripts/resend_clips.py cli
 `clips` is the default `[clips] dir`. The Pi keeps the newest `max_clips`, so a
 clip an old journal names may be gone.
 
-Each clip is sent as it was, each channel alone, and from later starts: about
-six real identify calls. Pick the one or two clips that bear on a finding, and
+Each clip is sent as played, at each stretch the attempts take turns at, each
+channel alone, and from later starts: about eight real identify calls. Pick the
+one or two clips that bear on a finding, and
 ask the user before running it. Read the outcome as evidence, because the
 identifier can answer the same clip differently:
 
-- A clip that identifies as sent suggests the identifier's answer varies
+- A clip that identifies as played suggests the identifier's answer varies
+- A clip that identifies only when stretched suggests the record plays off the
+  speed of the identifier's copy. The attempts take turns at those stretches, so
+  check the `stretch` on the session's `identify.request` entries
 - A clip that identifies only in a variation suggests a cause in how the clip is
   made. Expect the same variation to identify other failed clips before
   proposing a change

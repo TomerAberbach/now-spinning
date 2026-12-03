@@ -389,7 +389,7 @@ class AlbumSession:
         seeded = await self._accept_identification(answer)
         if seeded is None:
             return False
-        self._identify_scheduler.stop_asking()
+        self._identify_scheduler.accepted(answer)
         if self._playback is not None:
             self._playback.given_up = False
         await self._apply_seed(now, seeded)

@@ -13,7 +13,7 @@ from .analyze.album_session import AlbumSession
 from .analyze.audio_signal import AudioSourceSignal, LevelTrace, coarsen_after_s
 from .analyze.duration_observer import DurationObserver
 from .analyze.held_identification import HeldIdentification
-from .analyze.identify_scheduler import IdentifyScheduler
+from .analyze.identify_scheduler import STRETCHED, IdentifyScheduler
 from .analyze.playback_reporter import PlaybackReporter
 from .analyze.playhead import Playhead
 from .analyze.resolve import resolver_over
@@ -76,6 +76,7 @@ def build_album_session(
     event_outlet: EventOutlet,
     *,
     wall_clock: Callable[[], datetime] = utc_now,
+    stretched: tuple[float, ...] = STRETCHED,
 ) -> AlbumSession:
     session_generation = SessionGeneration()
     playhead = Playhead()
@@ -90,6 +91,7 @@ def build_album_session(
         failed_clips=FailedClips(config.clips, wall_clock=wall_clock)
         if config.clips.enabled
         else None,
+        stretched=stretched,
     )
     held_identification = HeldIdentification(
         collection, resolve=resolve, session_generation=session_generation

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from install_args import install_config
 
+from now_spinning.analyze.identify_scheduler import STRETCHED
 from now_spinning.audio.clips import UnmixedClip, build_clip
 from now_spinning.audio.failed_clips import read_failed_clip
 from now_spinning.audio.pcm import frames_for
@@ -42,8 +43,12 @@ async def _resend(identifier: Identifier, paths: list[Path]) -> None:
     try:
         for path in paths:
             print(path.name)
-            for name, variation in _variations(read_failed_clip(path)).items():
-                outcome = await identifier.identify(build_clip(variation).wav)
+            for name, (variation, stretch) in _variations(
+                read_failed_clip(path)
+            ).items():
+                outcome = await identifier.identify(
+                    build_clip(variation, stretch=stretch).wav
+                )
                 print(f"  {name:<18} {_described(outcome)}")
     finally:
         await identifier.aclose()
@@ -56,7 +61,7 @@ def _described(outcome: IdentifyOutcome) -> str:
     return f"{best.confidence:>3g}  {best.artist!r}  {best.title!r}"
 
 
-def _variations(clip: UnmixedClip) -> dict[str, UnmixedClip]:
+def _variations(clip: UnmixedClip) -> dict[str, tuple[UnmixedClip, float]]:
     channels = {
         f"channel {channel + 1} alone": UnmixedClip(
             clip.pcm[:, channel : channel + 1], clip.sample_rate
@@ -70,7 +75,13 @@ def _variations(clip: UnmixedClip) -> dict[str, UnmixedClip]:
         )
         for seconds in _STARTS_S
     }
-    return {"as sent": clip, **channels, **later}
+    stretched = {f"stretched {stretch:g}": (clip, stretch) for stretch in STRETCHED}
+    return {
+        "as played": (clip, 1.0),
+        **stretched,
+        **{name: (variation, 1.0) for name, variation in channels.items()},
+        **{name: (variation, 1.0) for name, variation in later.items()},
+    }
 
 
 # The shortest moves a clip off where it began, and the longest past its first

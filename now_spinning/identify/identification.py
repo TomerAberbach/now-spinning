@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -61,6 +61,26 @@ class Identification:
         if self.clip_end_ms is None:
             return clip_end
         return clip_end - (clip_s - self.clip_end_ms / 1000)
+
+    def as_played(self, stretch: float) -> Identification:
+        """The identification of a clip sent ``stretch`` times as long as the
+        audio it was made from, with its times in that audio.
+
+        A stretched clip matched where the identifier's copy plays at the
+        stretched speed, so the copy's times are the stretched clip's times.
+        """
+        if stretch == 1.0:
+            return self
+        return replace(
+            self,
+            duration_ms=_as_played(self.duration_ms, stretch),
+            play_offset_ms=_as_played(self.play_offset_ms, stretch),
+            clip_end_ms=_as_played(self.clip_end_ms, stretch),
+        )
+
+
+def _as_played(ms: int | None, stretch: float) -> int | None:
+    return None if ms is None else round(ms / stretch)
 
 
 class Identifier(ABC):

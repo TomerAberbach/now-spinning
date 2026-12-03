@@ -282,21 +282,21 @@ lifted.
 
 ### Identification
 
-| Kind                            | Level   | Fields                                                                                                                                                                                     |
-| ------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `identify.scheduled`            | debug   | `reason`, `delay_s`                                                                                                                                                                        |
-| `identify.request`              | debug   | `attempt`, `seconds`, `clip_start_t`, `clip_end_t`, `bytes`, `rate`, `samples`, `channel_imbalance_db`, `rms_dbfs`, `peak_dbfs`, `clamped`, `antialias_loss_db`, `above_cutoff_db`, `late` |
-| `identify.returned`             | debug   | `recognized`, `latency_ms`, `raw`                                                                                                                                                          |
-| `identify.unrecognized`         | info    | `attempt`                                                                                                                                                                                  |
-| `identify.refused`              | warning | `code`, `detail`, `cool_off_s`                                                                                                                                                             |
-| `identify.clip_saved`           | debug   | `attempt`, `path`                                                                                                                                                                          |
-| `identify.below_min_confidence` | info    | `artist`, `title`, `confidence`, `min_confidence`, `in_collection`, `title_form`                                                                                                           |
-| `identify.not_in_collection`    | info    | `artist`, `title`, `confidence`                                                                                                                                                            |
-| `identify.rejected_credit`      | debug   | `confidence`, `identified`, `credited`, `agreement`, `required`                                                                                                                            |
-| `identify.credit_waived`        | info    | `confidence`, `identified`, `credited`, `title`                                                                                                                                            |
-| `identify.rejected_unreachable` | info    | `confidence`, `reading`, `playhead`                                                                                                                                                        |
-| `identify.accepted`             | info    | `release_id`, `artist`, `position`, `title`, `confidence`, `play_offset_ms`, `clip_end_ms`, `medley_part`, `low_confidence`                                                                |
-| `identify.gave_up`              | warning | `attempts`                                                                                                                                                                                 |
+| Kind                            | Level   | Fields                                                                                                                                                                                                |
+| ------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identify.scheduled`            | debug   | `reason`, `delay_s`                                                                                                                                                                                   |
+| `identify.request`              | debug   | `attempt`, `seconds`, `clip_start_t`, `clip_end_t`, `bytes`, `rate`, `samples`, `channel_imbalance_db`, `rms_dbfs`, `peak_dbfs`, `clamped`, `antialias_loss_db`, `above_cutoff_db`, `late`, `stretch` |
+| `identify.returned`             | debug   | `recognized`, `latency_ms`, `raw`                                                                                                                                                                     |
+| `identify.unrecognized`         | info    | `attempt`                                                                                                                                                                                             |
+| `identify.refused`              | warning | `code`, `detail`, `cool_off_s`                                                                                                                                                                        |
+| `identify.clip_saved`           | debug   | `attempt`, `path`                                                                                                                                                                                     |
+| `identify.below_min_confidence` | info    | `artist`, `title`, `confidence`, `min_confidence`, `in_collection`, `title_form`                                                                                                                      |
+| `identify.not_in_collection`    | info    | `artist`, `title`, `confidence`                                                                                                                                                                       |
+| `identify.rejected_credit`      | debug   | `confidence`, `identified`, `credited`, `agreement`, `required`                                                                                                                                       |
+| `identify.credit_waived`        | info    | `confidence`, `identified`, `credited`, `title`                                                                                                                                                       |
+| `identify.rejected_unreachable` | info    | `confidence`, `reading`, `playhead`                                                                                                                                                                   |
+| `identify.accepted`             | info    | `release_id`, `artist`, `position`, `title`, `confidence`, `play_offset_ms`, `clip_end_ms`, `medley_part`, `low_confidence`                                                                           |
+| `identify.gave_up`              | warning | `attempts`                                                                                                                                                                                            |
 
 Every identify call ends in exactly one outcome entry. `identify.unrecognized`
 and `identify.refused` are outcomes in themselves. An answer that contained an
@@ -321,6 +321,7 @@ clip this program damaged:
 | `antialias_loss_db`     | What the [anti-alias filter](https://en.wikipedia.org/wiki/Anti-aliasing_filter) removed, absent where no filter ran                |
 | `above_cutoff_db`       | What was above the filter's cutoff, absent where no filter ran                                                                      |
 | `rms_dbfs`, `peak_dbfs` | The clip as sent, in a band that differs from the level trace's, so they cannot be compared with the trace                          |
+| `stretch`               | How many times longer the clip as sent played than the audio it was made from, absent where it was sent as played                   |
 
 `identify.returned` keeps the raw body, which holds every identification the
 identifier ranked, including ones the parser ignores today.
@@ -329,8 +330,10 @@ identifier ranked, including ones the parser ignores today.
 together they are the anchor, the moment that pins the track's start to the time
 base: `play_offset_ms` is where the region the identifier matched ends in the
 track, and `clip_end_ms` where it ends in the clip, so the track started at
-`clip_start_t + clip_end_ms - play_offset_ms`. `medley_part` is set where the
-identification and the track share only part of a medley.
+`clip_start_t + clip_end_ms - play_offset_ms`. Both are in the audio as played:
+where the request has a `stretch`, they are the identifier's own offsets divided
+by it. `medley_part` is set where the identification and the track share only
+part of a medley.
 
 ### Playhead and durations
 

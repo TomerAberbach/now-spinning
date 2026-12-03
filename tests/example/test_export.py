@@ -252,6 +252,19 @@ def test_a_fingerprint_times_the_start_against_the_clip_it_measured() -> None:
     assert fingerprinted_start(answer) == 10.0 + 5.0 - 3.0
 
 
+def test_a_stretched_clip_times_the_start_in_the_audio_it_was_made_from() -> None:
+    stretch = 1.005
+    request, returned = identify(
+        20.0,
+        acr("Mama Bling", round(3000 * stretch), clip_end_ms=round(5000 * stretch)),
+    )
+    stretched_request = {**request, "stretch": stretch}
+
+    (answer,) = answers(read(stretched_request, returned))
+
+    assert fingerprinted_start(answer) == pytest.approx(10.0 + 5.0 - 3.0)
+
+
 def test_an_answer_with_no_offset_times_nothing() -> None:
     (answer,) = answers(read(*identify(20.0, NO_RESULT)))
     assert fingerprinted_start(answer) is None

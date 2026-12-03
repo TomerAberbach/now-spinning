@@ -63,6 +63,17 @@ Together the attempts span a whole track rather than its first minute. An intro
 that fails to fingerprint costs one attempt, and the later ones send clips from
 past it.
 
+A turntable or a pressing can play a fraction of a percent faster or slower than
+the identifier's copy of a record, and a fraction of a percent is enough for
+every clip of that record to fail. So the attempts take turns at a clip's
+stretch, how many times longer it plays than the audio it was made from: as
+played, slowed by 0.5%, then sped up by 0.5%. Slowing a clip lowers its pitch
+with it, as a slower platter does. Once an answer from a stretched clip is
+accepted, later identifications in that playback try that stretch first. When
+the playback ends the order starts over, because the next record may play at the
+identifier's own speed. The track's start is measured on the audio as played,
+whatever the clip's stretch.
+
 ```mermaid
 stateDiagram-v2
     [*] --> Due: scheduled
@@ -108,9 +119,9 @@ With `[clips]` on, the clip of each attempt the service judged and nothing was
 accepted from is saved as a WAV at the source's rate and channels, up to
 `max_clips` of them. A clip that confidently named a record not in the
 collection is not saved. `scripts/resend_clips.py` sends saved clips to the
-service again in several variations, such as one channel alone or a later start,
-each as a real call. A variation that identifies where the clip failed is
-evidence for making clips that way.
+service again in several variations, such as slowed, sped up, one channel alone
+or a later start, each as a real call. A variation that identifies where the
+clip failed is evidence for making clips that way.
 
 ## Outcomes
 
@@ -231,8 +242,9 @@ tracks keeps it.
 - `now_spinning/analyze/identify_scheduler.py`: the schedule, attempts,
   cancellation, the clip's length, the wait between attempts
   (`_ATTEMPT_SPACING_GROWTH`, `_MAX_ATTEMPT_SPACING_S`), the late attempts
-  (`_LATE_ATTEMPTS`, `_LATE_ATTEMPT_SPACING_S`) and the two-minute bound on a
-  whole attempt (`_TASK_BACKSTOP_S`)
+  (`_LATE_ATTEMPTS`, `_LATE_ATTEMPT_SPACING_S`), the stretches the attempts take
+  turns at (`STRETCHED`) and the two-minute bound on a whole attempt
+  (`_TASK_BACKSTOP_S`)
 - `now_spinning/audio/failed_clips.py`: the saved clips
 - `now_spinning/analyze/acceptance.py`: the confidence bar, the credit check
   (`_MIN_CREDIT_AGREEMENT`, `_UNCORROBORATED_CREDIT_AGREEMENT`) and the reach

@@ -2,6 +2,7 @@ import io
 import wave
 
 import numpy as np
+import pytest
 
 from now_spinning.audio.clips import (
     Clip,
@@ -137,6 +138,23 @@ def test_clip_reports_a_short_read() -> None:
 
 
 _DST_RATE = 8_000
+
+
+@pytest.mark.parametrize(
+    ("stretch", "expected_samples"),
+    [(1.005, 8_040), (0.995, 7_960)],
+    ids=["slowed", "sped up"],
+)
+def test_a_stretched_clip_plays_longer_or_shorter_by_its_stretch(
+    stretch: float, expected_samples: int
+) -> None:
+    unmixed_clip = read_clip(
+        BufferSource(tone(1_000, rate=_DST_RATE), sample_rate=_DST_RATE), seconds=1.0
+    )
+
+    clip = build_clip(unmixed_clip, stretch=stretch)
+
+    assert clip.measurement.samples == expected_samples
 
 
 def test_clip_counts_the_samples_that_would_not_fit() -> None:

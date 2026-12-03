@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from functools import partial
 
 from .. import journal
 from ..audio.clips import Clip, UnmixedClip, build_clip
@@ -60,6 +61,9 @@ class Identified:
     identifications: tuple[Identification, ...]
     captured_at: float
     clip_s: float
+    stretch: float = 1.0
+    """The clip's, whose answer's times are already converted to the audio as
+    played."""
 
     def measured_at(self) -> float:
         """When ``identification.play_offset_ms`` was measured, on the time base."""
@@ -81,6 +85,7 @@ class _InFlight:
     attempt: int
     captured_at: float
     clip_s: float
+    stretch: float
     unmixed_clip: UnmixedClip
 
 
@@ -109,6 +114,13 @@ task, so it catches the find in the collection behind the call, which runs on a 
 and cannot be interrupted, and nothing else would ever clear the flight."""
 
 
+# A platter or a pressing can play a fraction of a percent off the identifier's
+# copy, enough that every clip of a record fails at one speed and matches at
+# another, in either direction. The attempts take turns at the clip as played,
+# then at each of these.
+STRETCHED = (1.005, 0.995)
+
+
 class IdentifyScheduler:
     def __init__(
         self,
@@ -121,6 +133,7 @@ class IdentifyScheduler:
         session_generation: SessionGeneration,
         failed_clips: FailedClips | None = None,
         backstop_s: float = _TASK_BACKSTOP_S,
+        stretched: tuple[float, ...] = STRETCHED,
     ):
         self._audio_config = audio_config
         self._identify_config = identify_config
@@ -135,6 +148,8 @@ class IdentifyScheduler:
         self._submissions = 0
         self._failed_clips = failed_clips
         self._judged: _Judged | None = None
+        self._stretches = (1.0, *stretched)
+        self._stretch_order = self._stretches
 
     @property
     def pending_identify(self) -> PendingIdentify | None:
@@ -182,9 +197,12 @@ class IdentifyScheduler:
         self._interrupted_identify = None
 
     def abandon(self, reason: ScheduleReason) -> None:
+        """Also forgets the stretch of the last accepted answer, because the
+        next playback may be a record that needs none."""
         self._cancel(reason)
         self._pending_identify = None
         self._interrupted_identify = None
+        self._stretch_order = self._stretches
 
     async def aclose(self) -> None:
         in_flight = self._in_flight
@@ -294,6 +312,7 @@ class IdentifyScheduler:
         # Read here because the ring moves on, and built in the task because the
         # resampling outlasts a block.
         unmixed_clip = self._read_clip(seconds)
+        stretch = self._stretch_order[attempt % len(self._stretch_order)]
         self._submissions += 1
         self._in_flight = _InFlight(
             offloaded=Offloaded(
@@ -304,6 +323,7 @@ class IdentifyScheduler:
                         attempt=attempt,
                         captured_at=now,
                         clip_s=seconds,
+                        stretch=stretch,
                     ),
                     name="identify",
                 ),
@@ -313,6 +333,7 @@ class IdentifyScheduler:
             attempt=attempt,
             captured_at=now,
             clip_s=seconds,
+            stretch=stretch,
             unmixed_clip=unmixed_clip,
         )
 
@@ -324,6 +345,7 @@ class IdentifyScheduler:
         attempt: int,
         captured_at: float,
         clip_s: float,
+        stretch: float,
     ) -> tuple[IdentifyOutcome, Resolution | None]:
         return await asyncio.wait_for(
             self._build_and_identify(
@@ -332,6 +354,7 @@ class IdentifyScheduler:
                 attempt=attempt,
                 captured_at=captured_at,
                 clip_s=clip_s,
+                stretch=stretch,
             ),
             self._backstop_s,
         )
@@ -344,15 +367,26 @@ class IdentifyScheduler:
         attempt: int,
         captured_at: float,
         clip_s: float,
+        stretch: float,
     ) -> tuple[IdentifyOutcome, Resolution | None]:
-        clip = await to_thread(build_clip, unmixed_clip)
+        clip = await to_thread(partial(build_clip, stretch=stretch), unmixed_clip)
         self._journal_request(
-            clip, attempt=attempt, captured_at=captured_at, clip_s=clip_s
+            clip,
+            attempt=attempt,
+            captured_at=captured_at,
+            clip_s=clip_s,
+            stretch=stretch,
         )
         return await self._identify_and_resolve(clip.wav, preferred_track_ref)
 
     def _journal_request(
-        self, clip: Clip, *, attempt: int, captured_at: float, clip_s: float
+        self,
+        clip: Clip,
+        *,
+        attempt: int,
+        captured_at: float,
+        clip_s: float,
+        stretch: float,
     ) -> None:
         measurement = clip.measurement
         journal.write(
@@ -371,6 +405,7 @@ class IdentifyScheduler:
                 antialias_loss_db=measurement.antialias_loss_db,
                 above_cutoff_db=measurement.above_cutoff_db,
                 late=attempt >= self._identify_config.max_attempts or None,
+                stretch=None if stretch == 1.0 else stretch,
             )
         )
 
@@ -418,6 +453,13 @@ class IdentifyScheduler:
             self._pending_identify = replace(
                 self._pending_identify, attempts=in_flight.attempt + 1
             )
+
+    def accepted(self, answer: Identified) -> None:
+        """Stops asking, and tries the answer's stretch first from here on."""
+        self._stretch_order = (answer.stretch,) + tuple(
+            stretch for stretch in self._stretches if stretch != answer.stretch
+        )
+        self.stop_asking()
 
     def stop_asking(self) -> None:
         self._pending_identify = None
@@ -517,14 +559,19 @@ def _answer(
 ) -> IdentifyAnswer:
     if not isinstance(outcome, Recognized):
         return Unidentified(outcome=outcome, attempt=in_flight.attempt)
+    stretch = in_flight.stretch
     return Identified(
         identification=(
             outcome.best if resolution is None else resolution.identification
-        ),
+        ).as_played(stretch),
         readings=None if resolution is None else resolution.readings,
-        identifications=outcome.identifications,
+        identifications=tuple(
+            identification.as_played(stretch)
+            for identification in outcome.identifications
+        ),
         captured_at=in_flight.captured_at,
         clip_s=in_flight.clip_s,
+        stretch=in_flight.stretch,
     )
 
 
@@ -533,6 +580,7 @@ def _answer(
 # keeps a long run of attempts clipping the track at a steady spacing.
 _ATTEMPT_SPACING_GROWTH = 0.5
 _MAX_ATTEMPT_SPACING_S = 45.0
+
 
 # Spread over the rest of a long track, whose later minutes may fingerprint where
 # the first three did not.

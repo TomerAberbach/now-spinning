@@ -62,11 +62,13 @@ def read_clip(source: AudioSource, *, seconds: float) -> UnmixedClip:
     return UnmixedClip(source.read_seconds(seconds), source.sample_rate)
 
 
-def build_clip(unmixed_clip: UnmixedClip) -> Clip:
+def build_clip(unmixed_clip: UnmixedClip, *, stretch: float = 1.0) -> Clip:
+    """``stretch`` is how many times longer the clip plays than the audio it was
+    made from, so 1.005 slows it by 0.5%, lowering its pitch with it."""
     pcm = unmixed_clip.pcm
     mono = downmix_mono(pcm)
     resampled, shaping = _resample(
-        mono, unmixed_clip.sample_rate, _FINGERPRINT_SAMPLERATE
+        mono, unmixed_clip.sample_rate, _FINGERPRINT_SAMPLERATE, stretch
     )
     return Clip(
         wav=pcm_to_wav_bytes(resampled, _FINGERPRINT_SAMPLERATE),
@@ -98,11 +100,13 @@ class _Shaping:
     clamped: int
 
 
-def _resample(pcm: NDArray[Any], src_rate: int, dst_rate: int) -> tuple[Pcm, _Shaping]:
-    if src_rate == dst_rate or pcm.size == 0:
+def _resample(
+    pcm: NDArray[Any], src_rate: int, dst_rate: int, stretch: float
+) -> tuple[Pcm, _Shaping]:
+    if (src_rate == dst_rate and stretch == 1.0) or pcm.size == 0:
         return pcm.astype(np.int16), _NO_SHAPING
     src_len: int = pcm.shape[0]
-    dst_len = int(src_len / src_rate * dst_rate)
+    dst_len = round(src_len / src_rate * dst_rate * stretch)
     if dst_len <= 0:
         return np.zeros(0, dtype=np.int16), _NO_SHAPING
     signal = pcm.astype(np.float64)
