@@ -99,14 +99,46 @@ def _lands_on(
     )
 
 
-def test_a_weak_acceptance_on_another_release_is_unconstrained() -> None:
+@pytest.mark.parametrize(
+    ("confidence", "release_confirmed", "accepted"),
+    [(31, False, True), (31, True, False), (90, True, True)],
+    ids=["weak-before-confirmed", "weak-after-confirmed", "confident"],
+)
+def test_only_a_confident_identification_leaves_a_confirmed_release(
+    confidence: float, release_confirmed: bool, accepted: bool
+) -> None:
     other_release = replace(_SUITE, discogs_id=2)
     now_playing = NowPlaying(
-        release=other_release, track=other_release.tracks[3], started_at=0.0
+        release=other_release,
+        track=other_release.tracks[3],
+        started_at=0.0,
+        release_confirmed=release_confirmed,
     )
-    assert isinstance(
-        _acceptance(_WEAK, readings=_readings(1), now_playing=now_playing), Accepted
+
+    acceptance = _acceptance(confidence, readings=_readings(1), now_playing=now_playing)
+
+    assert isinstance(acceptance, Accepted) is accepted
+
+
+def test_a_weak_identification_of_two_releases_is_accepted_for_the_one_playing() -> (
+    None
+):
+    other_release = replace(_SUITE, discogs_id=2)
+    now_playing = NowPlaying(
+        release=_SUITE,
+        track=_SUITE.tracks[0],
+        started_at=0.0,
+        release_confirmed=True,
     )
+    # Between the credit bar (0.6) and the uncorroborated one (0.8)
+    on_playing = replace(_readings(2).likeliest, artist_similarity=0.7)
+    on_other = replace(on_playing, release=other_release)
+
+    acceptance = _acceptance(
+        _WEAK, readings=Readings(on_other, (on_playing,)), now_playing=now_playing
+    )
+
+    assert isinstance(acceptance, Accepted)
 
 
 def _readings(index: int) -> Readings:

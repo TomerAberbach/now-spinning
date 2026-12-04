@@ -62,12 +62,20 @@ def main() -> int:
     tracked: _Tracked | None = None
     for line in journal_lines:
         match line.entry:
-            case PlayheadSeeded(release_id=release_id, position=position):
-                tracked = _Tracked(release_id, position)
+            case PlayheadSeeded() as seeded:
+                tracked = _Tracked(
+                    seeded.release_id,
+                    seeded.position,
+                    release_confirmed=seeded.release_confirmed or False,
+                )
             case PlayheadResume(
                 release_id=int() as release_id, position=str() as position
             ):
-                tracked = _Tracked(release_id, position)
+                tracked = _Tracked(
+                    release_id,
+                    position,
+                    release_confirmed=tracked is not None and tracked.release_confirmed,
+                )
             case PlayheadReset():
                 tracked = None
             case IdentifyReturned(raw=raw):
@@ -173,6 +181,7 @@ def _acceptance_label(acceptance: Acceptance) -> str:
 class _Tracked:
     release_id: int
     position: str
+    release_confirmed: bool
 
 
 def _tracked_playhead(
@@ -184,11 +193,16 @@ def _tracked_playhead(
     if release is None:
         return None
     track = release.track_at(tracked.position)
-    # Acceptance reads the position alone, so the start is left at zero.
+    # Acceptance never reads the start, so it is left at zero.
     return (
         None
         if track is None
-        else NowPlaying(release=release, track=track, started_at=0.0)
+        else NowPlaying(
+            release=release,
+            track=track,
+            started_at=0.0,
+            release_confirmed=tracked.release_confirmed,
+        )
     )
 
 

@@ -784,6 +784,48 @@ def test_a_resume_is_journaled_with_the_track_it_left_and_the_one_it_holds(
     assert resume["position"] == "A2"
 
 
+@pytest.mark.parametrize(
+    ("identified", "confirmed"),
+    [
+        pytest.param(["A1"], False, id="once"),
+        pytest.param(["A1", "A1"], False, id="the-same-track-twice"),
+        pytest.param(["A1", "A2"], True, id="two-tracks"),
+        pytest.param(["A1", "A2", "A2"], True, id="then-one-again"),
+    ],
+)
+def test_a_release_is_confirmed_by_identifications_of_two_of_its_tracks(
+    identified: list[str], confirmed: bool
+) -> None:
+    playhead = Playhead()
+
+    for position in identified:
+        playhead.seed(Readings(_at(RELEASE, position)), IDENTIFICATION, now=0.0)
+
+    assert now_playing_of(playhead).release_confirmed is confirmed
+
+
+def test_two_tracks_that_also_fit_another_release_confirm_neither() -> None:
+    playhead = Playhead()
+    other = replace(RELEASE, discogs_id=99)
+
+    for position in ("A1", "A2"):
+        playhead.seed(
+            Readings(_at(RELEASE, position), (_at(other, position),)),
+            IDENTIFICATION,
+            now=0.0,
+        )
+
+    assert not now_playing_of(playhead).release_confirmed
+
+
+def test_a_seed_onto_another_release_leaves_it_unconfirmed() -> None:
+    playhead = seeded_playhead(track_index=1)
+
+    playhead.seed(Readings(_at(TWO_SIDED, "A1")), IDENTIFICATION, now=200.0)
+
+    assert not now_playing_of(playhead).release_confirmed
+
+
 def test_an_overrun_clips_from_where_the_track_should_have_ended() -> None:
     playhead = seeded_playhead(track_index=1)
 

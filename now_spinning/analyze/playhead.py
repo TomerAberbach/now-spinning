@@ -54,6 +54,8 @@ class NowPlaying:
     a local advance placed it or where the identification was a medley the track
     is a later part of, or a later part of a medley the track is."""
     seeded_duration_ms: int | None = None
+    release_confirmed: bool = False
+    """Identifications of two of its tracks fit this release alone."""
 
     @property
     def track_ref(self) -> TrackRef:
@@ -263,6 +265,9 @@ class _Anchored:
     """The identifier has confirmed the likeliest reading since this anchor was set.
     Where the track's end is proven that is the one verify a track gets. Anywhere else
     it proves nothing, so every resume past half the duration asks."""
+    release_confirmed: bool = False
+    """Identifications of two of its tracks fit the likeliest reading's release
+    alone."""
 
     @property
     def readings(self) -> tuple[_Reading, ...]:
@@ -285,6 +290,7 @@ class _Anchored:
             similarity=self.likeliest.similarity,
             fingerprint_id=self.fingerprint_id,
             seeded_duration_ms=self.likeliest.seeded_duration_ms,
+            release_confirmed=self.release_confirmed,
         )
 
 
@@ -418,6 +424,8 @@ class Playhead:
                 self._anchor_reading(reading, identification, now=now)
                 for reading in kept_readings.alternatives
             ),
+            release_confirmed=not kept_readings.alternatives
+            and self._confirms_release(likeliest),
         )
         # A seed onto the same releases again narrows nothing, so the
         # boundaries spent waiting for one to be ruled out still count.
@@ -429,6 +437,18 @@ class Playhead:
             changed=self.track_ref() != previous_track_ref,
             duration_untold=self._known_duration_ms() not in (None, duration_before),
             narrowed=not was_settled and self.settled,
+        )
+
+    def _confirms_release(self, reading: _Reading) -> bool:
+        anchored = self._anchored
+        if anchored is None or all(
+            held.release.discogs_id != reading.release.discogs_id
+            for held in anchored.readings
+        ):
+            return False
+        # The same track named again fits every release it fit before.
+        return anchored.release_confirmed or all(
+            held.track_ref != reading.track_ref for held in anchored.readings
         )
 
     def _anchor_reading(
@@ -479,6 +499,7 @@ class Playhead:
                 started_t=journal.elapsed(anchored.started_at),
                 duration_ms=reading.duration_ms,
                 duration_source=reading.duration_source,
+                release_confirmed=anchored.release_confirmed or None,
                 before_music_ms=_ms(before_music),
                 before_silence_ms=_ms(before_silence),
             )
@@ -563,7 +584,7 @@ class Playhead:
             # advance across the side would leave the run-out undetectable.
             return ResumeVerdict(GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY)
         # A local advance is no identification, so nothing of the track
-        # before is carried onto this one.
+        # before is carried onto this one but what is known of the release.
         self._anchored = _Anchored(
             started_at=onset,
             fingerprint_id=None,
@@ -573,6 +594,7 @@ class Playhead:
                 similarity=None,
                 seeded_duration_ms=None,
             ),
+            release_confirmed=anchored.release_confirmed,
         )
         return ResumeVerdict(
             GapVerdict.REAL,

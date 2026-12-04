@@ -52,13 +52,15 @@ def accept(
     low_confidence = _confidence_below(identification, identify_config.min_confidence)
     if low_confidence is None:
         return Accepted(readings)
-    reading = readings.likeliest
-    tracked = _on_release(reading, now_playing)
+    reading = _reachable(readings, now_playing) or readings.likeliest
     if not _credit_agrees(
-        identification, reading, low_confidence, corroborated=tracked is not None
+        identification,
+        reading,
+        low_confidence,
+        corroborated=_on_release(reading, now_playing),
     ):
         return Rejected()
-    if not _allowed_by_playhead(reading, low_confidence, tracked):
+    if not _allowed_by_playhead(reading, low_confidence, now_playing):
         return Rejected()
     return Accepted(readings, low_confidence=True)
 
@@ -106,14 +108,20 @@ def _confidence_below(identification: Identification, bar: float) -> float | Non
     return identification.confidence
 
 
-def _on_release(reading: Reading, now_playing: NowPlaying | None) -> NowPlaying | None:
-    """What is tracked, where it is on the release the reading names."""
-    if (
-        now_playing is None
-        or reading.release.discogs_id != now_playing.release.discogs_id
-    ):
+def _reachable(readings: Readings, now_playing: NowPlaying | None) -> Reading | None:
+    if now_playing is None:
         return None
-    return now_playing
+    return next(
+        (reading for reading in readings.all if reachable_from(reading, now_playing)),
+        None,
+    )
+
+
+def _on_release(reading: Reading, now_playing: NowPlaying | None) -> bool:
+    return (
+        now_playing is not None
+        and reading.release.discogs_id == now_playing.release.discogs_id
+    )
 
 
 def _credit_agrees(
@@ -173,15 +181,20 @@ _UNCORROBORATED_CREDIT_AGREEMENT = 0.8
 
 
 def _allowed_by_playhead(
-    reading: Reading, confidence: float, tracked: NowPlaying | None
+    reading: Reading, confidence: float, now_playing: NowPlaying | None
 ) -> bool:
-    if tracked is None or reachable_from(reading, tracked):
+    if now_playing is None or reachable_from(reading, now_playing):
+        return True
+    on_release = _on_release(reading, now_playing)
+    # A playhead on the wrong release is corrected by a reading of another.
+    if not on_release and not now_playing.release_confirmed:
         return True
     journal.write(
         entries.IdentifyRejectedUnreachable(
             confidence=confidence,
             reading=reading.track.position,
-            playhead=tracked.track.position,
+            playhead=now_playing.track.position,
+            release_id=None if on_release else reading.release.discogs_id,
         )
     )
     return False

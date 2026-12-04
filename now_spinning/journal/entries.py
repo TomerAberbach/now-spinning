@@ -764,6 +764,8 @@ class IdentifyRejectedUnreachable(Entry):
     confidence: float
     reading: str
     playhead: str
+    release_id: int | None = None
+    """The reading's release, where it is another than the playhead's."""
 
     def message(self) -> str:
         return (
@@ -773,6 +775,7 @@ class IdentifyRejectedUnreachable(Entry):
                 confidence=self.confidence,
                 reading=self.reading,
                 playhead=self.playhead,
+                release_id=self.release_id,
             )
         )
 
@@ -895,6 +898,8 @@ class PlayheadSeeded(Entry):
     before_silence_ms: int | None = None
     """How far before the quiet began the anchor fell, while the track before was still
     playing. Absent where it fell at or after it."""
+    release_confirmed: bool | None = None
+    """Set where identifications of two of its tracks fit this release alone."""
 
     def message(self) -> str:
         seeded = track_label(self.position, self.title)
@@ -903,6 +908,7 @@ class PlayheadSeeded(Entry):
             duration_source=self.duration_source,
             before_music_ms=self.before_music_ms,
             before_silence_ms=self.before_silence_ms,
+            release_confirmed=self.release_confirmed,
         )
 
 
