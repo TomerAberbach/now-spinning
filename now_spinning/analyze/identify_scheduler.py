@@ -202,12 +202,12 @@ class IdentifyScheduler:
         self._interrupted_identify = None
 
     def abandon(self, reason: ScheduleReason) -> None:
-        """Also forgets the stretch of the last accepted answer, because the
-        next playback may be a record that needs none."""
+        """The next playback may be another record, so the stretch tried first
+        gets one attempt there until an answer at it is accepted."""
         self._cancel(reason)
         self._pending_identify = None
         self._interrupted_identify = None
-        self._stretch_order = self._stretches
+        self._stretch_order = self._stretches_from(self._stretch_order[0])
 
     async def aclose(self) -> None:
         in_flight = self._in_flight
@@ -421,10 +421,13 @@ class IdentifyScheduler:
 
     def accepted(self, answer: Identified) -> None:
         """Stops asking, and tries the answer's stretch first from here on."""
-        self._stretch_order = (answer.stretch,) + tuple(
-            stretch for stretch in self._stretches if stretch != answer.stretch
-        )
+        # Twice, because a clip that fails at a stretch this playback matched at
+        # is likelier a passage that fails to fingerprint.
+        self._stretch_order = (answer.stretch, *self._stretches_from(answer.stretch))
         self.stop_asking()
+
+    def _stretches_from(self, first: float) -> tuple[float, ...]:
+        return (first, *(stretch for stretch in self._stretches if stretch != first))
 
     def stop_asking(self) -> None:
         self._pending_identify = None

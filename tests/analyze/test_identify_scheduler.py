@@ -115,22 +115,32 @@ async def test_attempts_take_turns_at_the_speed_their_clip_is_sent_at(
     assert answer.stretch == expected_stretch
 
 
-async def test_the_stretch_of_an_accepted_answer_is_tried_first() -> None:
+@pytest.mark.parametrize(
+    ("attempt", "expected_stretch"), [(0, 1.005), (1, 1.005), (2, 1.0), (3, 0.995)]
+)
+async def test_the_stretch_of_an_accepted_answer_is_tried_twice_before_the_others(
+    attempt: int, expected_stretch: float
+) -> None:
     scheduler = build_scheduler()
-    stretched = await _answer_of(scheduler, attempt=1)
+    scheduler.accepted(await _answer_of(scheduler, attempt=1))
 
-    scheduler.accepted(stretched)
+    answer = await _answer_of(scheduler, attempt)
 
-    assert (await _answer_of(scheduler, attempt=0)).stretch == stretched.stretch
+    assert answer.stretch == expected_stretch
 
 
-async def test_a_playback_ending_forgets_the_stretch_of_an_accepted_answer() -> None:
+@pytest.mark.parametrize(
+    ("attempt", "expected_stretch"), [(0, 1.005), (1, 1.0), (2, 0.995)]
+)
+async def test_the_next_playback_tries_the_stretch_of_an_accepted_answer_once_first(
+    attempt: int, expected_stretch: float
+) -> None:
     scheduler = build_scheduler()
     scheduler.accepted(await _answer_of(scheduler, attempt=1))
 
     scheduler.abandon(ScheduleReason.PLAYBACK_ENDED)
 
-    assert (await _answer_of(scheduler, attempt=0)).stretch == 1.0
+    assert (await _answer_of(scheduler, attempt)).stretch == expected_stretch
 
 
 async def test_the_stretch_of_an_unaccepted_answer_is_not_tried_first() -> None:
