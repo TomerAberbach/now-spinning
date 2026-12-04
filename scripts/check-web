@@ -6,6 +6,6 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 (cd web && pnpm install --frozen-lockfile --silent)
-scripts/web-types --check
+uv run python scripts/web_types.py --check
 cd web
 pnpm check

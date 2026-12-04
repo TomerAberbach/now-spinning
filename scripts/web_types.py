@@ -1,8 +1,14 @@
-"""Write the JSON schema of everything the web app answers, which the frontend's
-types are generated from. scripts/web-types runs it."""
+"""Generate the frontend's types from what the web app answers.
 
+Usage:
+    uv run python scripts/web_types.py [--check]
+"""
+
+import argparse
 import json
+import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 from pydantic import TypeAdapter
@@ -34,22 +40,61 @@ ANSWERS = (
 )
 
 
-def main() -> None:
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--check", action="store_true", help="report instead of rewriting"
+    )
+    args = parser.parse_args()
+
+    types = _types(_schema())
+    if not args.check:
+        TYPES_PATH.write_text(types, encoding="utf-8")
+        return 0
+    if TYPES_PATH.read_text(encoding="utf-8") != types:
+        print(
+            f"{TYPES_PATH} is out of date. Run uv run python {sys.argv[0]}.",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+WEB = Path(__file__).parents[1] / "web"
+TYPES_PATH = WEB / "app" / "api" / "answers.ts"
+
+
+def _types(schema: str) -> str:
+    return subprocess.run(
+        [
+            "pnpm",
+            "exec",
+            "json2ts",
+            "--unreachableDefinitions",
+            "--no-additionalProperties",
+        ],
+        cwd=WEB,
+        input=schema,
+        stdout=subprocess.PIPE,
+        encoding="utf-8",
+        check=True,
+    ).stdout
+
+
+def _schema() -> str:
     _, schema = TypeAdapter.json_schemas(
         [(answer, "serialization", TypeAdapter(answer)) for answer in ANSWERS]
     )
     definitions = schema["$defs"]
     for definition in definitions.values():
         _tidy(definition)
-    json.dump(
+    return json.dumps(
         {
             "title": "Answers",
             "type": "object",
             "additionalProperties": False,
             "$defs": definitions,
-        },
-        sys.stdout,
-        indent=2,
+        }
     )
 
 
@@ -71,4 +116,4 @@ def _tidy(node: Any) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
