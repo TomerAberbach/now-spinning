@@ -82,7 +82,7 @@ jobs:
         run: cd web && pnpm exec playwright install --with-deps --only-shell chromium
 
       - name: Check
-        run: scripts/check-web
+        run: scripts/web/check
 
   package:
     name: Package
@@ -111,7 +111,7 @@ jobs:
 
       - name: Build
         run: |
-          scripts/build-web
+          scripts/web/build
           uv build
 
       # A release must install from an index alone: a dependency list free of
@@ -124,7 +124,7 @@ jobs:
           # lgpio publishes no wheel past 3.12, and compiles only where the
           # liblgpio C library is installed.
           uv venv --python 3.12 /tmp/install
-          # The same override scripts/pi-setup passes, for the RPi.GPIO
+          # The same override scripts/pi/setup passes, for the RPi.GPIO
           # waveshare-epaper declares and never imports (see the eink extra).
           echo "RPi.GPIO; sys_platform == 'never'" >/tmp/overrides.txt
           uv pip install --python /tmp/install/bin/python \

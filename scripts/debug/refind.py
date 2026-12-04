@@ -1,7 +1,7 @@
 """Re-run the resolver and acceptance over a journal's recorded answers.
 
 Usage:
-    uv run python scripts/refind.py <journal.jsonl> [--collection cache.json]
+    uv run python scripts/debug/refind.py <journal.jsonl> [--collection cache.json]
 
 The releases come from the collection cache plus the tracklists the journal
 itself holds, so a record no longer in the cache still replays.

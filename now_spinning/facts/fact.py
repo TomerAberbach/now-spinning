@@ -138,8 +138,8 @@ class FactShape:
     id: str
     group: FactGroup
     rarity: float
-    """How few records the shape can speak about, 0 to 1, measured with scripts/facts.py
-    --rates."""
+    """How few records the shape can speak about, 0 to 1, measured with
+    scripts/debug/facts.py --rates."""
     find: Callable[[FactContext], str | None]
 
     def __call__(self, context: FactContext) -> Fact | None:

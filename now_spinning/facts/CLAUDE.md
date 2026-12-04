@@ -7,4 +7,4 @@
   covers
 - State a measurement rather than a verdict on it
 - Fit the sentence in two wrapped lines on the panel, with at most one number
-- Take a shape's `rarity` from `scripts/facts.py --rates`
+- Take a shape's `rarity` from `scripts/debug/facts.py --rates`

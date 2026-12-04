@@ -8,9 +8,9 @@ allowed-tools:
   - Read
   - Grep
   - Glob
-  - Bash(scripts/journal *)
-  - Bash(scripts/discogs *)
-  - Bash(uv run python scripts/refind.py *)
+  - Bash(scripts/debug/journal *)
+  - Bash(scripts/debug/discogs *)
+  - Bash(uv run python scripts/debug/refind.py *)
 ---
 
 Read a session journal and report what the pipeline got wrong or did
@@ -40,12 +40,12 @@ narrow it.
 # Workflow
 
 1. Read the journal as a timeline, keeping a copy for step 5:
-   `scripts/journal --save <copy.jsonl> [name]`. With no name it takes the
-   newest journal from the Pi `scripts/pi-env` names and prints which one it
+   `scripts/debug/journal --save <copy.jsonl> [name]`. With no name it takes the
+   newest journal from the Pi `scripts/pi/env` names and prints which one it
    took. `NOW_SPINNING_PI` names another Pi, and `name` may be a file on the Pi
-   or a local path. Read the whole journal before forming a view, then use `--from`/`--to`
-   to re-read a window closely, and `--levels` when a finding turns on the
-   signal rather than on the decisions
+   or a local path. Read the whole journal before forming a view, then use
+   `--from`/`--to` to re-read a window closely, and `--levels` when a finding
+   turns on the signal rather than on the decisions
 2. Establish what played, from the arguments where they give it, and otherwise
    from the identifications the session accepted. Where the two disagree, follow
    the arguments, because the journal is what is being audited
@@ -56,27 +56,27 @@ narrow it.
    go back to the journal and confirm it against the entries. Drop what the
    entries don't support
 5. Re-run what can be re-run, on the copy from step 1.
-   `uv run python scripts/refind.py <copy.jsonl>` shows what the find and
+   `uv run python scripts/debug/refind.py <copy.jsonl>` shows what the find and
    acceptance would make of the session's own answers as the code stands now, so
    it separates a bug that is still live from one already fixed.
-   `scripts/discogs <release-id>` shows what a release publishes, and settles
-   whether a tracklist or the find was at fault. The release ID is the
-   `release_id` on `identify.accepted` or `playhead.seeded`.
-   Where a track went unidentified and the journal has `identify.clip_saved`
-   entries, `scripts/resend_clips.py` sends those clips to the identifier again.
+   `scripts/debug/discogs <release-id>` shows what a release publishes, and
+   settles whether a tracklist or the find was at fault. The release ID is the
+   `release_id` on `identify.accepted` or `playhead.seeded`. Where a track went
+   unidentified and the journal has `identify.clip_saved` entries,
+   `scripts/debug/resend_clips.py` sends those clips to the identifier again.
    See "Resending a clip"
 6. Report as in "Reporting". Fix nothing unless the arguments or a follow-up ask
    for it
 
 # Resending a clip
 
-Run `scripts/resend_clips.py` on the Pi, which holds the clips, and the keys in
-the install's `.env`. The `path` on `identify.clip_saved` is the clip's file
-name:
+Run `scripts/debug/resend_clips.py` on the Pi, which holds the clips, and the
+keys in the install's `.env`. The `path` on `identify.clip_saved` is the clip's
+file name:
 
 ```sh
-source scripts/pi-env
-ssh "$pi_host" "cd $pi_install && $pi_python $pi_src/scripts/resend_clips.py clips/<path>"
+source scripts/pi/env
+ssh "$pi_host" "cd $pi_install && $pi_python $pi_src/scripts/debug/resend_clips.py clips/<path>"
 ```
 
 `clips` is the default `[clips] dir`. The Pi keeps the newest `max_clips`, so a
@@ -112,8 +112,8 @@ contain more than their names suggest:
 - `turntable.transitioned` contains a `rule` as well as the two states. Three
   rules conclude a gap and two end a side, so the states alone don't show which
   one fired
-- `identify.returned` contains every identification the identifier ranked,
-  which `scripts/journal` expands. That ranking is the identifier's, and the
+- `identify.returned` contains every identification the identifier ranked, which
+  `scripts/debug/journal` expands. That ranking is the identifier's, and the
   reading accepted may come from an identification it ranked lower
 - every identify call ends in exactly one outcome entry, and that entry records
   why the answer stood or was rejected. `identify.unrecognized` and
@@ -208,8 +208,8 @@ Then the findings, worst first, each with:
   entries state, and suggests what they are consistent with. A wrong
   identification is proved; a cause behind it that the journal doesn't record is
   suggested
-- Whether it is still live, where `scripts/refind.py` or the current code can
-  answer
+- Whether it is still live, where `scripts/debug/refind.py` or the current code
+  can answer
 - What would fix it, in a sentence, without fixing it
 
 Close with what you checked and found correct, so the report covers the whole

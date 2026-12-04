@@ -48,7 +48,7 @@ ssh pi@now-spinning.local
 On the Pi:
 
 ```bash
-curl -LsSf https://raw.githubusercontent.com/TomerAberbach/now-spinning/main/scripts/pi-setup | bash
+curl -LsSf https://raw.githubusercontent.com/TomerAberbach/now-spinning/main/scripts/pi/setup | bash
 ```
 
 This installs Now Spinning and what it depends on, and writes its config

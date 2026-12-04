@@ -29,7 +29,7 @@ def test_rates_count_a_distance_for_a_company_already_placed(tmp_path: Path) -> 
     printed = subprocess.run(
         [
             sys.executable,
-            REPO_ROOT / "scripts" / "facts.py",
+            REPO_ROOT / "scripts" / "debug" / "facts.py",
             "--rates",
             "--config",
             tmp_path / "config.toml",

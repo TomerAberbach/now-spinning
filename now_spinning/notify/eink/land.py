@@ -1,5 +1,5 @@
-"""The world's land and country borders, as scripts/land.py last copied them
-from Natural Earth."""
+"""The world's land and country borders, as scripts/data/land.py last copied
+them from Natural Earth."""
 
 from __future__ import annotations
 

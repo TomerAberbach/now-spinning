@@ -1,4 +1,4 @@
-"""The cities a distance is compared with, as scripts/cities.py last copied
+"""The cities a distance is compared with, as scripts/data/cities.py last copied
 them from GeoNames."""
 
 from __future__ import annotations

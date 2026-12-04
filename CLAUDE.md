@@ -21,7 +21,7 @@ now-spinning
 ```sh
 scripts/check                                   # Everything CI runs but the frontend.
                                                 # Run before handing work back
-scripts/check-web                               # The frontend's CI gates
+scripts/web/check                               # The frontend's CI gates
 scripts/test tests/analyze/test_turntable.py    # One test file
 
 # Regenerate the e-ink goldens, then look at the diff
@@ -32,10 +32,10 @@ uv run now-spinning --replay side-a.wav -v      # Run over a recording, without 
 
 - Run tests through `scripts/test`, never bare `pytest`. It finds the fribidi
   library, which the e-ink goldens need
-- To debug what happened on the Pi, read its journal with `scripts/journal`. It
-  holds every decision, so ask for a recording (`scripts/record-on-pi`) only to
-  debug how the audio was measured
-- Put a change on the Pi with `scripts/deploy-to-pi`. It refuses while a record
+- To debug what happened on the Pi, read its journal with
+  `scripts/debug/journal`. It holds every decision, so ask for a recording
+  (`scripts/pi/record`) only to debug how the audio was measured
+- Put a change on the Pi with `scripts/pi/deploy`. It refuses while a record
   plays, because a restart cuts the journal short
 
 ## Docs

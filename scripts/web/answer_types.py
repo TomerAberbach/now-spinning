@@ -1,7 +1,7 @@
 """Generate the frontend's types from what the web app answers.
 
 Usage:
-    uv run python scripts/web_types.py [--check]
+    uv run python scripts/web/answer_types.py [--check]
 """
 
 import argparse
@@ -60,7 +60,7 @@ def main() -> int:
     return 0
 
 
-WEB = Path(__file__).parents[1] / "web"
+WEB = Path(__file__).parents[2] / "web"
 TYPES_PATH = WEB / "app" / "api" / "answers.ts"
 
 

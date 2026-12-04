@@ -2,7 +2,7 @@
 now_spinning/notify/eink/cities.json.
 
 Usage:
-    uv run python scripts/cities.py
+    uv run python scripts/data/cities.py
 
 GeoNames publishes the list under CC BY 4.0, which the file credits.
 """

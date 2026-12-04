@@ -4,7 +4,7 @@
 # one per line.
 #
 # Usage:
-#   scripts/replay-on-pi <wav>                   a local file, or one on the Pi
+#   scripts/pi/replay <wav>                   a local file, or one on the Pi
 #
 # A <wav> that is not a local file is a path on the Pi, or a name in its
 # journals directory. The replay runs as long as the recording does, and every
@@ -22,10 +22,10 @@
 #
 # Each run starts with an empty journals directory, so copy out any journal of
 # an earlier replay to keep it. It runs the code installed on the Pi, which is
-# the code scripts/deploy-to-pi last put there.
+# the code scripts/pi/deploy last put there.
 set -euo pipefail
 
-source "$(dirname "$0")/pi-env"
+source "$(dirname "$0")/env"
 
 wav=""
 
@@ -43,7 +43,7 @@ while (($#)); do
 done
 
 if [[ -z $wav ]]; then
-  echo "Usage: scripts/replay-on-pi <wav>" >&2
+  echo "Usage: scripts/pi/replay <wav>" >&2
   exit 2
 fi
 

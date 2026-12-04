@@ -1,7 +1,7 @@
 # The frontend
 
-- `app/api/answers.ts` is generated. Run `uv run python scripts/web_types.py`
-  instead of editing it
+- `app/api/answers.ts` is generated. Run
+  `uv run python scripts/web/answer_types.py` instead of editing it
 - Run `pnpm dev` beside a running `now-spinning web`, with `[web] port = 8080`
   in its config
 - Add no inline styles or scripts, and load nothing but covers from another

@@ -1,7 +1,7 @@
 """Turn a session journal into a test example (data.jsonl + expected.json).
 
 Usage:
-    uv run python scripts/export_example.py <journal.jsonl> [name]
+    uv run python scripts/debug/export_example.py <journal.jsonl> [name]
 
 Writes examples/<name>/ (default: the release's title, slugified):
     data.jsonl     the journal's own entries, plus the truth

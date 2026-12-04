@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build the frontend into the package, which serves it. Needs Node and pnpm.
-# Usage: scripts/build-web
+# Usage: scripts/web/build
 set -euo pipefail
 
-cd "$(dirname "$0")/../web"
+cd "$(dirname "$0")/../../web"
 pnpm install --frozen-lockfile --silent
 pnpm --silent build >/dev/null
 echo "Built the frontend."

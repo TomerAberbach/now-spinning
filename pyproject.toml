@@ -48,7 +48,7 @@ Issues = "https://github.com/TomerAberbach/now-spinning/issues"
 # RPi.GPIO publishes wheels for armv6l alone, so a 64-bit Raspberry Pi OS
 # compiles it from source to install a library nothing loads, and the library
 # fails on a Pi 5. The metadata stated below drops it here, and
-# scripts/pi-setup passes uv the same override for an install off the index.
+# scripts/pi/setup passes uv the same override for an install off the index.
 eink = [
   "gpiozero; sys_platform == 'linux'",
   "lgpio; sys_platform == 'linux'",
@@ -125,14 +125,14 @@ version = { attr = "now_spinning.__version__" }
 # init` and `service-unit` write out. They ship in the wheel because an install
 # from an index has no checkout to copy them from.
 "now_spinning" = ["templates/*"]
-# GeoNames's cities and Natural Earth's land, which scripts/cities.py and
-# scripts/land.py refresh.
+# GeoNames's cities and Natural Earth's land, which scripts/data/cities.py and
+# scripts/data/land.py refresh.
 "now_spinning.notify.eink" = ["cities.json", "land.json"]
 # The typefaces and the icons the panel is drawn with.
 "now_spinning.notify.eink.draw" = ["fonts/*.ttf", "fonts/*.txt", "images/*.png"]
-# Discogs's credits list, which scripts/credit_roles.py refreshes.
+# Discogs's credits list, which scripts/data/credit_roles.py refreshes.
 "now_spinning.facts" = ["roles.json"]
-# The frontend, which scripts/build-web builds.
+# The frontend, which scripts/web/build builds.
 "now_spinning.web" = ["static/*", "static/assets/*"]
 
 [tool.setuptools.packages.find]

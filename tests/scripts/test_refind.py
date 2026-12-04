@@ -43,7 +43,7 @@ def test_works_are_found_by_only_where_musicbrainz_is_on(
     refound = subprocess.run(
         [
             sys.executable,
-            REPO_ROOT / "scripts" / "refind.py",
+            REPO_ROOT / "scripts" / "debug" / "refind.py",
             tmp_path / "journal.jsonl",
             "--config",
             tmp_path / "config.toml",

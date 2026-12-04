@@ -1,7 +1,7 @@
 """Send saved clips to the identifier again, each in several variations.
 
 Usage:
-    uv run python scripts/resend_clips.py <clip.wav>... [--config config.toml]
+    uv run python scripts/debug/resend_clips.py <clip.wav>... [--config config.toml]
 
 Prints what each variation is identified as, so a change to how a clip is made
 can be judged on clips that failed. Every variation is a real identify call.

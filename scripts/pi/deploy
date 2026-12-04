@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sync this checkout to the Pi, restart the service, and check it took.
 #
-# Usage: scripts/deploy-to-pi [--force]
+# Usage: scripts/pi/deploy [--force]
 #
 # Refuses while a record is playing, because restarting cuts the session's
 # journal short and resets the playhead — the side has to go back on from the
@@ -12,8 +12,8 @@
 # deploy that appears to succeed can leave the released wheel running.
 set -euo pipefail
 
-source "$(dirname "$0")/pi-env"
-cd "$(dirname "$0")/.."
+source "$(dirname "$0")/env"
+cd "$(dirname "$0")/../.."
 
 force=0
 for arg in "$@"; do
@@ -53,7 +53,7 @@ if [[ $state != "idle" && $state != "unknown" && $force -eq 0 ]]; then
   exit 1
 fi
 
-scripts/build-web >/dev/null
+scripts/web/build >/dev/null
 
 # The checkout goes beside the config directory, so a release install and a
 # checkout install share one config, one collection cache, and one set of
@@ -89,7 +89,7 @@ case "$resolved" in
     echo "verified: the service runs from the synced checkout" ;;
   *)
     echo "PROBLEM:  the service is NOT running from $src." >&2
-    echo "          Run $src/scripts/pi-setup on the Pi, then deploy again." >&2
+    echo "          Run $src/scripts/pi/setup on the Pi, then deploy again." >&2
     exit 1 ;;
 esac
 if systemctl is-enabled --quiet now-spinning-web 2>/dev/null; then

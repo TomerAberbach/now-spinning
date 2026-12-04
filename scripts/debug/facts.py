@@ -1,7 +1,7 @@
 """Print the fact each side of each record would end with, from a collection.
 
 Usage:
-    uv run python scripts/facts.py [--release <id>] [--all] [--rates]
+    uv run python scripts/debug/facts.py [--release <id>] [--all] [--rates]
                                    [--collection cache.json]
 
 ``--rates`` reports how many side endings each shape can speak about, which is

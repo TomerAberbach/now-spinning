@@ -2,8 +2,8 @@
 # Print what Discogs actually serves for a release, tracklist and credits.
 #
 # Usage:
-#   scripts/discogs <release-id>          the tracklist, as we would parse it
-#   scripts/discogs <release-id> --raw    the whole JSON body
+#   scripts/debug/discogs <release-id>        the tracklist and its credits
+#   scripts/debug/discogs <release-id> --raw  the whole JSON body
 #
 # The token comes from the .env beside the config, and from the Pi's when there
 # is none here, so this works from a checkout that was never `init`ed.
@@ -13,10 +13,10 @@
 # whose release credit misleads, which is not something to guess at.
 set -euo pipefail
 
-source "$(dirname "$0")/pi-env"
-cd "$(dirname "$0")/.."
+source "$(dirname "$0")/../pi/env"
+cd "$(dirname "$0")/../.."
 
-id="${1:?usage: scripts/discogs <release-id> [--raw]}"
+id="${1:?usage: scripts/debug/discogs <release-id> [--raw]}"
 raw="${2:-}"
 host="$pi_host"
 

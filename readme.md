@@ -53,12 +53,12 @@ For bugs and feature requests,
 With [`uv`](https://docs.astral.sh/uv/) installed, run these from a checkout:
 
 ```bash
-scripts/check         # the checks CI runs, but for the frontend's
-scripts/deploy-to-pi  # run your changes on your Pi. Also needs Node and pnpm
+scripts/check      # the checks CI runs, but for the frontend's
+scripts/pi/deploy  # run your changes on your Pi. Also needs Node and pnpm
 ```
 
 The first deploy copies the checkout to your Pi, then reports that the service
-isn't running from it. Run `~/now-spinning-src/scripts/pi-setup` on the Pi to
+isn't running from it. Run `~/now-spinning-src/scripts/pi/setup` on the Pi to
 switch it over, then deploy again.
 
 ## License

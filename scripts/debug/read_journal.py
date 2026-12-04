@@ -1,7 +1,7 @@
 """Print a session journal as a timeline.
 
 Usage:
-    uv run python scripts/read_journal.py <journal.jsonl> [--levels] [--raw]
+    uv run python scripts/debug/read_journal.py <journal.jsonl> [--levels] [--raw]
                                           [--from T] [--to T]
 
 The level trace is dropped unless --levels is given. An identify.returned is

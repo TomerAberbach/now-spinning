@@ -2,17 +2,17 @@
 # Print a session journal as a readable timeline, from the Pi or from a file.
 #
 # Usage:
-#   scripts/journal                       the newest journal on the Pi
-#   scripts/journal <name|path>           one named journal, or a local file
-#   scripts/journal --list                what journals the Pi has
-#   scripts/journal --save out.jsonl      keep the fetched copy, and print it
+#   scripts/debug/journal                   the newest journal on the Pi
+#   scripts/debug/journal <name|path>       one named journal, or a local file
+#   scripts/debug/journal --list            what journals the Pi has
+#   scripts/debug/journal --save out.jsonl  keep the fetched copy, and print it
 #
 # Formatting flags are passed through: --levels keeps the level trace,
 # --from/--to bound the time base, --raw prints whole entries.
 set -euo pipefail
 
-source "$(dirname "$0")/pi-env"
-cd "$(dirname "$0")/.."
+source "$(dirname "$0")/../pi/env"
+cd "$(dirname "$0")/../.."
 
 dir="$pi_journals"
 args=()
@@ -55,7 +55,7 @@ if ((list)); then
 fi
 
 if [[ -f $target ]]; then
-  exec uv run python scripts/read_journal.py "$target" "${args[@]+"${args[@]}"}"
+  exec uv run python scripts/debug/read_journal.py "$target" "${args[@]+"${args[@]}"}"
 fi
 
 # Not a local file, so fetch it. The journal is still being written, so take a
@@ -86,4 +86,4 @@ fi
 # shellcheck disable=SC2029
 ssh "$pi_host" "cat $target" >"$scratch"
 # Not exec, which would leave the trap that removes the copy unrun.
-uv run python scripts/read_journal.py "$scratch" "${args[@]+"${args[@]}"}"
+uv run python scripts/debug/read_journal.py "$scratch" "${args[@]+"${args[@]}"}"

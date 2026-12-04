@@ -1,7 +1,7 @@
-# The Pi the scripts beside this file talk to, and where the install is on it.
+# The Pi the scripts talk to, and where the install is on it.
 # Sourced, never run. Set NOW_SPINNING_PI to reach a Pi other than the default.
 #
-# scripts/pi-setup runs off the web with no checkout to source this from, so it
+# scripts/pi/setup runs off the web with no checkout to source this from, so it
 # repeats these paths. Change them together.
 #
 # The paths keep their ~, because each is expanded on the Pi, inside a command
@@ -12,5 +12,5 @@ pi_install="~/now-spinning"
 pi_journals="$pi_install/journals"
 pi_src="~/now-spinning-src"
 pi_python="~/.local/share/uv/tools/now-spinning/bin/python"
-# Where scripts/replay-on-pi replays, beside the live install and apart from it.
+# Where scripts/pi/replay replays, beside the live install and apart from it.
 pi_replay="~/now-spinning-replay"

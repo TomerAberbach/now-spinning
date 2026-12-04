@@ -1,5 +1,5 @@
-"""The credit roles Discogs lists, by heading, as scripts/credit_roles.py last
-copied them from the credits list."""
+"""The credit roles Discogs lists, by heading, as scripts/data/credit_roles.py
+last copied them from the credits list."""
 
 from __future__ import annotations
 

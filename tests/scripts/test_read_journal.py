@@ -12,7 +12,11 @@ def test_an_entry_missing_a_field_of_todays_still_prints(tmp_path: Path) -> None
     journal_path.write_text(json.dumps(seeded))
 
     read = subprocess.run(
-        [sys.executable, REPO_ROOT / "scripts" / "read_journal.py", journal_path],
+        [
+            sys.executable,
+            REPO_ROOT / "scripts" / "debug" / "read_journal.py",
+            journal_path,
+        ],
         capture_output=True,
         text=True,
         check=True,

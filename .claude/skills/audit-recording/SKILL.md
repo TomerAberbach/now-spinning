@@ -8,10 +8,10 @@ description: |
 argument-hint: '[recording] [what really played, or what looked wrong]'
 allowed-tools:
   - Glob
-  - Bash(scripts/replay-on-pi *)
-  - Bash(scripts/journal *)
-  - Bash(scripts/discogs *)
-  - Bash(uv run python scripts/refind.py *)
+  - Bash(scripts/pi/replay *)
+  - Bash(scripts/debug/journal *)
+  - Bash(scripts/debug/discogs *)
+  - Bash(uv run python scripts/debug/refind.py *)
 ---
 
 Replay a recording on the Pi with real identifier calls, compare the replay with
@@ -35,9 +35,9 @@ Arguments: $ARGUMENTS
 - The replay starts cold where the live process was warm. It has no noise floor
   adopted, its playhead is empty, and the turntable starts idle. Rule the
   cold start out before calling a difference near the replay's start a finding
-- The replay runs the current code, config and caches: what
-  `scripts/deploy-to-pi` last installed, over a fresh copy of the live caches,
-  under the live config with these changes:
+- The replay runs the current code, config and caches: what `scripts/pi/deploy`
+  last installed, over a fresh copy of the live caches, under the live config
+  with these changes:
   - `[webhook]`, `[eink]`, `[history]`, `[suggest]` and `[facts]` are off,
     so the replay's endings carry no fact or suggestion and no sink entries
     appear
@@ -56,33 +56,32 @@ Arguments: $ARGUMENTS
 
 # Workflow
 
-1. Find the recording and the journal the live process wrote while recording
-   it.
-   `scripts/record-on-pi` copies both into `recordings/`: `<stem>.wav`, or
-   `<stem>.<n>.wav`, beside `<stem>.jsonl`. When the journal was still open,
-   the copy includes the entries the process held after `journal.held`, and
-   they may later have moved to the next journal. A recording not yet copied
-   is in the Pi's journals directory under the same names. If no recording
-   exists, tell the user to make one with `scripts/record-on-pi <seconds>` and
-   stop. If the WAV has no journal beside it, tell the user the replay would
-   have no control and stop
-2. Read the original journal as a timeline: `scripts/journal <path>`. Note
+1. Find the recording and the journal the live process wrote while recording it.
+   `scripts/pi/record` copies both into `recordings/`: `<stem>.wav`, or
+   `<stem>.<n>.wav`, beside `<stem>.jsonl`. When the journal was still open, the
+   copy includes the entries the process held after `journal.held`, and they may
+   later have moved to the next journal. A recording not yet copied is in the
+   Pi's journals directory under the same names. If no recording exists, tell
+   the user to make one with `scripts/pi/record <seconds>` and stop. If the WAV
+   has no journal beside it, tell the user the replay would have no control and
+   stop
+2. Read the original journal as a timeline: `scripts/debug/journal <path>`. Note
    `first_block_t`, the recording's sample 0 on the live process's time base:
-   the `t` of the journal's `wav.first_block` entry. When the recording began
-   in an earlier journal, this journal has a `wav.continued` entry instead,
-   and that entry's `first_block_t` field holds the value. The audio before
-   the split is then described by the earlier journal, which
-   `process.started`'s `previous` names. Fetch it from the Pi with
-   `scripts/journal --save <copy.jsonl> <name>`, and follow `previous` back
-   until a journal holds `wav.first_block`. These journals together are the
+   the `t` of the journal's `wav.first_block` entry. When the recording began in
+   an earlier journal, this journal has a `wav.continued` entry instead, and
+   that entry's `first_block_t` field holds the value. The audio before the
+   split is then described by the earlier journal, which `process.started`'s
+   `previous` names. Fetch it from the Pi with
+   `scripts/debug/journal --save <copy.jsonl> <name>`, and follow `previous`
+   back until a journal holds `wav.first_block`. These journals together are the
    control. Read `t` values with `--raw`, because the timeline rounds them to
    0.1 s. Note what went wrong, and at which `t`
 3. Tell the user the replay runs as long as the recording and spends real
-   identify attempts, then start `scripts/replay-on-pi <wav>` in the
-   background. It prints the Pi paths of the journals the replay wrote
+   identify attempts, then start `scripts/pi/replay <wav>` in the background. It
+   prints the Pi paths of the journals the replay wrote
 4. Save and read each replay journal:
-   `scripts/journal --save <copy.jsonl> <path>`. When the replay wrote several
-   journals, they cover the recording in order and share one time base
+   `scripts/debug/journal --save <copy.jsonl> <path>`. When the replay wrote
+   several journals, they cover the recording in order and share one time base
 5. Convert the replay's times to the live process's time base. The replay
    writes `process.running` once, in its first journal, just before it reads
    the WAV's first block. That entry's `t`, `process_running_t`, is sample 0
@@ -102,9 +101,9 @@ Arguments: $ARGUMENTS
    Re-read a stretch of either journal with `--from`/`--to`, adding `--levels`
    when the cause is in the audio signal
 8. Check the find and the releases locally, on the saved copies.
-   `uv run python scripts/refind.py <copy.jsonl>` re-runs the find and
+   `uv run python scripts/debug/refind.py <copy.jsonl>` re-runs the find and
    acceptance over a journal's recorded answers under the current code.
-   `scripts/discogs <release-id>` shows what the Discogs API serves for a
+   `scripts/debug/discogs <release-id>` shows what the Discogs API serves for a
    release
 9. Report, following "Reporting"
 
@@ -167,9 +166,8 @@ Close with:
 
 # Fixing mistakes
 
-- `scripts/replay-on-pi` refused because the live config names paths outside
-  the replay. Such a path points into the live install's cache or journals, so
-  the replay would write to it. Tell the user which path, and stop
+- `scripts/pi/replay` refused because the live config names paths outside the
+  replay. Such a path points into the live install's cache or journals, so the
+  replay would write to it. Tell the user which path, and stop
 - The replay ran code older than the change under test. Say so in the report
-  instead of deploying, because `scripts/deploy-to-pi` restarts the live
-  service
+  instead of deploying, because `scripts/pi/deploy` restarts the live service

@@ -9,10 +9,10 @@ allowed-tools:
   - Grep
   - Glob
   - Edit
-  - Bash(scripts/journal *)
-  - Bash(scripts/discogs *)
-  - Bash(uv run python scripts/export_example.py *)
-  - Bash(uv run python scripts/refind.py *)
+  - Bash(scripts/debug/journal *)
+  - Bash(scripts/debug/discogs *)
+  - Bash(uv run python scripts/debug/export_example.py *)
+  - Bash(uv run python scripts/debug/refind.py *)
   - Bash(scripts/test *)
   - Bash(UPDATE_SNAPSHOTS=1 scripts/test *)
   - Bash(scripts/format *)
@@ -52,13 +52,14 @@ With no name, `export_example.py` slugifies the release's title.
    export the example as it stands, recording the current behaviour to change
    later
 3. Take the copy the audit saved in its own step 1. Fetch one only if there
-   isn't one: `scripts/journal --save <copy.jsonl> [name]`, naming a journal on
-   the Pi or taking the newest. A local path needs no fetch
-4. Export it: `uv run python scripts/export_example.py <copy.jsonl> [name]`.
-   This writes `examples/<name>/data.jsonl` and `examples/<name>/expected.json`.
+   isn't one: `scripts/debug/journal --save <copy.jsonl> [name]`, naming a
+   journal on the Pi or taking the newest. A local path needs no fetch
+4. Export it:
+   `uv run python scripts/debug/export_example.py <copy.jsonl> [name]`. This
+   writes `examples/<name>/data.jsonl` and `examples/<name>/expected.json`.
    Export a full playthrough of one record alone. The script refuses a journal
-   holding two records, nothing identified, or no level trace. A side broken
-   off partway makes an example asserting that a fragment is the whole record
+   holding two records, nothing identified, or no level trace. A side broken off
+   partway makes an example asserting that a fragment is the whole record
 5. Review every start the export marked `REVIEW` and every track it reported as
    `NOT PLACED`, as in "Reviewing the truth". Correct them and re-run
    step 4, because `expected.json` comes from the starts as they stood

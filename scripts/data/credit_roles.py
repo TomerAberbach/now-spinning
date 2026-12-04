@@ -1,7 +1,7 @@
 """Copy Discogs's credits list into now_spinning/facts/roles.json.
 
 Usage:
-    uv run python scripts/credit_roles.py [<saved.html>]
+    uv run python scripts/data/credit_roles.py [<saved.html>]
 
 Where Discogs refuses the request, save the page from a browser and pass the
 file.

@@ -2,20 +2,20 @@
 # One-time Pi setup: system packages, uv, Now Spinning, and a config directory.
 # Needs no checkout, so it can be run straight off the web:
 #
-#   curl -LsSf https://raw.githubusercontent.com/TomerAberbach/now-spinning/main/scripts/pi-setup | bash
+#   curl -LsSf https://raw.githubusercontent.com/TomerAberbach/now-spinning/main/scripts/pi/setup | bash
 #
-# Usage: pi-setup [--no-eink] [DIRECTORY]
+# Usage: scripts/pi/setup [--no-eink] [DIRECTORY]
 #
 #   --no-eink   Skip the e-ink panel: no Pillow, SPI, or Waveshare driver,
 #               and the panel stays off in a freshly created config.toml.
 #   DIRECTORY   Where the config, caches and journals go (default:
 #               ~/now-spinning).
 #
-# With a checkout at ~/now-spinning-src (scripts/deploy-to-pi puts one there), it
+# With a checkout at ~/now-spinning-src (scripts/pi/deploy puts one there), it
 # installs from that instead of from the index.
 set -euo pipefail
 
-# The paths below are the ones scripts/pi-env holds for the scripts run from a
+# The paths below are the ones scripts/pi/env holds for the scripts run from a
 # checkout. Nothing here can source it, so change them together.
 eink=1
 dir="$HOME/now-spinning"
@@ -49,7 +49,7 @@ if ! command -v uv >/dev/null && [ ! -x "$HOME/.local/bin/uv" ]; then
 fi
 export PATH="$HOME/.local/bin:$PATH"
 
-# A checkout synced by scripts/deploy-to-pi is installed from instead of the
+# A checkout synced by scripts/pi/deploy is installed from instead of the
 # index, so re-running setup on a Pi under test keeps it on the checkout.
 src="$HOME/now-spinning-src"
 if [ -f "$src/pyproject.toml" ]; then

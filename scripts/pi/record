@@ -2,8 +2,8 @@
 # Record the Pi's audio for a while, then copy the recording and its journal here.
 #
 # Usage:
-#   scripts/record-on-pi <seconds>                 into recordings/
-#   scripts/record-on-pi <seconds> --into <dir>    somewhere else
+#   scripts/pi/record <seconds>                 into recordings/
+#   scripts/pi/record <seconds> --into <dir>    somewhere else
 #
 # The running service records, so nothing restarts. The recording is named after
 # its journal and renamed with it. The journal copied is a snapshot, because the
@@ -12,8 +12,8 @@
 # Replay the WAV with `now-spinning --replay <wav>`.
 set -euo pipefail
 
-source "$(dirname "$0")/pi-env"
-cd "$(dirname "$0")/.."
+source "$(dirname "$0")/env"
+cd "$(dirname "$0")/../.."
 
 into="recordings"
 seconds=""
@@ -36,7 +36,7 @@ while (($#)); do
 done
 
 if [[ ! $seconds =~ ^[0-9]+([.][0-9]+)?$ ]]; then
-  echo "Usage: scripts/record-on-pi <seconds> [--into <dir>]" >&2
+  echo "Usage: scripts/pi/record <seconds> [--into <dir>]" >&2
   exit 2
 fi
 

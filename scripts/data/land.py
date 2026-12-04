@@ -2,7 +2,7 @@
 now_spinning/notify/eink/land.json.
 
 Usage:
-    uv run python scripts/land.py
+    uv run python scripts/data/land.py
 
 Natural Earth is in the public domain. Coordinates are kept in tenths of a
 degree, a few pixels on a map of a continent.

@@ -1,7 +1,7 @@
 """Print what would be suggested next, from a collection and a history.
 
 Usage:
-    uv run python scripts/suggest.py [--after <release-id>] [--top 10]
+    uv run python scripts/debug/suggest.py [--after <release-id>] [--top 10]
                                        [--collection cache.json] [--history dir]
                                        [--seed 2026-08-10]
 
