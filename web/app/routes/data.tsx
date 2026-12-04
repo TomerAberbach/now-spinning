@@ -27,15 +27,16 @@ const Data = ({
 }: Route.ComponentProps) => {
   const { connection } = useConnection()
   const revalidator = useRevalidator()
-  const collectionFinishedAt =
-    lastHeard(connection)?.live.renewals.collection?.last?.at
-  const seenFinish = useRef(collectionFinishedAt)
+  const lastFinish = lastHeard(connection)?.live.renewals.collection?.last?.at
+  const finishedAt = lastFinish === undefined ? 0 : Date.parse(lastFinish)
+  const [openedAt] = useState(() => Date.now())
+  const loadedAt = useRef(openedAt)
   useEffect(() => {
-    if (seenFinish.current !== collectionFinishedAt) {
-      seenFinish.current = collectionFinishedAt
+    if (finishedAt > loadedAt.current) {
+      loadedAt.current = finishedAt
       void revalidator.revalidate()
     }
-  }, [collectionFinishedAt, revalidator])
+  }, [finishedAt, revalidator])
   return (
     <Page title='Data' hasHeading>
       <WhileHeard skeleton={[`h-40`, `h-40`, `h-40`]}>

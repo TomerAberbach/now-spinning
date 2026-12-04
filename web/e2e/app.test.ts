@@ -187,6 +187,67 @@ test(`a renewal shows its progress, then its cool-off`, async ({ page }) => {
   await expect(page.getByText(/Available again in/u)).toBeVisible()
 })
 
+test(`a collection fetched before the page opened is loaded once`, async ({
+  page,
+}) => {
+  const loads = collectionLoads(page)
+  await hearLive(page, collectionFetchedAt(`2026-01-01T00:00:00Z`))
+
+  await page.goto(`/data`, { waitUntil: `networkidle` })
+
+  await expect(page.getByText(/^Finished at/u)).toBeVisible()
+  expect(loads).toHaveLength(1)
+})
+
+test(`a collection fetched while the page is open is loaded again`, async ({
+  page,
+}) => {
+  const loads = collectionLoads(page)
+  await hearLive(page, collectionFetchedAt(null))
+  await page.goto(`/data`)
+  await expect(page.getByText(/^Not run since/u)).toBeVisible()
+
+  await hearLive(page, collectionFetchedAt(new Date().toISOString()))
+
+  await expect.poll(() => loads.length).toBe(2)
+})
+
+test(`a collection fetched before the page is live is loaded again`, async ({
+  page,
+}) => {
+  const loads = collectionLoads(page)
+  await page.route(`/api/live`, route =>
+    route.fulfill({ contentType: `text/event-stream`, body: `` }),
+  )
+  await page.goto(`/data`)
+  await expect(page.getByRole(`heading`, { name: `Data` })).toBeVisible()
+
+  await hearLive(page, collectionFetchedAt(new Date().toISOString()))
+
+  await expect.poll(() => loads.length).toBe(2)
+})
+
+const collectionLoads = (page: Page): string[] => {
+  const loads: string[] = []
+  page.on(`request`, request => {
+    if (request.url().endsWith(`/api/collection`)) {
+      loads.push(request.url())
+    }
+  })
+  return loads
+}
+
+const collectionFetchedAt = (at: string | null) => ({
+  ...liveState(false),
+  renewals: {
+    collection: {
+      running: null,
+      last: at === null ? null : { at, error: null },
+      available_at: null,
+    },
+  },
+})
+
 for (const path of [`/`, `/panel`, `/data`]) {
   test(`${path} says where Now Spinning can't be reached`, async ({ page }) => {
     await page.clock.install()
