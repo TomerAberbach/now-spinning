@@ -938,6 +938,11 @@ class PlayheadOverrun(Entry):
     offset_ms: int
     duration_ms: int
     overrun_s: float
+    music_fraction: float | None = None
+    """The fraction of blocks that were music, in the window near the track's end
+    that came closest to a gap."""
+    audible_fraction: float | None = None
+    """The fraction of the same window's blocks that were audible."""
 
     def message(self) -> str:
         return (
@@ -947,6 +952,8 @@ class PlayheadOverrun(Entry):
                 offset_ms=self.offset_ms,
                 duration_ms=self.duration_ms,
                 overrun_s=f"{self.overrun_s:.1f}",
+                music_fraction=self.music_fraction,
+                audible_fraction=self.audible_fraction,
             )
         )
 

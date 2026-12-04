@@ -19,6 +19,7 @@ from now_spinning.analyze.playhead import Playhead
 from now_spinning.analyze.resolve import resolver_over
 from now_spinning.analyze.turntable import (
     SideExpectation,
+    TrackEndDensity,
     Turntable,
     TurntableState,
     TurntableTransition,
@@ -286,6 +287,14 @@ class ScriptedTurntable(Turntable):
         self.state = initial
         self._source = source
         self._queued: deque[TurntableTransition] = deque()
+        self._track_end_density: TrackEndDensity | None = None
+
+    @property
+    def track_end_density(self) -> TrackEndDensity | None:
+        return self._track_end_density
+
+    def measure_track_end(self, density: TrackEndDensity) -> None:
+        self._track_end_density = density
 
     def emit(self, transition: TurntableTransition) -> None:
         self._queued.append(transition)

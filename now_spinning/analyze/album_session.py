@@ -552,7 +552,9 @@ class AlbumSession:
         ):
             return
         clip_from = self._playhead.overrun(
-            now=now, max_overrun_s=self._identify_config.max_overrun_s
+            now=now,
+            max_overrun_s=self._identify_config.max_overrun_s,
+            track_end_density=self._turntable.track_end_density,
         )
         if clip_from is not None:
             self._identify_scheduler.schedule(

@@ -13,6 +13,7 @@ from now_spinning.analyze.playhead import (
     ResumeVerdict,
     SilenceWindow,
 )
+from now_spinning.analyze.turntable import TrackEndDensity
 from now_spinning.collection.collection import Reading, Readings
 from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Identification
@@ -786,29 +787,54 @@ def test_a_resume_is_journaled_with_the_track_it_left_and_the_one_it_holds(
 def test_an_overrun_clips_from_where_the_track_should_have_ended() -> None:
     playhead = seeded_playhead(track_index=1)
 
-    assert playhead.overrun(now=205.0, max_overrun_s=10.0) is None
-    assert playhead.overrun(now=211.0, max_overrun_s=10.0) == 200.0
+    assert (
+        playhead.overrun(now=205.0, max_overrun_s=10.0, track_end_density=None) is None
+    )
+    assert (
+        playhead.overrun(now=211.0, max_overrun_s=10.0, track_end_density=None) == 200.0
+    )
 
 
 def test_a_track_overruns_once(journal_file: Path) -> None:
     playhead = seeded_playhead(track_index=1)
 
-    playhead.overrun(now=211.0, max_overrun_s=10.0)
+    playhead.overrun(now=211.0, max_overrun_s=10.0, track_end_density=None)
 
-    assert playhead.overrun(now=230.0, max_overrun_s=10.0) is None
+    assert (
+        playhead.overrun(now=230.0, max_overrun_s=10.0, track_end_density=None) is None
+    )
     journal.close()
     assert len(of_kind(journal_file, "playhead.overrun")) == 1
+
+
+def test_an_overrun_journals_how_close_the_track_came_to_a_gap(
+    journal_file: Path,
+) -> None:
+    playhead = seeded_playhead(track_index=1)
+
+    playhead.overrun(
+        now=211.0,
+        max_overrun_s=10.0,
+        track_end_density=TrackEndDensity(music=0.15, audible=0.31),
+    )
+
+    journal.close()
+    (overrun,) = of_kind(journal_file, "playhead.overrun")
+    assert (overrun["music_fraction"], overrun["audible_fraction"]) == (0.15, 0.31)
 
 
 def test_a_track_with_no_duration_never_overruns() -> None:
     playhead = seeded_playhead(track_index=1, duration_ms=None)
 
-    assert playhead.overrun(now=10_000.0, max_overrun_s=10.0) is None
+    assert (
+        playhead.overrun(now=10_000.0, max_overrun_s=10.0, track_end_density=None)
+        is None
+    )
 
 
 def test_a_reset_forgets_the_track_and_its_overrun(journal_file: Path) -> None:
     playhead = seeded_playhead(track_index=1)
-    playhead.overrun(now=211.0, max_overrun_s=10.0)
+    playhead.overrun(now=211.0, max_overrun_s=10.0, track_end_density=None)
 
     playhead.reset()
 
@@ -818,6 +844,8 @@ def test_a_reset_forgets_the_track_and_its_overrun(journal_file: Path) -> None:
         IDENTIFICATION,
         now=0.0,
     )
-    assert playhead.overrun(now=211.0, max_overrun_s=10.0) == 200.0
+    assert (
+        playhead.overrun(now=211.0, max_overrun_s=10.0, track_end_density=None) == 200.0
+    )
     journal.close()
     assert len(of_kind(journal_file, "playhead.reset")) == 1

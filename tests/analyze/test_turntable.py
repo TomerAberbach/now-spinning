@@ -15,6 +15,7 @@ from now_spinning.analyze.turntable import (
     IntoPlaying,
     SideExpectation,
     SignalTurntable,
+    TrackEndDensity,
     TurntableState,
     TurntableTransition,
 )
@@ -226,6 +227,42 @@ def test_near_track_end_gap_is_judged_over_the_window_it_declares() -> None:
     )
 
     assert order == [TurntableState.SILENCE, TurntableState.PLAYING]
+
+
+def test_a_gap_too_noisy_to_count_is_measured_by_its_quietest_window() -> None:
+    under_test = TurntableUnderTest(
+        TurntableConfig(), initial_state=TurntableState.PLAYING
+    )
+
+    order = drive_near_end(
+        under_test, [(MUSIC, 3.0), (FAINT_MUSIC, 1.1), (LEAD_IN, 1.1), (MUSIC, 3.0)]
+    )
+
+    assert order == []
+    assert under_test.turntable.track_end_density == TrackEndDensity(
+        music=0.0, audible=0.5
+    )
+
+
+def test_a_near_gap_is_measured_over_a_passage_with_less_music() -> None:
+    under_test = TurntableUnderTest(
+        TurntableConfig(), initial_state=TurntableState.PLAYING
+    )
+
+    drive_near_end(
+        under_test,
+        [
+            (MUSIC, 3.0),
+            (FAINT_MUSIC, 3.0),  # no music, but nothing a gap could be
+            (MUSIC, 3.0),
+            (LEAD_IN, 1.6),  # 16 of the 2.2 s window's 22 blocks
+            (MUSIC, 3.0),
+        ],
+    )
+
+    assert under_test.turntable.track_end_density == TrackEndDensity(
+        music=6 / 22, audible=6 / 22
+    )
 
 
 def test_needle_lift_after_noisy_gap_still_reaches_stopped() -> None:

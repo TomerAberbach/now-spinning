@@ -12,6 +12,7 @@ from now_spinning.analyze.identify_scheduler import PendingIdentify, ScheduleRea
 from now_spinning.analyze.playhead import NowPlaying, Playhead, PlayheadAsk
 from now_spinning.analyze.turntable import (
     IntoPlaying,
+    TrackEndDensity,
     TurntableState,
     TurntableTransition,
 )
@@ -98,6 +99,19 @@ async def test_overrun_with_no_gap_triggers_one_reidentify() -> None:
     await under_test.album_session.step(230.0)
 
     assert under_test.identify_scheduler.pending_identify is None
+
+
+async def test_an_overrun_is_journaled_with_how_close_it_came_to_a_gap(
+    journal_file: Path,
+) -> None:
+    under_test = await seeded_album_session()
+    under_test.turntable.measure_track_end(TrackEndDensity(music=0.15, audible=0.31))
+
+    await under_test.album_session.step(215.0)
+
+    journal.close()
+    (overrun,) = of_kind(journal_file, "playhead.overrun")
+    assert (overrun["music_fraction"], overrun["audible_fraction"]) == (0.15, 0.31)
 
 
 async def test_an_overrun_clip_begins_where_the_track_should_have_ended(

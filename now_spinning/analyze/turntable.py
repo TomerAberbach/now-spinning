@@ -56,8 +56,32 @@ class IntoPlaying(TurntableTransition):
     so the needle was lifted rather than resting in a groove."""
 
 
+@dataclass(frozen=True)
+class TrackEndDensity:
+    """The fractions of one window's blocks that were music and that were
+    audible, near a track's end."""
+
+    music: float
+    audible: float
+
+    @property
+    def gap_distance(self) -> float:
+        """At most 1 where both fractions are within a gap's bounds."""
+        return max(
+            self.music / _TRACK_END_MUSIC_MAX_FRACTION,
+            self.audible / _AUDIBLE_MAX_FRACTION,
+        )
+
+
 class Turntable(ABC):
     state: TurntableState
+
+    @property
+    @abstractmethod
+    def track_end_density(self) -> TrackEndDensity | None:
+        """The window that came closest to a gap since the music last resumed,
+        and None until a whole one near a track's end has played."""
+        ...
 
     @abstractmethod
     def step(
@@ -130,6 +154,10 @@ class SignalTurntable(Turntable):
         self._in_state: _InState | None = None
         self._sound_at: float | None = None
         self._adoption_journaled: FloorAdoption | None = None
+
+    @property
+    def track_end_density(self) -> TrackEndDensity | None:
+        return None if self._in_state is None else self._in_state.track_end_density
 
     def step(
         self,
@@ -365,14 +393,20 @@ class SignalTurntable(Turntable):
         if not watching:
             in_state.end_gap_density.reset()
             in_state.end_audible_density.reset()
+            in_state.track_end_density = None
             return False
         in_state.end_gap_density.count(classification.music, now)
         in_state.end_audible_density.count(classification.audible, now)
-        return (
-            in_state.end_gap_density.full(now)
-            and in_state.end_gap_density.fraction() <= _TRACK_END_MUSIC_MAX_FRACTION
-            and in_state.end_audible_density.fraction() <= _AUDIBLE_MAX_FRACTION
+        if not in_state.end_gap_density.full(now):
+            return False
+        density = TrackEndDensity(
+            music=in_state.end_gap_density.fraction(),
+            audible=in_state.end_audible_density.fraction(),
         )
+        closest = in_state.track_end_density
+        if closest is None or density.gap_distance < closest.gap_distance:
+            in_state.track_end_density = density
+        return density.gap_distance <= 1
 
     def _step_silence(
         self,
@@ -665,6 +699,7 @@ class _InState:
         # Not ``audible_density``: its wider window still holds the music from
         # before the collapse.
         self.end_audible_density = _RollingDensity(_TRACK_END_GAP_WINDOW)
+        self.track_end_density: TrackEndDensity | None = None
         self.audible_density = _RollingDensity(turntable_config.max_gap_silence_s)
         self.floor_tail = _RollingDensity(_FLOOR_TAIL_S)
 

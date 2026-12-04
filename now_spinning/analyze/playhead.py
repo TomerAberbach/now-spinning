@@ -9,6 +9,7 @@ from ..collection.release import Release, Track, TrackRef
 from ..identify.identification import Identification
 from ..journal import entries
 from ..playback import NowPlayingSnapshot, TrackInfo
+from .turntable import TrackEndDensity
 
 
 class DurationSource(StrEnum):
@@ -602,7 +603,13 @@ class Playhead:
         journal.write(entries.PlayheadSettled())
         return True
 
-    def overrun(self, *, now: float, max_overrun_s: float) -> float | None:
+    def overrun(
+        self,
+        *,
+        now: float,
+        max_overrun_s: float,
+        track_end_density: TrackEndDensity | None,
+    ) -> float | None:
         """Where a clip begins, the first time the tracked track plays
         ``max_overrun_s`` past its duration with no gap seen, and None
         otherwise. The clip begins where the track should have ended, so it
@@ -622,6 +629,9 @@ class Playhead:
                 offset_ms=offset_ms,
                 duration_ms=now_playing.duration_ms,
                 overrun_s=max_overrun_s,
+                music_fraction=track_end_density and round(track_end_density.music, 2),
+                audible_fraction=track_end_density
+                and round(track_end_density.audible, 2),
             )
         )
         self._overrun_track_ref = now_playing.track_ref
