@@ -1,0 +1,173 @@
+{
+  "events": [
+    {
+      "t": 0.6,
+      "event": "playback_started"
+    },
+    {
+      "t": 13.3,
+      "event": "track_started"
+    },
+    {
+      "t": 43.5,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "Still Feeling You"
+    },
+    {
+      "t": 257.6,
+      "event": "track_ended"
+    },
+    {
+      "t": 257.6,
+      "event": "track_started"
+    },
+    {
+      "t": 257.6,
+      "event": "track_identified",
+      "track": "A1",
+      "title": "Still Feeling You"
+    },
+    {
+      "t": 287.7,
+      "event": "track_identified",
+      "track": "A2",
+      "title": "Black Bear Lane",
+      "corrects": true
+    },
+    {
+      "t": 411.2,
+      "event": "track_ended"
+    },
+    {
+      "t": 411.2,
+      "event": "track_started"
+    },
+    {
+      "t": 411.2,
+      "event": "track_identified",
+      "track": "A3",
+      "title": "Stand Up"
+    },
+    {
+      "t": 557.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 557.4,
+      "event": "track_started"
+    },
+    {
+      "t": 557.4,
+      "event": "track_identified",
+      "track": "A4",
+      "title": "Like Before"
+    },
+    {
+      "t": 767.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 767.0,
+      "event": "track_started"
+    },
+    {
+      "t": 767.0,
+      "event": "track_identified",
+      "track": "A5",
+      "title": "Fall Into Place"
+    },
+    {
+      "t": 1026.1,
+      "event": "track_ended",
+      "side_ended": true
+    },
+    {
+      "t": 1030.1,
+      "event": "playback_ended"
+    },
+    {
+      "t": 1114.4,
+      "event": "playback_started"
+    },
+    {
+      "t": 1122.4,
+      "event": "track_started"
+    },
+    {
+      "t": 1134.5,
+      "event": "track_identified",
+      "track": "B1",
+      "title": "Easy To Love"
+    },
+    {
+      "t": 1323.7,
+      "event": "track_ended"
+    },
+    {
+      "t": 1323.7,
+      "event": "track_started"
+    },
+    {
+      "t": 1323.7,
+      "event": "track_identified",
+      "track": "B2",
+      "title": "Poems"
+    },
+    {
+      "t": 1512.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 1512.0,
+      "event": "track_started"
+    },
+    {
+      "t": 1512.0,
+      "event": "track_identified",
+      "track": "B3",
+      "title": "Autumn"
+    },
+    {
+      "t": 1734.4,
+      "event": "track_ended"
+    },
+    {
+      "t": 1734.4,
+      "event": "track_started"
+    },
+    {
+      "t": 1734.4,
+      "event": "track_identified",
+      "track": "B4",
+      "title": "Saturday"
+    },
+    {
+      "t": 1972.0,
+      "event": "track_ended"
+    },
+    {
+      "t": 1972.0,
+      "event": "track_started"
+    },
+    {
+      "t": 1972.0,
+      "event": "track_identified",
+      "track": "B5",
+      "title": "Bonus Track - Alright (Live at the Record Co.)"
+    },
+    {
+      "t": 2198.7,
+      "event": "track_ended",
+      "side_ended": true,
+      "record_ended": true
+    },
+    {
+      "t": 2202.7,
+      "event": "playback_ended",
+      "record_ended": true
+    }
+  ],
+  "identify_calls": 15,
+  "final_state": "idle"
+}
