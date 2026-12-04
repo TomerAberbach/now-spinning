@@ -131,7 +131,7 @@ class Title:
 
     @classmethod
     def parse(cls, raw: str) -> Title:
-        text = normalize(raw)
+        text = _BONUS_LABEL_RE.sub("", normalize(raw))
         qualifiers = list(_PARENTHETICAL_RE.findall(text))
         base: str | None = None
         if trailing_match := _TRAILING_PARENTHETICAL_RE.search(text):
@@ -242,6 +242,7 @@ _AMPERSAND_RE = re.compile(r"\s*&\s*")
 _PARENTHETICAL_RE = re.compile(r"\(([^)]*)\)")
 _PARENTHESES_RE = re.compile(r"[()]")
 _TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\(([^)]*)\)\s*$")
+_BONUS_LABEL_RE = re.compile(r"^bonus(?: track)?(?:\s+[-–—]|:)\s+(?=\S)")
 _TRAILING_DASHED_RE = re.compile(r"^(.*\S)\s+[-–—]\s+(.+)$")
 """The spaces around the dash and the slash are what separate a qualifier or a medley
 part from a hyphenated word or "AC/DC"."""

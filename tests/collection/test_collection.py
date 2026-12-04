@@ -485,6 +485,20 @@ def test_a_title_ties_its_own_spelling_without_parentheses() -> None:
     assert readings[0].similarity == 1.0
 
 
+@pytest.mark.parametrize("label", ["Bonus Track - ", "Bonus Track: ", "Bonus - "])
+def test_a_bonus_label_is_no_part_of_the_title(label: str) -> None:
+    release = Release(
+        discogs_id=1,
+        title="The Collection",
+        artist="Couch",
+        tracks=(Track("B5", f"{label}Alright (Live at the Record Co.)", None),),
+    )
+
+    (reading,) = InMemoryCollection([release]).find(_query("Couch", "Alright"), 0.8)
+
+    assert reading.similarity == 1.0
+
+
 def test_a_medley_is_found_where_the_query_or_the_track_names_one_part() -> None:
     medley_collection = InMemoryCollection(
         [
