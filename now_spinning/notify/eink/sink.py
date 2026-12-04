@@ -358,12 +358,12 @@ class EinkSink(EventSink, ScreenControl):
 
     async def _rotate(self) -> None:
         """The rotation's timed move, which waits out the night rather than
-        wake the panel in it."""
+        wake the panel to replace a screen."""
         night = self._idle_screens.night_left(
             start_hour=self._config.night_start_hour,
             end_hour=self._config.night_end_hour,
         )
-        if night is None:
+        if night is None or isinstance(self.showing, BlankScreen | None):
             await self._paint_idle(cause="idle")
             return
         resumes_at = self._clock() + night.total_seconds()

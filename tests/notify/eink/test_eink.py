@@ -1833,12 +1833,11 @@ async def test_a_start_shows_the_rotation_from_the_history(tmp_path: Path) -> No
     assert shown
 
 
-async def test_a_start_at_night_paints_nothing_until_morning(tmp_path: Path) -> None:
+async def test_a_start_at_night_shows_the_rotation_at_once(tmp_path: Path) -> None:
     clock = fakes.Clock()
     wall_clock = WallClock(clock, datetime(2026, 10, 12, 4, 0, tzinfo=UTC))
-    panel = FakePanel()
     sink = sink_with(
-        panel,
+        FakePanel(),
         clock=clock,
         wall_clock=wall_clock,
         idle_screens=idle_screens_over_a_history(tmp_path, wall_clock),
@@ -1846,11 +1845,11 @@ async def test_a_start_at_night_paints_nothing_until_morning(tmp_path: Path) -> 
 
     await sink.start()
     try:
-        painted = await _wait(lambda: bool(panel.full), timeout=0.2)
+        shown = await _wait(lambda: isinstance(sink.showing, ListeningScreen))
     finally:
         await sink.stop()
 
-    assert not painted
+    assert shown
 
 
 async def test_a_start_with_an_empty_history_paints_nothing(tmp_path: Path) -> None:

@@ -159,8 +159,8 @@ class EinkConfig(_Strict):
     min_progress_refresh_s: float = Field(default=30.0, ge=0)
     night_start_hour: int = Field(default=0, ge=0, le=23)
     night_end_hour: int = Field(default=7, ge=0, le=23)
-    """The idle rotation stands still from the start hour to the end hour, local time.
-    Equal hours mean no night."""
+    """The idle rotation stands still from the start hour to the end hour, local time,
+    unless the panel is blank. Equal hours mean no night."""
 
 
 class HistoryConfig(_Strict):

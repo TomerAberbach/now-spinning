@@ -146,7 +146,7 @@ grayscale = true
 min_progress_refresh_s = 30.0
 # Between records the panel changes screen every 3 hours, except at night: a
 # change due from the start hour to the end hour (local time) waits until the
-# end hour. Equal hours = no night.
+# end hour, unless the panel is blank. Equal hours = no night.
 night_start_hour = 0
 night_end_hour = 7
 
