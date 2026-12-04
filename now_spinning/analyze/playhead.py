@@ -56,6 +56,9 @@ class NowPlaying:
     seeded_duration_ms: int | None = None
     release_confirmed: bool = False
     """Identifications of two of its tracks fit this release alone."""
+    identified_track: Track | None = None
+    """The last track an identification named, where this one was only assumed to
+    follow it."""
 
     @property
     def track_ref(self) -> TrackRef:
@@ -135,6 +138,9 @@ class _Reading:
     which part. The medley's length is not the track's, and the identifier measures its
     play offset from the start of the medley it named, so a part after the first is
     anchored some unknown length of earlier parts away from the track's own start."""
+    identified_track: Track | None = None
+    """The last track an identification named, where this one was only assumed to
+    follow it."""
 
     @classmethod
     def of(
@@ -179,8 +185,12 @@ class _Reading:
         duration = self.duration
         return DurationSource.NONE if duration is None else duration.source
 
+    @property
+    def identified_track_ref(self) -> TrackRef:
+        return self.release.track_ref(self.identified_track or self.track)
+
     def reached_by(self, reading: Reading) -> bool:
-        return _reaches(reading, self.release, self.track)
+        return _reaches(reading, self.release, self.track, self.identified_track)
 
     @property
     def on_last_side(self) -> bool:
@@ -195,7 +205,7 @@ class _Reading:
         if self.release.next_on_side(self.track) is not None:
             return False
         if self.duration_ms is None:
-            return True
+            return self.identified_track is None
         return self.near_track_end(elapsed_ms)
 
     def near_track_end(self, elapsed_ms: int) -> bool:
@@ -291,6 +301,7 @@ class _Anchored:
             fingerprint_id=self.fingerprint_id,
             seeded_duration_ms=self.likeliest.seeded_duration_ms,
             release_confirmed=self.release_confirmed,
+            identified_track=self.likeliest.identified_track,
         )
 
 
@@ -448,7 +459,7 @@ class Playhead:
             return False
         # The same track named again fits every release it fit before.
         return anchored.release_confirmed or all(
-            held.track_ref != reading.track_ref for held in anchored.readings
+            held.identified_track_ref != reading.track_ref for held in anchored.readings
         )
 
     def _anchor_reading(
@@ -562,9 +573,20 @@ class Playhead:
     ) -> ResumeVerdict:
         reading = anchored.likeliest
         duration = reading.duration
+        elapsed_ms = anchored.elapsed_ms(now)
+        if reading.identified_track is not None:
+            # The track before may still be playing, so its end may be this gap
+            # however far the assumed track has played.
+            past_end = (
+                duration is None
+                or elapsed_ms >= duration.ms * _RESUME_CONFIDENT_FRACTION
+            )
+            return ResumeVerdict(
+                GapVerdict.UNDECIDED,
+                ask=PlayheadAsk.ARBITRATE if past_end else PlayheadAsk.VERIFY,
+            )
         if duration is None:
             return ResumeVerdict(GapVerdict.SPURIOUS, ask=PlayheadAsk.VERIFY)
-        elapsed_ms = anchored.elapsed_ms(now)
         if elapsed_ms < duration.ms * _RESUME_MIN_PLAYED_FRACTION:
             return ResumeVerdict(GapVerdict.SPURIOUS)
         if elapsed_ms < duration.ms * _RESUME_CONFIDENT_FRACTION:
@@ -583,19 +605,7 @@ class Playhead:
             # The side's last track: past it is the run-out, and a local
             # advance across the side would leave the run-out undetectable.
             return ResumeVerdict(GapVerdict.REAL, ask=PlayheadAsk.REIDENTIFY)
-        # A local advance is no identification, so nothing of the track
-        # before is carried onto this one but what is known of the release.
-        self._anchored = _Anchored(
-            started_at=onset,
-            fingerprint_id=None,
-            likeliest=replace(
-                reading,
-                track=next_track,
-                similarity=None,
-                seeded_duration_ms=None,
-            ),
-            release_confirmed=anchored.release_confirmed,
-        )
+        self._anchored = _anchored_onto(next_track, anchored, onset=onset)
         return ResumeVerdict(
             GapVerdict.REAL,
             advanced=True,
@@ -604,6 +614,31 @@ class Playhead:
                 if next_track.duration_ms is not None
                 else PlayheadAsk.ADVANCED_WITHOUT_DURATION
             ),
+        )
+
+    def assume_next_track(self, *, music_since: float) -> None:
+        """Moves onto the side's next track, where there is one, without an
+        identification naming it."""
+        anchored = self._anchored
+        if anchored is None or anchored.alternatives:
+            return
+        reading = anchored.likeliest
+        next_track = reading.release.next_on_side(reading.track)
+        if next_track is None:
+            return
+        self._anchored = _anchored_onto(
+            next_track,
+            anchored,
+            onset=music_since,
+            identified_track=reading.identified_track or reading.track,
+        )
+        journal.write(
+            entries.PlayheadAssumed(
+                release_id=reading.release.discogs_id,
+                position=next_track.position,
+                title=next_track.title,
+                started_t=journal.elapsed(music_since),
+            )
         )
 
     def settle_readings(self) -> bool:
@@ -660,6 +695,29 @@ class Playhead:
         return now_playing.started_at + now_playing.duration_ms / 1000
 
 
+def _anchored_onto(
+    track: Track,
+    anchored: _Anchored,
+    *,
+    onset: float,
+    identified_track: Track | None = None,
+) -> _Anchored:
+    """No identification named the track, so nothing of the one before is carried
+    onto it but what is known of the release."""
+    return _Anchored(
+        started_at=onset,
+        fingerprint_id=None,
+        likeliest=replace(
+            anchored.likeliest,
+            track=track,
+            similarity=None,
+            seeded_duration_ms=None,
+            identified_track=identified_track,
+        ),
+        release_confirmed=anchored.release_confirmed,
+    )
+
+
 def _track_info(track: Track, duration_ms: int | None) -> TrackInfo:
     return TrackInfo(
         side=track.side,
@@ -693,11 +751,18 @@ would cost an identify call."""
 
 
 def reachable_from(reading: Reading, now_playing: NowPlaying) -> bool:
-    return _reaches(reading, now_playing.release, now_playing.track)
+    return _reaches(
+        reading, now_playing.release, now_playing.track, now_playing.identified_track
+    )
 
 
-def _reaches(reading: Reading, release: Release, track: Track) -> bool:
+def _reaches(
+    reading: Reading, release: Release, track: Track, identified_track: Track | None
+) -> bool:
+    """Whether the reading is the track, the next one, or one since the last
+    identified, which an assumed track may have run ahead of."""
+    first = identified_track or track
     return (
         reading.release.discogs_id == release.discogs_id
-        and 0 <= reading.track.index - track.index <= 1
+        and first.index <= reading.track.index <= track.index + 1
     )

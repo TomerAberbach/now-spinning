@@ -25,15 +25,14 @@
     {
       "t": 257.6,
       "event": "track_identified",
-      "track": "A1",
-      "title": "Still Feeling You"
+      "track": "A2",
+      "title": "Black Bear Lane"
     },
     {
       "t": 287.7,
       "event": "track_identified",
       "track": "A2",
-      "title": "Black Bear Lane",
-      "corrects": true
+      "title": "Black Bear Lane"
     },
     {
       "t": 411.2,

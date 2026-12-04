@@ -883,6 +883,24 @@ class PlayheadSettled(Entry):
 
 
 @dataclass(frozen=True)
+class PlayheadAssumed(Entry):
+    """The identifier left a gap past the track's end unanswered."""
+
+    kind = "playhead.assumed"
+    log_level = logging.DEBUG
+    release_id: int
+    position: str
+    title: str
+    started_t: Elapsed
+
+    def message(self) -> str:
+        return (
+            f"Assumed {track_label(self.position, self.title)} followed the gap; "
+            "nothing identified it"
+        )
+
+
+@dataclass(frozen=True)
 class PlayheadSeeded(Entry):
     kind = "playhead.seeded"
     log_level = logging.DEBUG

@@ -237,6 +237,7 @@ class AlbumSession:
             if resume_verdict.gap is GapVerdict.UNDECIDED:
                 self._gap_hold.arbitrate(
                     self._playback_reporter.stamp(transition, now),
+                    music_since=transition.music_since,
                     presumed_rest=resume_verdict.ask is PlayheadAsk.VERIFY,
                 )
             else:
@@ -336,7 +337,7 @@ class AlbumSession:
                 rejection = self._reject(now)
             case Unidentified(outcome=Refused() as refused):
                 if self._identify_scheduler.refused(now, refused):
-                    await self._gap_hold.settle()
+                    await self._settle_unanswered_gap()
                 return
             case Unidentified(outcome=outcome):
                 # The other outcomes were journaled where they happened.
@@ -358,12 +359,20 @@ class AlbumSession:
         match rejection:
             case NextAttempt(attempts=attempts):
                 if attempts >= _ARBITRATION_MAX_ATTEMPTS:
-                    await self._gap_hold.settle()
+                    await self._settle_unanswered_gap()
             case GaveUp():
-                await self._gap_hold.settle()
+                await self._settle_unanswered_gap()
             case None:
                 pass
         self._settle_journal_after_giving_up(rejection)
+
+    async def _settle_unanswered_gap(self) -> None:
+        """A gap presumed a boundary is announced with the next track, which a later
+        identification corrects."""
+        boundary_at = self._gap_hold.boundary_at
+        if boundary_at is not None:
+            self._playhead.assume_next_track(music_since=boundary_at)
+        await self._gap_hold.settle()
 
     def _settle_journal_after_giving_up(self, rejection: Rejection | None) -> None:
         """A track given up on keeps the journal held for one more answer: with
@@ -475,8 +484,7 @@ class AlbumSession:
         )
 
     def _preferred_track_ref(self) -> TrackRef | None:
-        arbitrating = self._gap_hold.arbitrating_since is not None
-        if arbitrating and not self._gap_hold.presumed_rest:
+        if self._gap_hold.boundary_at is not None:
             return self._playhead.next_track_ref()
         return self._playhead.track_ref()
 
@@ -508,7 +516,10 @@ class AlbumSession:
         silence_at = self._take_boundary_silence()
         self._advanced_onto = None
         music_since = None if self._music is None else self._music.after_lead_in
-        if not seeded.changed:
+        # An assumed track leaves the track before it being timed until an
+        # identification names either.
+        timed = self._duration_observer.track_ref
+        if timed == now_playing.track_ref or (timed is None and not seeded.changed):
             self._duration_observer.reanchor(now_playing)
             return
         if seeded.previous_track_ref is None:

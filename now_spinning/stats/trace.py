@@ -10,6 +10,7 @@ from ..collection.release import Release, Track, release_of
 from ..journal.entries import (
     CollectionRelease,
     Levels,
+    PlayheadAssumed,
     PlayheadReset,
     PlayheadResume,
     PlayheadSeeded,
@@ -130,6 +131,8 @@ def _read_played(path: Path) -> _Played | None:
                     timeline.set(since, (release_id, position), since - started_t)
                 case PlayheadResume(release_id=int(release_id), position=str(position)):
                     timeline.set(line.t, (release_id, position))
+                case PlayheadAssumed() as entry:
+                    timeline.set(entry.started_t, (entry.release_id, entry.position))
                 case PlayheadResume() | PlayheadReset():
                     timeline.set(line.t, None)
                 case _:

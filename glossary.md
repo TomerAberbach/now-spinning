@@ -62,6 +62,7 @@ the "Avoid" column is banned for that concept everywhere.
 | **Seed**                 | Adopting an accepted identification as the playhead's anchor                            | Sync, initialize                                                         |
 | **Resume**               | Music returning after silence; what it proved is a resume verdict                       | Continue, restart                                                        |
 | **Overrun**              | The playhead passing a track's duration with no gap seen                                | Segue miss, missed segue                                                 |
+| **Assume**               | Moving the playhead onto the next track without an identification naming it             | Guess                                                                    |
 | **Boundary**             | A gap proved to be a track change                                                       | —                                                                        |
 | **Hold / settle / drop** | Keep something back until what follows resolves it; resolve it; discard it              | Defer (for a hold), suppress, withhold, flush, confirm, abandon, suspend |
 | **Track span**           | One track's timed playback, becoming an observed duration                               | Play span, window                                                        |

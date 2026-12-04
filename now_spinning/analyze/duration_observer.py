@@ -15,6 +15,11 @@ class DurationObserver:
         self._collection = collection
         self._span: _TrackSpan | None = None
 
+    @property
+    def track_ref(self) -> TrackRef | None:
+        """The track being timed."""
+        return None if self._span is None else self._span.track_ref
+
     def track_began(
         self,
         now_playing: NowPlaying,

@@ -13,7 +13,7 @@ import argparse
 import logging
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from install_args import install_config
@@ -36,6 +36,7 @@ from now_spinning.identify import identifications_in
 from now_spinning.identify.identification import Identification
 from now_spinning.journal.entries import (
     IdentifyReturned,
+    PlayheadAssumed,
     PlayheadReset,
     PlayheadResume,
     PlayheadSeeded,
@@ -75,6 +76,12 @@ def main() -> int:
                     release_id,
                     position,
                     release_confirmed=tracked is not None and tracked.release_confirmed,
+                )
+            case PlayheadAssumed() as assumed if tracked is not None:
+                tracked = replace(
+                    tracked,
+                    position=assumed.position,
+                    identified_position=tracked.identified_position or tracked.position,
                 )
             case PlayheadReset():
                 tracked = None
@@ -182,6 +189,7 @@ class _Tracked:
     release_id: int
     position: str
     release_confirmed: bool
+    identified_position: str | None = None
 
 
 def _tracked_playhead(
@@ -202,6 +210,9 @@ def _tracked_playhead(
             track=track,
             started_at=0.0,
             release_confirmed=tracked.release_confirmed,
+            identified_track=None
+            if tracked.identified_position is None
+            else release.track_at(tracked.identified_position),
         )
     )
 

@@ -818,6 +818,49 @@ def test_two_tracks_that_also_fit_another_release_confirm_neither() -> None:
     assert not now_playing_of(playhead).release_confirmed
 
 
+@pytest.mark.parametrize(
+    ("now", "ask"),
+    [(300.0, PlayheadAsk.VERIFY), (404.0, PlayheadAsk.ARBITRATE)],
+    ids=["mid-track", "at-its-end"],
+)
+def test_a_resume_on_an_assumed_track_asks_before_moving_on(
+    now: float, ask: PlayheadAsk
+) -> None:
+    playhead = playhead_on(TWO_SIDED, track_index=1)
+    playhead.assume_next_track(music_since=205.0)
+
+    resume_verdict = resumed(playhead, now=now)
+
+    assert resume_verdict == ResumeVerdict(GapVerdict.UNDECIDED, ask=ask)
+
+
+def test_an_assumed_last_track_without_a_duration_is_not_at_the_end_of_the_side() -> (
+    None
+):
+    playhead = seeded_playhead(track_index=1, duration_ms=None)
+
+    playhead.assume_next_track(music_since=205.0)
+
+    assert not playhead.at_end_of_side(now=210.0)
+
+
+def test_no_track_is_assumed_to_follow_a_sides_last() -> None:
+    playhead = seeded_playhead(track_index=2)
+
+    playhead.assume_next_track(music_since=205.0)
+
+    assert now_playing_of(playhead).track.position == "A2"
+
+
+def test_identifying_the_track_before_an_assumed_one_confirms_no_release() -> None:
+    playhead = seeded_playhead(track_index=1)
+    playhead.assume_next_track(music_since=205.0)
+
+    playhead.seed(Readings(_at(RELEASE, "A1")), IDENTIFICATION, now=210.0)
+
+    assert not now_playing_of(playhead).release_confirmed
+
+
 def test_a_seed_onto_another_release_leaves_it_unconfirmed() -> None:
     playhead = seeded_playhead(track_index=1)
 

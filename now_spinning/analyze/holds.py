@@ -29,6 +29,15 @@ class GapHold:
         held_gap = self._held_gap
         return isinstance(held_gap, _Arbitrating) and held_gap.presumed_rest
 
+    @property
+    def boundary_at(self) -> float | None:
+        """Where the music after a gap presumed a boundary began, while an
+        identification decides it."""
+        held_gap = self._held_gap
+        if not isinstance(held_gap, _Arbitrating) or held_gap.presumed_rest:
+            return None
+        return held_gap.music_since
+
     def hold(self, stamped: StampedTransition) -> None:
         assert self._held_gap is None
         self._held_gap = _Holding(stamped)
@@ -38,13 +47,20 @@ class GapHold:
         """The resume held with the gap is dropped."""
         held_gap = self._held_gap
         assert held_gap is not None
-        self._held_gap = _Holding(held_gap.stamped)
+        self._held_gap = _Holding(held_gap.stamped, held_gap.music_since)
         journal.write(entries.GapContinued())
 
-    def arbitrate(self, resume: StampedTransition, *, presumed_rest: bool) -> None:
-        assert self._held_gap is not None
+    def arbitrate(
+        self, resume: StampedTransition, *, music_since: float, presumed_rest: bool
+    ) -> None:
+        held_gap = self._held_gap
+        assert held_gap is not None
+        first_music_since = held_gap.music_since
         self._held_gap = _Arbitrating(
-            self._held_gap.stamped, resume, presumed_rest=presumed_rest
+            held_gap.stamped,
+            resume,
+            music_since=music_since if first_music_since is None else first_music_since,
+            presumed_rest=presumed_rest,
         )
         journal.write(entries.GapArbitrating())
 
@@ -87,6 +103,8 @@ class _Holding:
     """A gap the resume after it has yet to judge."""
 
     stamped: StampedTransition
+    music_since: float | None = None
+    """Where the first resume since the gap began, in a hold continued past it."""
 
 
 @dataclass(frozen=True)
@@ -96,6 +114,8 @@ class _Arbitrating:
 
     stamped: StampedTransition
     resume: StampedTransition
+    music_since: float
+    """Where the first resume since the gap began."""
     presumed_rest: bool
 
 

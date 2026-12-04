@@ -600,6 +600,31 @@ def test_a_correction_moves_the_track_from_the_start_it_names(tmp_path: Path) ->
     assert _spans(screen) == [FULL, FULL, None]
 
 
+def test_an_assumed_track_is_traced_from_the_start_it_names(tmp_path: Path) -> None:
+    second_started_t = 75
+    _write_journal(
+        tmp_path / "20261013-200000.jsonl",
+        [60, 60],
+        positions=["A1", "A1"],
+        tracklist={"A1": 60, "A2": 60},
+        extra=[
+            {
+                "kind": "playhead.assumed",
+                "t": 95.0,
+                "release_id": 1,
+                "position": "A2",
+                "title": "A2",
+                "started_t": float(second_started_t),
+            }
+        ],
+    )
+
+    screen = trace_screen(tmp_path)
+
+    assert screen is not None
+    assert _spans(screen) == [FULL, FULL]
+
+
 def test_a_needle_dropped_inside_a_track_starts_its_line_where_it_landed(
     tmp_path: Path,
 ) -> None:

@@ -527,6 +527,107 @@ async def test_seeded_boundary_gap_emitted_when_the_next_track_is_found(
     assert now_playing_of(under_test.sink, 2).track.title == "Two"
 
 
+async def test_an_unanswered_gap_past_a_tracks_end_is_announced_with_the_next() -> None:
+    under_test = await _unanswered_past_the_first_tracks_end()
+
+    states = [kind for kind, _ in under_test.sink.sent]
+    assert states == ["track_ended", "track_started", "track_identified"]
+    assert now_playing_of(under_test.sink, 2).track.title == "Two"
+
+
+async def test_a_weak_identification_of_the_track_before_corrects_an_assumed_one() -> (
+    None
+):
+    under_test = await _unanswered_past_the_first_tracks_end()
+    under_test.sink.received.clear()
+
+    await _answered(under_test, _UNTIMED.tracks[0], confidence=_WEAK)
+
+    (corrected,) = _identified(under_test)
+    assert corrected.corrects
+    assert corrected.now_playing.track.title == "One"
+
+
+async def test_a_track_before_an_assumed_one_is_timed_once_that_is_identified(
+    tmp_path: Path,
+) -> None:
+    duration_cache = DurationCache(tmp_path / "durations.json")
+    under_test = await _unanswered_past_the_first_tracks_end(duration_cache)
+    assumed_ms = duration_cache.observed_ms(1, "A1")
+
+    await _answered(under_test, _UNTIMED.tracks[1], play_offset_ms=84_000)
+
+    assert assumed_ms is None
+    assert duration_cache.observed_ms(1, "A1") == 205_000
+
+
+async def test_a_track_wrongly_assumed_over_is_still_timed(tmp_path: Path) -> None:
+    duration_cache = DurationCache(tmp_path / "durations.json")
+    under_test = await _unanswered_past_the_first_tracks_end(duration_cache)
+
+    await _answered(under_test, _UNTIMED.tracks[0], play_offset_ms=289_000)
+    await _identified_by_overrun(under_test, 400.0, title="Two", play_offset_ms=100_000)
+
+    # The attempts are sent at different speeds, which scale the play offsets.
+    assert duration_cache.observed_ms(1, "A1") == pytest.approx(300_000, abs=2_000)
+
+
+async def test_an_assumed_track_starts_at_the_first_music_after_the_gap() -> None:
+    under_test = await unseeded_album_session(None)
+    _seeded_from_the_fingerprint(under_test.playhead)
+    await gap_at(under_test, now=201.0)
+    await resume_at(under_test, now=205.0)
+    await gap_at(under_test, now=210.0)  # a dip in the next track
+    await resume_at(under_test, now=215.0)
+
+    for attempt_at in (227.0, 245.0, 269.0):
+        await poll_identify(under_test, attempt_at)
+
+    assert tracked(under_test).track.title == "Two"
+    assert tracked(under_test).started_at == 205.0
+
+
+async def _unanswered_past_the_first_tracks_end(
+    duration_cache: DurationCache | None = None,
+) -> AlbumSessionUnderTest:
+    """Track One identified from 0 s as 200 s long, then a gap at 201 s and a resume
+    at 205 s that three attempts leave unanswered."""
+    under_test = fakes.album_session(
+        reading=Reading(release=_UNTIMED, track=_UNTIMED.tracks[0], similarity=0.9),
+        identification=replace(IDENTIFICATION, play_offset_ms=12_000),
+        duration_cache=duration_cache,
+    )
+    await _already_playing(under_test)
+    under_test.identify_scheduler.schedule(0.0, ScheduleReason.NEEDLE_DOWN)
+    await poll_identify(under_test, 12.0)
+    under_test.sink.received.clear()
+    under_test.identifier.identification = None
+    await gap_at(under_test, now=201.0)
+    await resume_at(under_test, now=205.0)
+    for attempt_at in (217.0, 235.0, 259.0):
+        await poll_identify(under_test, attempt_at)
+    return under_test
+
+
+async def _answered(
+    under_test: AlbumSessionUnderTest,
+    track: Track,
+    *,
+    confidence: float = 90,
+    play_offset_ms: int = 0,
+) -> None:
+    under_test.identifier.identification = replace(
+        IDENTIFICATION,
+        title=track.title,
+        confidence=confidence,
+        play_offset_ms=play_offset_ms,
+    )
+    under_test.collection.readings = (
+        Reading(release=_UNTIMED, track=track, similarity=0.9, artist_similarity=1.0),
+    )
+    await poll_identify(under_test, 289.0)
+
+
 async def test_seeded_mid_track_gap_dropped_when_nothing_is_identified() -> None:
     under_test = await unseeded_album_session(None)
     _seeded_from_the_fingerprint(under_test.playhead)
