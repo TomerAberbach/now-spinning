@@ -3,7 +3,7 @@ import type { LiveState } from '../api/answers.ts'
 const RETRY_MS = 2000
 /** Two of the server's 15 s repeats. A stream whose other end lost power ends
  * with no error */
-const SILENCE_MS = 35_000
+export const SILENCE_MS = 35_000
 
 /** Streams the live state until closed, opening a new stream 2 s after each is
  * lost. The state is null while the listening process is stopped */

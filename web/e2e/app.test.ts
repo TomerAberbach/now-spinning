@@ -326,16 +326,19 @@ test(`a tab in the background leaves its connection to the others`, async ({
     predicate: request => request.url().endsWith(`/api/live`),
   })
 
-  await page.evaluate(() => {
-    Object.defineProperty(document, `visibilityState`, {
-      configurable: true,
-      value: `hidden`,
-    })
-    document.dispatchEvent(new Event(`visibilitychange`))
-  })
+  await setVisibility(page, `hidden`)
 
   await left
 })
+
+const setVisibility = (page: Page, visibility: DocumentVisibilityState) =>
+  page.evaluate(value => {
+    Object.defineProperty(document, `visibilityState`, {
+      configurable: true,
+      value,
+    })
+    document.dispatchEvent(new Event(`visibilitychange`))
+  }, visibility)
 
 test(`the collection is sorted by what each record then shows`, async ({
   page,
@@ -366,6 +369,29 @@ test(`with nothing playing, the page stands without its history`, async ({
   await expect(
     page.getByRole(`link`, { name: `Pick something else` }),
   ).toBeVisible()
+})
+
+test(`a record played while the tab was hidden is the last one`, async ({
+  page,
+}) => {
+  await page.clock.install()
+  await hearNothingPlaying(page)
+  await page.goto(`/`)
+  await expect(page.getByText(`Last: Kind of Blue`)).toBeVisible()
+  await setVisibility(page, `hidden`)
+  await page.route(`/api/history`, async route => {
+    const response = await route.fetch()
+    const text = await response.text()
+    await route.fulfill({
+      response,
+      body: text.replaceAll(`Kind of Blue`, `Blue Train`),
+    })
+  })
+  await page.clock.fastForward(`40:00`)
+
+  await setVisibility(page, `visible`)
+
+  await expect(page.getByText(`Last: Blue Train`)).toBeVisible()
 })
 
 const hearNothingPlaying = (page: Page) =>

@@ -1,15 +1,21 @@
 import type { LiveState } from '../api/answers.ts'
+import { SILENCE_MS } from './live-stream.ts'
 
 /** What the page knows of the process that listens */
 export type Connection =
   | { state: `connecting` }
-  | { state: `live`; live: LiveState; at: number }
+  | { state: `live`; last: Heard }
   /** The web process answers, and the one that listens doesn't */
   | { state: `stopped`; last: Heard | null }
   | { state: `reconnecting`; last: Heard | null }
   | { state: `offline`; last: Heard | null }
 
-type Heard = { live: LiveState; at: number }
+type Heard = {
+  live: LiveState
+  at: number
+  /** When hearing it began, anew after a gap long enough to miss a record in */
+  since: number
+}
 
 type ConnectionEvent =
   | { type: `heard`; live: LiveState | null; at: number }
@@ -24,7 +30,14 @@ export const connectionAfter = (
     case `heard`:
       return event.live === null
         ? { state: `stopped`, last: lastHeard(connection) }
-        : { state: `live`, live: event.live, at: event.at }
+        : {
+            state: `live`,
+            last: {
+              live: event.live,
+              at: event.at,
+              since: heardSince(lastHeard(connection), event.at),
+            },
+          }
     case `lost`:
       return connection.state === `offline`
         ? connection
@@ -37,18 +50,11 @@ export const connectionAfter = (
   }
 }
 
-export const lastHeard = (connection: Connection): Heard | null => {
-  switch (connection.state) {
-    case `connecting`:
-      return null
-    case `live`:
-      return { live: connection.live, at: connection.at }
-    case `stopped`:
-    case `reconnecting`:
-    case `offline`:
-      return connection.last
-  }
-}
+const heardSince = (last: Heard | null, at: number): number =>
+  last === null || at - last.at > SILENCE_MS ? at : last.since
+
+export const lastHeard = (connection: Connection): Heard | null =>
+  connection.state === `connecting` ? null : connection.last
 
 /** Whether a record is on, between its tracks included */
 export const isPlaying = (live: LiveState | undefined): boolean =>

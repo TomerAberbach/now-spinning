@@ -25,7 +25,9 @@ export const useIdle = (): Idle | null => use(IdleContext)
 /** Loads what a page shows with nothing playing before that page is opened */
 export const IdleProvider = ({ children }: { children: ReactNode }) => {
   const { connection } = useConnection()
-  const live = lastHeard(connection)?.live
+  const heard = lastHeard(connection)
+  const live = heard?.live
+  const since = heard?.since
   const isRecordOn = isPlaying(live)
   const ended = isRecordOn ? undefined : live?.playing.kind
   const [idle, setIdle] = useState<Idle | null>(null)
@@ -46,7 +48,8 @@ export const IdleProvider = ({ children }: { children: ReactNode }) => {
     }
     void load()
     return () => aborting.abort()
-  }, [ended])
+    // A record may have played before it was heard again
+  }, [ended, since])
   return <IdleContext value={idle}>{children}</IdleContext>
 }
 

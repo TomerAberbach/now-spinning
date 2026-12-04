@@ -17,13 +17,16 @@ const LIVE: LiveState = {
   panel: null,
   renewals: {},
 }
-const CONNECTED: Connection = { state: `live`, live: LIVE, at: 1 }
+const CONNECTED: Connection = {
+  state: `live`,
+  last: { live: LIVE, at: 1, since: 1 },
+}
 
 test(`a lost stream keeps what was last heard`, () => {
   const lost = connectionAfter(CONNECTED, { type: `lost` })
 
   expect(lost.state).toBe(`reconnecting`)
-  expect(lastHeard(lost)).toStrictEqual({ live: LIVE, at: 1 })
+  expect(lastHeard(lost)).toStrictEqual({ live: LIVE, at: 1, since: 1 })
 })
 
 test(`a stream lost for too long is offline until it is heard again`, () => {
@@ -52,7 +55,7 @@ test(`a null state means the listening process is stopped`, () => {
 
   expect(stopped).toStrictEqual({
     state: `stopped`,
-    last: { live: LIVE, at: 1 },
+    last: { live: LIVE, at: 1, since: 1 },
   })
 })
 
@@ -60,4 +63,13 @@ test(`a first connection that takes too long is offline`, () => {
   const overdue = connectionAfter({ state: `connecting` }, { type: `overdue` })
 
   expect(overdue).toStrictEqual({ state: `offline`, last: null })
+})
+
+test.each([
+  { gap: `a short`, at: 30_001, since: 1 },
+  { gap: `a long`, at: 60_001, since: 60_001 },
+])(`after $gap gap, it is heard since $since`, ({ at, since }) => {
+  const heard = connectionAfter(CONNECTED, { type: `heard`, live: LIVE, at })
+
+  expect(lastHeard(heard)?.since).toBe(since)
 })
