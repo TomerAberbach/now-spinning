@@ -53,7 +53,17 @@ if [[ $state != "idle" && $state != "unknown" && $force -eq 0 ]]; then
   exit 1
 fi
 
-scripts/sync-to-pi >/dev/null
+scripts/build-web >/dev/null
+
+# The checkout goes beside the config directory, so a release install and a
+# checkout install share one config, one collection cache, and one set of
+# journals. The first filter keeps the built frontend, which is gitignored.
+rsync -a --delete \
+  --filter='+ /now_spinning/web/static/***' \
+  --filter=':- .gitignore' \
+  --exclude '.git' \
+  --exclude '.jj' \
+  ./ "$pi_host:$pi_src/"
 echo "Synced to $pi_host."
 
 ssh "$pi_host" "set -e

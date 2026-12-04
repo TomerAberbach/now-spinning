@@ -11,7 +11,7 @@
 #   DIRECTORY   Where the config, caches and journals go (default:
 #               ~/now-spinning).
 #
-# With a checkout at ~/now-spinning-src (scripts/sync-to-pi puts one there), it
+# With a checkout at ~/now-spinning-src (scripts/deploy-to-pi puts one there), it
 # installs from that instead of from the index.
 set -euo pipefail
 
@@ -49,7 +49,7 @@ if ! command -v uv >/dev/null && [ ! -x "$HOME/.local/bin/uv" ]; then
 fi
 export PATH="$HOME/.local/bin:$PATH"
 
-# A checkout synced by scripts/sync-to-pi is installed from instead of the
+# A checkout synced by scripts/deploy-to-pi is installed from instead of the
 # index, so re-running setup on a Pi under test keeps it on the checkout.
 src="$HOME/now-spinning-src"
 if [ -f "$src/pyproject.toml" ]; then
