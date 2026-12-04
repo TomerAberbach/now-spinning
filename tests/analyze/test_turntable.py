@@ -207,7 +207,7 @@ def test_near_track_end_short_noisy_gap_detected() -> None:
         [
             (MUSIC, 3.0),
             (LEAD_IN, 1.4),
-            (MUSIC, 0.1),  # one block of the 2.5 s window's 25: under the 0.08 bound
+            (MUSIC, 0.1),  # one block of the 2.2 s window's 22: under the 0.08 bound
             (LEAD_IN, 1.5),
             (MUSIC, 3.0),
         ],
@@ -219,10 +219,10 @@ def test_near_track_end_gap_is_judged_over_the_window_it_declares() -> None:
     under_test = TurntableUnderTest(
         TurntableConfig(), initial_state=TurntableState.PLAYING
     )
-    # 0.5 s of faint music is 5 of the 2.5 s window's 25 blocks: exactly the
-    # 0.2 bound, which a window one block wider would miss.
+    # 0.4 s of faint music is 4 of the 2.2 s window's 22 blocks: under the 0.2
+    # bound, which a window one block wider would miss.
     order = drive_near_end(
-        under_test, [(MUSIC, 3.0), (FAINT_MUSIC, 0.5), (LEAD_IN, 2.0), (MUSIC, 3.0)]
+        under_test, [(MUSIC, 3.0), (FAINT_MUSIC, 0.4), (LEAD_IN, 1.8), (MUSIC, 3.0)]
     )
 
     assert order == [TurntableState.SILENCE, TurntableState.PLAYING]
@@ -925,9 +925,9 @@ def test_a_click_after_a_lifted_needle_is_not_the_run_out() -> None:
 def test_a_track_end_gap_is_found_at_the_same_block_however_far_along_the_time_base(
     elapsed_s: float,
 ) -> None:
-    # 50 ms blocks put the window's 90% mark on a block boundary, where a
+    # 60 ms blocks put the window's 90% mark on a block boundary, where a
     # float comparison tips by how far the time base has accumulated.
-    block_s = 0.05
+    block_s = 0.06
     under_test = TurntableUnderTest(
         TurntableConfig(), initial_state=TurntableState.PLAYING
     )
@@ -941,4 +941,4 @@ def test_a_track_end_gap_is_found_at_the_same_block_however_far_along_the_time_b
         under_test, LEAD_IN, start=t, block_s=block_s, near_track_end=True
     )
 
-    assert at - t == pytest.approx(44 * block_s)
+    assert at - t == pytest.approx(32 * block_s)

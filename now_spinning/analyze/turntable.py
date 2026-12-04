@@ -858,7 +858,7 @@ _MAX_FAINT_INTRO_S = 20.0
 """Longer than any intro faint enough to stay under the music bound, and short enough
 that faint music lingering through a long gap cannot date the next track far back."""
 
-_TRACK_END_GAP_WINDOW = 2.5
+_TRACK_END_GAP_WINDOW = 2.2
 _TRACK_END_MUSIC_MAX_FRACTION = 0.08
 """Measured: gaps run at most ~0.04 music density, quiet endings still playing at least
 ~0.2. Set near the gap side so a soft tail is not read as a gap."""
