@@ -86,6 +86,9 @@ class Title:
     base: str | None
     """The title without its trailing qualifier, and None where that leaves it
     unchanged."""
+    live_base: str | None
+    """A live take's title without its live qualifier and any after it, and None for
+    any other title."""
     unparenthesized: str | None
     """The title without its parentheses, and None where that leaves it unchanged."""
     qualifiers: tuple[str, ...]
@@ -96,7 +99,8 @@ class Title:
         two score alike. The title as given comes first. Without its
         qualifier comes next, because the base is what the identifier gave
         less what it set off ("Overture - The Phantom Of The Opera" names the
-        overture). A qualifier long enough to be a title of its own comes
+        overture). A live take's base comes after it, where the live qualifier
+        isn't the last. A qualifier long enough to be a title of its own comes
         last, scored against a track's ``unqualified_text`` alone, since two
         titles sharing a qualifier share nothing."""
         searches = [TitleSearch(TitleForm.AS_GIVEN, self, self.queries())]
@@ -104,6 +108,11 @@ class Title:
         if unqualified is not None:
             searches.append(
                 TitleSearch(TitleForm.UNQUALIFIED, unqualified, unqualified.queries())
+            )
+        if self.live_base not in (None, self.base):
+            live_base = Title.parse(self.live_base)
+            searches.append(
+                TitleSearch(TitleForm.UNQUALIFIED, live_base, live_base.queries())
             )
         named = tuple(
             qualifier
@@ -141,20 +150,28 @@ class Title:
             qualifiers.append(dashed_match.group(2))
         if base == "" or base == text:
             base = None
+        live_base: str | None = None
+        if base is not None:
+            live_base = (
+                base if _LIVE_RE.match(qualifiers[-1]) else cls.parse(base).live_base
+            )
         unparenthesized: str | None = normalize(_PARENTHESES_RE.sub(" ", text))
         if unparenthesized == "" or unparenthesized == text:
             unparenthesized = None
         medley_parts = tuple(
             part for part in medley_split(text) if len(part) >= _MEDLEY_PART_MIN
         )
-        return cls(text, base, unparenthesized, tuple(qualifiers), medley_parts)
+        return cls(
+            text, base, live_base, unparenthesized, tuple(qualifiers), medley_parts
+        )
 
     @property
     def unqualified_text(self) -> str:
         return self.text if self.base is None else self.base
 
     def variants(self) -> tuple[str, ...]:
-        return (*self.undivided(), *self.medley_parts)
+        live_base = () if self.live_base is None else (self.live_base,)
+        return (*self.undivided(), *self.medley_parts, *live_base)
 
     def undivided(self) -> tuple[str, ...]:
         """The title as one performance: as given, without its parentheses,
@@ -242,6 +259,10 @@ _AMPERSAND_RE = re.compile(r"\s*&\s*")
 _PARENTHETICAL_RE = re.compile(r"\(([^)]*)\)")
 _PARENTHESES_RE = re.compile(r"[()]")
 _TRAILING_PARENTHETICAL_RE = re.compile(r"\s*\(([^)]*)\)\s*$")
+_LIVE_RE = re.compile(
+    r"^(?:recorded )?live(?:$|\W+(?:\d|(?:at|from|in|on|recording|remaster(?:ed)?"
+    r"|sessions?|version)\b))"
+)
 _BONUS_LABEL_RE = re.compile(r"^bonus(?: track)?(?:\s+[-–—]|:)\s+(?=\S)")
 _TRAILING_DASHED_RE = re.compile(r"^(.*\S)\s+[-–—]\s+(.+)$")
 """The spaces around the dash and the slash are what separate a qualifier or a medley

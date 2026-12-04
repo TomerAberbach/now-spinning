@@ -622,6 +622,82 @@ def test_a_qualifier_is_dropped_from_the_query_or_the_track(
     assert readings[0].track.position == "A3"
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Alright (Live)",
+        "Alright (Live) - The Sweater Sessions",
+        "Alright - Live at KEXP",
+        "Alright - Live 1999",
+        "Alright (Live at KEXP) - 2011 Remaster",
+    ],
+)
+@pytest.mark.parametrize(
+    "live_title", ["Alright (Live in L.A.)", "Alright (Live in L.A.) (2011 Remaster)"]
+)
+def test_a_live_title_finds_the_live_take_whatever_the_venue(
+    query: str, live_title: str
+) -> None:
+    release = _release_of("Alright", live_title)
+
+    (reading,) = InMemoryCollection([release]).find(_query("Couch", query), 0.8)
+
+    assert reading.track.title == live_title
+
+
+def test_a_live_title_finds_the_studio_take_where_there_is_no_live_one() -> None:
+    release = _release_of("Alright")
+
+    (reading,) = InMemoryCollection([release]).find(
+        _query("Couch", "Alright - Live at KEXP"), 0.8
+    )
+
+    assert reading.track.title == "Alright"
+
+
+def test_a_live_title_finds_a_live_album_listing_its_tracks_by_title_alone() -> None:
+    live_album = _release_of("Alright", discogs_id=2)
+    deluxe = _release_of("Alright", "Alright (Live in L.A.)", discogs_id=3)
+
+    readings = InMemoryCollection([live_album, deluxe]).find(
+        _query("Couch", "Alright (Live at Budokan)"), 0.8
+    )
+
+    assert {reading.release.discogs_id for reading in readings} == {2, 3}
+
+
+def test_a_live_title_finds_its_own_artists_studio_take_over_anothers_live_one() -> (
+    None
+):
+    couchs = _release_of("Money", discogs_id=2)
+    anothers = _release_of("Money (Live in L.A.)", discogs_id=3, artist="Somebody Else")
+
+    (reading,) = InMemoryCollection([couchs, anothers]).find(
+        _query("Couch", "Money (Live at KEXP)"), 0.8
+    )
+
+    assert reading.release.discogs_id == 2
+
+
+def test_two_live_takes_of_different_songs_do_not_match() -> None:
+    release = _release_of("Hell (Live in L.A.)")
+
+    assert not InMemoryCollection([release]).find(
+        _query("Couch", "Help (Live at KEXP)"), 0.8
+    )
+
+
+def _release_of(*titles: str, discogs_id: int = 1, artist: str = "Couch") -> Release:
+    return Release(
+        discogs_id=discogs_id,
+        title="Title",
+        artist=artist,
+        tracks=tuple(
+            Track(f"A{number}", title, None) for number, title in enumerate(titles, 1)
+        ),
+    )
+
+
 def test_a_published_duration_does_not_outrank_a_blank_one() -> None:
     # Close enough to KABOOM!'s 225 s that a ranking by duration would pick it.
     query = Query(artist="I Fight Dragons", title="Don't You", duration_ms=219_000)

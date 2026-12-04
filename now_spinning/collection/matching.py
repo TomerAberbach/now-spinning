@@ -72,9 +72,18 @@ def find(
     """
     artist_q = normalize(query.artist)
     best_readings: tuple[Reading, ...] = ()
-    for search in Title.parse(query.title).searches():
+    title = Title.parse(query.title)
+    for search in title.searches():
         bar = threshold if not best_readings else best_readings[0].similarity
-        readings = _best(releases, search, artist_q, query, bar, preferred_track_ref)
+        readings = _best(
+            releases,
+            search,
+            artist_q,
+            query,
+            bar,
+            preferred_track_ref,
+            live=title.live_base is not None,
+        )
         if readings and (
             not best_readings
             or readings[0].similarity > best_readings[0].similarity + _TIE
@@ -90,6 +99,8 @@ def _best(
     query: Query,
     threshold: float,
     preferred_track_ref: TrackRef | None,
+    *,
+    live: bool,
 ) -> tuple[Reading, ...]:
     """A track is scored only as far as it takes to know whether it can still
     tie the best so far and clear ``threshold``, and its credit only where it
@@ -130,7 +141,27 @@ def _best(
         for reading in scored_readings
         if reading.similarity >= best_score - _TIE
     ]
-    return _break_tie(best_readings, query, preferred_track_ref)
+    return _break_tie(
+        _live_takes(best_readings) if live else best_readings,
+        query,
+        preferred_track_ref,
+    )
+
+
+def _live_takes(readings: list[Reading]) -> list[Reading]:
+    """Drops the studio takes of a release that has live ones. A live album may list
+    its tracks by title alone, so a release with no track called live keeps all."""
+    live = [reading for reading in readings if _is_live(reading)]
+    releases_with_live = {reading.release.discogs_id for reading in live}
+    return live + [
+        reading
+        for reading in readings
+        if reading.release.discogs_id not in releases_with_live
+    ]
+
+
+def _is_live(reading: Reading) -> bool:
+    return parsed_title(reading.track.title).live_base is not None
 
 
 def _found(
