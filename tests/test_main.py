@@ -412,6 +412,17 @@ def test_a_wrong_config_is_reported_in_one_line_and_not_worth_starting_again(
     assert line.startswith(f"The config is wrong: {fault}")
 
 
+def test_a_config_that_cannot_be_read_is_reported_in_one_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status = main(["-c", str(tmp_path), "next-screen"])
+
+    assert status == 1
+    [line] = capsys.readouterr().err.splitlines()
+    assert line.startswith("The config can't be read: ")
+    assert str(tmp_path) in line
+
+
 @pytest.mark.parametrize("command", [[], ["web"], ["next-screen"]])
 def test_a_missing_config_is_reported_in_one_line_and_worth_starting_again(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], command: list[str]

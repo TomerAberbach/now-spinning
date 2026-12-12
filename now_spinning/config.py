@@ -9,6 +9,7 @@ from pydantic import (
     ConfigDict,
     Field,
     HttpUrl,
+    ValidationError,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -23,7 +24,8 @@ class _Strict(BaseModel):
     """Refuses a key it does not define, so a misspelled one fails the load
     rather than leaving the setting at its default."""
 
-    model_config = ConfigDict(extra="forbid")
+    # An error on the whole config would otherwise print the secrets in it.
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
 
 class AudioConfig(_Strict):
@@ -299,6 +301,15 @@ def parse_config(toml: str, directory: Path) -> Config:
     config = Config(**raw, secrets=Secrets.from_environment(directory / ".env"))
     _root_paths_at(config, directory)
     return config
+
+
+def in_one_line(error: Exception) -> str:
+    if not isinstance(error, ValidationError):
+        return str(error)
+    return "; ".join(
+        ": ".join((".".join(map(str, fault["loc"])), fault["msg"])).removeprefix(": ")
+        for fault in error.errors()
+    )
 
 
 def _root_paths_at(config: Config, directory: Path) -> None:

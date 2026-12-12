@@ -106,6 +106,18 @@ def test_secrets_in_the_config_are_refused(tmp_path: Path) -> None:
         load_config(path)
 
 
+def test_a_wrong_config_is_refused_without_repeating_the_secrets(
+    tmp_path: Path,
+) -> None:
+    path = install_at(tmp_path, "[facts]\nenabled = true\n")
+    (tmp_path / ".env").write_text("DISCOGS_TOKEN=hunter2\n", encoding="utf-8")
+
+    with pytest.raises(ValidationError) as refused:
+        load_config(path)
+
+    assert "hunter2" not in str(refused.value)
+
+
 def test_settings_out_of_their_range_are_refused() -> None:
     with pytest.raises(ValidationError):
         IdentifyConfig(timeout_s=0)

@@ -9,7 +9,7 @@ from pathlib import Path
 from now_spinning.collection.cache import release_cache_path
 from now_spinning.collection.reader import CollectionRead, CollectionReader
 from now_spinning.collection.release import Release
-from now_spinning.config import DEFAULT_CONFIG_NAME, Config, load_config
+from now_spinning.config import DEFAULT_CONFIG_NAME, Config, in_one_line, load_config
 from now_spinning.history import History
 from now_spinning.history import read as read_history
 
@@ -49,13 +49,12 @@ def read_install(args: argparse.Namespace) -> OfflineInstall | None:
 
 def install_config(path: str | Path | None) -> Config:
     """The config named, or the one in the working directory if there is one.
-    Exits when the config named is missing."""
-    if path is not None:
-        try:
-            return load_config(path)
-        except FileNotFoundError as error:
-            sys.exit(str(error))
+    Exits when the config named is missing, or when either can't be used."""
     try:
-        return load_config(DEFAULT_CONFIG_NAME)
-    except FileNotFoundError:
-        return Config()
+        return load_config(DEFAULT_CONFIG_NAME if path is None else path)
+    except FileNotFoundError as error:
+        if path is None:
+            return Config()
+        sys.exit(str(error))
+    except (OSError, ValueError) as error:
+        sys.exit(f"The config can't be used: {in_one_line(error)}")

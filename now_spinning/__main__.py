@@ -13,8 +13,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, NoReturn, TypeVar
 
-from pydantic import ValidationError
-
 from . import __version__, journal
 from .args import (
     BackUp,
@@ -53,7 +51,7 @@ from .clock import utc_now
 from .collection import build_collection, durations_report
 from .collection.live import LiveCollection
 from .collection.places import PlaceLocator
-from .config import Config, EinkConfig, WrongSecret, load_config
+from .config import Config, EinkConfig, WrongSecret, in_one_line, load_config
 from .control import (
     ControlClient,
     ControlServer,
@@ -115,9 +113,13 @@ def main(argv: list[str] | None = None) -> int:
         # late is found by a later start.
         print(error, file=sys.stderr)
         return 1
+    except OSError as error:
+        # Not EX_CONFIG either: a later start finds a file made readable since.
+        print(f"The config can't be read: {error}", file=sys.stderr)
+        return 1
     except ValueError as error:
         # Starting again would read the same configuration.
-        print(f"The config is wrong: {_in_one_line(error)}", file=sys.stderr)
+        print(f"The config is wrong: {in_one_line(error)}", file=sys.stderr)
         return os.EX_CONFIG
     try:
         return _run_command(args, config)
@@ -218,15 +220,6 @@ def _printed_unit(unit_for: Callable[[Path], str], config_path: Path) -> int:
     return 0
 
 
-def _in_one_line(error: Exception) -> str:
-    if not isinstance(error, ValidationError):
-        return str(error)
-    return "; ".join(
-        ": ".join((".".join(map(str, fault["loc"])), fault["msg"])).removeprefix(": ")
-        for fault in error.errors()
-    )
-
-
 def _web(config: Config, config_path: str) -> int:
     _configure_logging(verbose=False)
     if not config.web.enabled:
@@ -314,7 +307,7 @@ def _restore(config: Config, config_path: Path, backup_path: Path) -> int:
         backup = unpacked(backup_path.read_bytes())
         replaced_config_path = restore(backup, config, config_path)
     except (OSError, ValueError) as error:
-        print(f"Not restored: {_in_one_line(error)}", file=sys.stderr)
+        print(f"Not restored: {in_one_line(error)}", file=sys.stderr)
         return 1
     print(f"Restored {_months(backup)} of history and {config_path}")
     if replaced_config_path is not None:
