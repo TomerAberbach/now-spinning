@@ -3,6 +3,7 @@ import time
 import httpx2
 import pytest
 
+from now_spinning import __version__
 from now_spinning.collection.musicbrainz import MusicBrainzSource
 from now_spinning.collection.pacing import Pacer, RateLimit
 from now_spinning.collection.source import WorkSourceUnavailable
@@ -24,7 +25,7 @@ async def test_every_request_names_the_caller_and_asks_for_json() -> None:
     await source.works_named("Money")
 
     assert musicbrainz.user_agents == [
-        "NowSpinning/0.1.0 ( https://github.com/TomerAberbach/now-spinning )"
+        f"NowSpinning/{__version__} ( https://github.com/TomerAberbach/now-spinning )"
     ]
 
 
