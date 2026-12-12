@@ -6,14 +6,25 @@ dynamic = ["version"]
 description = "Your turntable, but it knows what it's spinning."
 readme = "readme.md"
 requires-python = ">=3.11"
-license = "MIT"
-license-files = ["license"]
+# MIT is Now Spinning's own. The rest are the bundled fonts, icons, city data and
+# frontend packages. Vite writes the frontend's licenses to web/static/licenses.txt.
+license = "MIT AND Apache-2.0 AND CC-BY-3.0 AND CC-BY-4.0 AND OFL-1.1"
+license-files = [
+  "license",
+  "now_spinning/notify/eink/draw/fonts/OFL-*.txt",
+  "now_spinning/notify/eink/draw/images/attribution.md",
+]
 authors = [{ name = "Tomer Aberbach", email = "tomer@aberba.ch" }]
 keywords = ["vinyl", "turntable", "discogs", "acrcloud", "raspberry-pi"]
 classifiers = [
   "Environment :: No Input/Output (Daemon)",
   "Intended Audience :: End Users/Desktop",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Topic :: Multimedia :: Sound/Audio :: Analysis",
 ]
 dependencies = [
@@ -129,7 +140,7 @@ version = { attr = "now_spinning.__version__" }
 # scripts/data/land.py refresh.
 "now_spinning.notify.eink" = ["cities.json", "land.json"]
 # The typefaces and the icons the panel is drawn with.
-"now_spinning.notify.eink.draw" = ["fonts/*.ttf", "fonts/*.txt", "images/*.png"]
+"now_spinning.notify.eink.draw" = ["fonts/*.ttf", "fonts/*.txt", "images/*.png", "images/*.md"]
 # Discogs's credits list, which scripts/data/credit_roles.py refreshes.
 "now_spinning.facts" = ["roles.json"]
 # The frontend, which scripts/web/build builds.
