@@ -11,6 +11,7 @@ from now_spinning.history import History
 from now_spinning.journal.reader import of_kind
 from now_spinning.notify.fact_finder import CollectionFactFinder
 from now_spinning.place import Place
+from now_spinning.thread import on_the_calling_thread
 from tests import fakes
 from tests.facts.releases import release
 
@@ -248,9 +249,11 @@ async def test_the_places_looked_up_before_the_deadline_are_kept(
         home=AMSTERDAM,
     )
 
-    await fact_finder.find(
-        two_plant_release.discogs_id, "A", AT, history=History(), side_started_at=AT
-    )
+    # So saving the first place can't outlast the deadline.
+    with on_the_calling_thread():
+        await fact_finder.find(
+            two_plant_release.discogs_id, "A", AT, history=History(), side_started_at=AT
+        )
 
     place_cache = PlaceCache(place_cache_path)
     assert place_cache.placed([11]) == {11: HAARLEM}
