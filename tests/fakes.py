@@ -4,6 +4,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from pathlib import Path
 from types import TracebackType
 from typing import Any
 
@@ -26,6 +27,7 @@ from now_spinning.analyze.turntable import (
 )
 from now_spinning.audio.clips import UnmixedClip, read_clip
 from now_spinning.audio.pcm import Pcm
+from now_spinning.audio.recorder import Recorder
 from now_spinning.audio.source import AudioSource
 from now_spinning.clock import utc_now
 from now_spinning.collection.collection import (
@@ -37,7 +39,8 @@ from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.geocode import Geocoder
 from now_spinning.collection.release import TrackRef
 from now_spinning.collection.source import ContactSource
-from now_spinning.config import Config, IdentifyConfig
+from now_spinning.config import AudioConfig, Config, IdentifyConfig
+from now_spinning.control import ControlServer
 from now_spinning.generation import SessionGeneration
 from now_spinning.history.lines import ListenLine, PlaybackLine
 from now_spinning.history.listens import Identity, Listen, Playback
@@ -49,6 +52,7 @@ from now_spinning.identify.identification import (
     Recognized,
     Unrecognized,
 )
+from now_spinning.live_state import LiveObserver
 from now_spinning.notify.sinks import EventDispatcher, EventSink
 from now_spinning.place import Place
 from now_spinning.playback import (
@@ -483,3 +487,12 @@ class ScriptedGeocoder(Geocoder):
 def no_renewals() -> Renewals:
     """Renewals for a process with every one of them off."""
     return Renewals({}, lambda _: None)
+
+
+def a_server(socket_path: Path) -> ControlServer:
+    return ControlServer(
+        socket_path,
+        Recorder(AudioConfig(sample_rate=8000, channels=1)),
+        LiveObserver(),
+        no_renewals(),
+    )

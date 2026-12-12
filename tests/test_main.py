@@ -17,20 +17,17 @@ import pytest
 
 from now_spinning import journal
 from now_spinning.__main__ import main
-from now_spinning.audio.recorder import Recorder
 from now_spinning.backup import unpacked
 from now_spinning.collection.cache import JsonReleaseCache
 from now_spinning.collection.discogs import DiscogsSource
 from now_spinning.collection.durations import DurationCache
 from now_spinning.collection.live import LiveCollection
-from now_spinning.config import AudioConfig, DiscogsConfig, load_config
-from now_spinning.control import ControlServer
-from now_spinning.live_state import LiveObserver
+from now_spinning.config import DiscogsConfig, load_config
 from now_spinning.process import Process
 from now_spinning.service import warn_if_clock_is_unset
 from now_spinning.thread import to_thread
 from tests.collection.fakes import FakeReleaseSource, fetched
-from tests.fakes import no_renewals
+from tests.fakes import a_server
 
 
 def test_a_clock_predating_the_config_is_reported(
@@ -256,12 +253,7 @@ async def test_snapshot_prints_the_open_journal_only_under_the_name_asked_for(
     assert journal_path is not None
     control_socket = load_config(config_path).control_socket
 
-    async with ControlServer(
-        control_socket,
-        Recorder(AudioConfig(sample_rate=8000, channels=1)),
-        LiveObserver(),
-        no_renewals(),
-    ):
+    async with a_server(control_socket):
         other_status = await to_thread(
             lambda: main(["snapshot", "other.jsonl", "-c", str(config_path)])
         )
@@ -491,12 +483,7 @@ async def test_a_restore_is_refused_while_the_service_runs(
 ) -> None:
     config_path = an_install_with_history(short_tmp_path)
 
-    async with ControlServer(
-        load_config(config_path).control_socket,
-        Recorder(AudioConfig(sample_rate=8000, channels=1)),
-        LiveObserver(),
-        no_renewals(),
-    ):
+    async with a_server(load_config(config_path).control_socket):
         status = await to_thread(
             lambda: main(["restore", "b.tar.gz", "-c", str(config_path)])
         )

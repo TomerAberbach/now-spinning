@@ -16,7 +16,6 @@ from now_spinning.audio.recorder import (
     RecordingSaved,
     RecordingStarted,
 )
-from now_spinning.config import AudioConfig
 from now_spinning.control import (
     ControlClient,
     ControlServer,
@@ -43,7 +42,7 @@ from now_spinning.renewal import (
     RenewalStarted,
 )
 from now_spinning.thread import to_thread
-from tests.fakes import no_renewals
+from tests.fakes import a_server, no_renewals
 
 
 @pytest.fixture
@@ -536,15 +535,6 @@ def hung_up(socket_path: Path) -> bytes:
         connection.connect(str(socket_path))
         connection.shutdown(socket.SHUT_WR)
         return connection.recv(1024)
-
-
-def a_server(socket_path: Path) -> ControlServer:
-    return ControlServer(
-        socket_path,
-        Recorder(AudioConfig(sample_rate=8000, channels=1)),
-        LiveObserver(),
-        no_renewals(),
-    )
 
 
 async def requested(socket_path: Path, record_s: float) -> list[RecordingReply]:
