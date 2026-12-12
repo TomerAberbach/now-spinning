@@ -107,7 +107,16 @@ export const OriginsMap = ({
           </li>
         ))}
       </ul>
-      <p className='text-muted'>Map data from Natural Earth.</p>
+      <p className='text-muted'>
+        Map data from Natural Earth. Places ©{` `}
+        <a
+          href='https://www.openstreetmap.org/copyright'
+          className='underline focus-ring'
+        >
+          OpenStreetMap contributors
+        </a>
+        .
+      </p>
     </>
   )
 }
