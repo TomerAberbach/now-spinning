@@ -117,14 +117,18 @@ main() {
     sudo nmcli device reapply "$device"
   fi
 
-  # Raspberry Pi OS keeps the systemd journal in RAM by default, so the service's
-  # logs would vanish on reboot. Persisting them to disk keeps the logs of past
-  # processes for debugging (journalctl caps disk usage on its own).
-  if [ ! -d /var/log/journal ]; then
+  # Raspberry Pi OS keeps the systemd journal in RAM by default, so the
+  # service's logs would vanish on reboot. Persisting them to disk keeps the
+  # logs of past processes for debugging (journald caps disk usage on its own).
+  # The name sorts after Raspberry Pi OS's 40-rpi-volatile-storage.conf, because
+  # the last file to set Storage wins.
+  journald_conf=/etc/systemd/journald.conf.d/50-now-spinning.conf
+  if [ ! -f "$journald_conf" ]; then
     echo "==> Enabling persistent journald logs"
-    sudo mkdir -p /var/log/journal
-    sudo systemd-tmpfiles --create --prefix /var/log/journal
+    sudo mkdir -p "$(dirname "$journald_conf")"
+    printf '[Journal]\nStorage=persistent\n' | sudo tee "$journald_conf" >/dev/null
     sudo systemctl restart systemd-journald
+    sudo journalctl --flush
   fi
 
   echo
