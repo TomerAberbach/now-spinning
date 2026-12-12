@@ -62,7 +62,7 @@ Between records, the panel shows a new screen every 3 hours, except at night:
 | `connections` | The people and companies your records share             |
 | `collection`  | Every record you own, shaded by how often you played it |
 | `genres`      | The genres you listened to, week by week                |
-| `most_played` | The records you played most in the last 30 days         |
+| `most-played` | The records you played most in the last 30 days         |
 | `origins`     | Where the last record you played was made               |
 
 A screen without enough data yet is skipped. `[eink]` in `config.toml` sets when

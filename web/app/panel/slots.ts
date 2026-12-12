@@ -17,7 +17,7 @@ export const SCREENS: Record<IdleSlot, { name: string; about: string }> = {
     about: `How much of the collection is played`,
   },
   genres: { name: `Genres`, about: `What was listened to week by week` },
-  most_played: { name: `Most played`, about: `The records played most` },
+  'most-played': { name: `Most played`, about: `The records played most` },
   origins: { name: `Origins`, about: `Where records were made` },
 }
 

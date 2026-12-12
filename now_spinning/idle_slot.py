@@ -12,7 +12,7 @@ class IdleSlot(StrEnum):
     CONNECTIONS = "connections"
     COLLECTION = "collection"
     GENRES = "genres"
-    MOST_PLAYED = "most_played"
+    MOST_PLAYED = "most-played"
     ORIGINS = "origins"
 
 

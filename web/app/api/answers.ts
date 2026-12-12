@@ -24,7 +24,7 @@ export type IdleSlot =
   | "connections"
   | "collection"
   | "genres"
-  | "most_played"
+  | "most-played"
   | "origins";
 /**
  * A step in making a record that happens somewhere, in the order a record

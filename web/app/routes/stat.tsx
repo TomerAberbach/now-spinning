@@ -105,5 +105,5 @@ const CHARTS: Record<
   decades: Decades,
   collection: CollectionGrid,
   genres: Genres,
-  most_played: MostPlayed,
+  'most-played': MostPlayed,
 }
