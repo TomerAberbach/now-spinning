@@ -5,7 +5,8 @@ This guide takes a blank SD card to a running service on a Raspberry Pi.
 ## What you need
 
 - **A Raspberry Pi** that runs Raspberry Pi OS Lite (64-bit) and has a USB port.
-  The panel also needs the 40-pin GPIO header.
+  The panel also needs the 40-pin GPIO header. Other Linux machines and Macs can
+  run Now Spinning, but this guide and its install script cover only a Pi.
 - **A USB audio interface** with a line-level analog input.
 - **A phono preamp**, unless the turntable or the interface has one built in.
   Without one the signal is too quiet, and the turntable reads as idle while a
@@ -15,7 +16,7 @@ This guide takes a blank SD card to a running service on a Raspberry Pi.
   Another panel works if its Waveshare driver supports the same partial and
   four-gray refreshes.
 - **An [ACRCloud](https://console.acrcloud.com) account**, which identifies the
-  music.
+  music. It is free for a 14-day trial, then charges for each request.
 - **A [Discogs](https://www.discogs.com) account** with your records in its
   collection.
 
@@ -25,17 +26,21 @@ Connect the turntable to the Pi:
 turntable RCA → phono preamp, if needed → interface line in → USB → Pi
 ```
 
+If you have a panel, attach it while the Pi is unplugged. Either press the HAT
+onto the 40-pin header, or connect it with the cable that came with it,
+following the pin table in Waveshare's manual.
+
 ## 1. Flash the SD card
 
 In [Raspberry Pi Imager](https://www.raspberrypi.com/software/), choose
-**Raspberry Pi OS Lite (64-bit)**, under **Raspberry Pi OS (other)**. When asked
-to apply OS customisation, set:
+**Raspberry Pi OS Lite (64-bit)**, under **Raspberry Pi OS (other)**. In the
+**Customisation** step, set:
 
 - the hostname `now-spinning`
 - the username `pi` and a password
 - your Wi-Fi credentials, unless the Pi is on Ethernet
 - your time zone
-- SSH enabled, under Services
+- SSH enabled, under **Remote Access**
 
 Write the card, put it in the Pi, and power it on. After a minute, connect:
 
@@ -111,7 +116,10 @@ cd ~/now-spinning
 now-spinning -v
 ```
 
-The first start fetches your whole Discogs collection, which can take minutes.
+The first start fetches your whole Discogs collection before it listens. That
+takes about 10 minutes for 300 records. A start after the Pi has been off for
+more than a few hours fetches it again.
+
 Then put a record on. Within about 15 seconds of the music starting, a line
 names the track. If none does, see [troubleshooting](usage.md#troubleshooting).
 Press `Ctrl+C` to stop.
@@ -140,6 +148,9 @@ sudo systemctl enable --now now-spinning-web
 
 Open `http://now-spinning.local` on your phone.
 
+To run `now-spinning` yourself later, stop the service first with
+`sudo systemctl stop now-spinning`, because only one can use the turntable.
+
 ## Updating
 
 ```bash
@@ -156,3 +167,24 @@ repeat the commands in steps 6 and 7.
 If you installed with `--no-eink`, run the command in step 2 again without it.
 Your config directory is left as it is. Then set `[eink] enabled = true` in
 `config.toml` and reboot.
+
+## Backing up
+
+Copy these from `~/now-spinning` to another machine:
+
+- `history/`, which can't be recreated
+- `cache/durations.json`, the durations measured as your records played
+- `config.toml` and `.env`. Keep the copy of `.env` private, because it holds
+  your keys
+
+## Uninstalling
+
+```bash
+sudo systemctl disable --now now-spinning now-spinning-web
+sudo rm /etc/systemd/system/now-spinning.service /etc/systemd/system/now-spinning-web.service
+sudo systemctl daemon-reload
+uv tool uninstall now-spinning
+```
+
+If you never turned on the web app, leave out `now-spinning-web` and its file.
+Your config directory stays until you delete `~/now-spinning`.
