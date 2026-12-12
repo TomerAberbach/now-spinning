@@ -18,28 +18,33 @@ JSON `POST`, in order:
 
 ```json
 {
+  "v": 1,
   "event": {
     "type": "track_identified",
-    "artist": "Muse",
-    "release_title": "Absolution",
-    "discogs_release_id": 123456,
-    "side": "A",
-    "track_position": "A2",
-    "track_index": 2,
-    "track_title": "Apocalypse Please",
-    "play_offset_ms": 45000,
-    "duration_ms": 252000,
-    "fingerprint_id": "…",
-    "similarity": 0.93,
-    "settled": true,
-    "cover_image": "https://…",
+    "release": {
+      "discogs_id": 123456,
+      "artist": "Muse",
+      "title": "Absolution",
+      "cover_image": "https://…"
+    },
+    "track": {
+      "side": "A",
+      "position": "A2",
+      "index": 2,
+      "title": "Apocalypse Please",
+      "duration_ms": 252000
+    },
     "next_track": {
       "side": "A",
-      "track_position": "A3",
-      "track_index": 3,
-      "track_title": "Time Is Running Out",
+      "position": "A3",
+      "index": 3,
+      "title": "Time Is Running Out",
       "duration_ms": 236000
-    }
+    },
+    "play_offset_ms": 45000,
+    "fingerprint_id": "…",
+    "similarity": 0.93,
+    "settled": true
   },
   "previous_event": { "type": "track_started" },
   "occurred_at": "2026-06-29T21:30:00Z"
@@ -51,20 +56,24 @@ the event was sent, because a silence is reported only once it is clear whether
 the track ended. `previous_event` is the event sent before this one, or null for
 the first.
 
+New fields can appear at any time. The format version `v` changes only when an
+existing field changes meaning.
+
 ### `track_identified`
 
-| Field            | Meaning                                                                                          |
-| ---------------- | ------------------------------------------------------------------------------------------------ |
-| `artist`         | The release's artist, or null for a compilation                                                  |
-| `side`           | The side, or an empty string if the tracklist has no sides                                       |
-| `play_offset_ms` | How far into the track the needle is. It can run past `duration_ms`                              |
-| `duration_ms`    | The track's duration, or null if unknown                                                         |
-| `fingerprint_id` | ACRCloud's ID for the track, or null if the track was worked out from the tracklist              |
-| `similarity`     | How closely ACRCloud's title matches the tracklist's, from 0 to 1. Null when `fingerprint_id` is |
-| `settled`        | False while another record you own could equally be the one playing                              |
-| `cover_image`    | The cover's URL on Discogs, or null                                                              |
-| `next_track`     | The next track on the tracklist, which may be on another side, or null if there is none          |
-| `corrects`       | True if this replaces the track reported before it. Absent otherwise                             |
+| Field                 | Meaning                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------ |
+| `release.artist`      | The release's artist, or null for a compilation                                                  |
+| `release.cover_image` | The cover's URL on Discogs, or null                                                              |
+| `track.side`          | The side, or an empty string if the tracklist has no sides                                       |
+| `track.index`         | The track's place in the whole tracklist, counted from 1 across every side                       |
+| `track.duration_ms`   | The track's duration, or null if unknown                                                         |
+| `next_track`          | The next track on the tracklist, which may be on another side, or null if there is none          |
+| `play_offset_ms`      | How far into the track the needle is. It can run past `track.duration_ms`                        |
+| `fingerprint_id`      | ACRCloud's ID for the track, or null if the track was worked out from the tracklist              |
+| `similarity`          | How closely ACRCloud's title matches the tracklist's, from 0 to 1. Null when `fingerprint_id` is |
+| `settled`             | False while another record you own could equally be the one playing                              |
+| `corrects`            | True if this replaces the track reported before it. Absent otherwise                             |
 
 If you store what was played:
 
@@ -95,10 +104,12 @@ These fields are present only when they apply:
     "group": "record"
   },
   "suggestion": {
-    "artist": "Chet Baker",
-    "title": "Chet Baker Sings",
-    "discogs_release_id": 2,
-    "cover_image": null,
+    "release": {
+      "discogs_id": 2,
+      "artist": "Chet Baker",
+      "title": "Chet Baker Sings",
+      "cover_image": null
+    },
     "shared": ["Cool Jazz", "Jazz"]
   }
 }

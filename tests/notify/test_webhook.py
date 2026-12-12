@@ -30,6 +30,7 @@ from tests import fakes
 def test_an_identified_payload_spreads_the_snapshot_into_the_event() -> None:
     payload = build_payload(identified_event(), None)
 
+    assert payload["v"] == 1
     assert payload["event"] == {"type": "track_identified", **SNAPSHOT_WIRE}
     assert payload["previous_event"] is None
     assert payload["occurred_at"].endswith("Z")
@@ -45,7 +46,7 @@ def test_a_track_two_pressings_could_be_says_so() -> None:
     )
 
     assert payload["event"]["settled"] is False
-    assert payload["event"]["discogs_release_id"] == 1
+    assert payload["event"]["release"]["discogs_id"] == 1
 
 
 def test_a_payload_with_no_snapshot_has_a_bare_event_and_chained_previous() -> None:
@@ -82,26 +83,30 @@ async def test_sink_posts_payloads_in_order() -> None:
 
 
 SNAPSHOT_WIRE: dict[str, Any] = {
-    "artist": "Chet Baker",
-    "release_title": "Chet Baker Sings",
-    "discogs_release_id": 1,
-    "side": "A",
-    "track_position": "A4",
-    "track_index": 4,
-    "track_title": "Let's Get Lost",
+    "release": {
+        "discogs_id": 1,
+        "artist": "Chet Baker",
+        "title": "Chet Baker Sings",
+        "cover_image": None,
+    },
+    "track": {
+        "side": "A",
+        "position": "A4",
+        "index": 4,
+        "title": "Let's Get Lost",
+        "duration_ms": 210_000,
+    },
+    "next_track": {
+        "side": "A",
+        "position": "A5",
+        "index": 5,
+        "title": "Daybreak",
+        "duration_ms": None,
+    },
     "play_offset_ms": 15_000,
-    "duration_ms": 210_000,
     "fingerprint_id": "acr-1",
     "similarity": 92.0,
     "settled": True,
-    "cover_image": None,
-    "next_track": {
-        "side": "A",
-        "track_position": "A5",
-        "track_index": 5,
-        "track_title": "Daybreak",
-        "duration_ms": None,
-    },
 }
 
 
@@ -130,10 +135,12 @@ def test_a_record_ending_carries_what_to_play_next() -> None:
         "type": "playback_ended",
         "record_ended": True,
         "suggestion": {
-            "artist": "Chet Baker",
-            "title": "Chet Baker Sings",
-            "discogs_release_id": 2,
-            "cover_image": None,
+            "release": {
+                "discogs_id": 2,
+                "artist": "Chet Baker",
+                "title": "Chet Baker Sings",
+                "cover_image": None,
+            },
             "shared": ("Cool Jazz", "Jazz"),
         },
     }
@@ -203,7 +210,7 @@ def test_a_side_ending_carries_its_suggestion_in_the_payload() -> None:
         None,
     )
 
-    assert payload["event"]["suggestion"]["title"] == "Chet Baker Sings"
+    assert payload["event"]["suggestion"]["release"]["title"] == "Chet Baker Sings"
     assert "record_ended" not in payload["event"]
 
 

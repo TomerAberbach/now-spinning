@@ -23,7 +23,6 @@ from ..playback import (
     SuggestedRelease,
     TrackEnded,
     TrackIdentified,
-    TrackInfo,
 )
 from .sinks import STOP_DEADLINE_S, QueuedSink
 
@@ -101,10 +100,16 @@ def _transient(status_code: int) -> bool:
     return status_code >= 500 or status_code in (408, 429)
 
 
+SCHEMA = 1
+"""The payload's format version. Raise it only when an existing field changes
+meaning."""
+
+
 def build_payload(
     event: PlaybackEvent, previous_event: PlaybackEvent | None
 ) -> dict[str, Any]:
     return {
+        "v": SCHEMA,
         "event": _event_object(event),
         "previous_event": (
             _event_object(previous_event) if previous_event is not None else None
@@ -133,29 +138,15 @@ def _event_object(event: PlaybackEvent) -> dict[str, Any]:
 
 
 def _now_playing_object(now_playing: NowPlayingSnapshot) -> dict[str, Any]:
-    release, track = now_playing.release, now_playing.track
     next_track = now_playing.next_track
     return {
-        "artist": release.artist,
-        "release_title": release.title,
-        "discogs_release_id": release.discogs_id,
-        **_track_object(track),
+        "release": asdict(now_playing.release),
+        "track": asdict(now_playing.track),
+        "next_track": None if next_track is None else asdict(next_track),
         "play_offset_ms": now_playing.play_offset_ms,
         "fingerprint_id": now_playing.fingerprint_id,
         "similarity": now_playing.similarity,
         "settled": now_playing.settled,
-        "cover_image": release.cover_image,
-        "next_track": None if next_track is None else _track_object(next_track),
-    }
-
-
-def _track_object(track: TrackInfo) -> dict[str, Any]:
-    return {
-        "side": track.side,
-        "track_position": track.position,
-        "track_index": track.index,
-        "track_title": track.title,
-        "duration_ms": track.duration_ms,
     }
 
 
@@ -176,15 +167,4 @@ def _fact_field(fact: Fact | None) -> dict[str, Any]:
 
 
 def _suggestion_field(suggestion: SuggestedRelease | None) -> dict[str, Any]:
-    return {} if suggestion is None else {"suggestion": _suggestion_object(suggestion)}
-
-
-def _suggestion_object(suggestion: SuggestedRelease) -> dict[str, Any]:
-    release = suggestion.release
-    return {
-        "artist": release.artist,
-        "title": release.title,
-        "discogs_release_id": release.discogs_id,
-        "cover_image": release.cover_image,
-        "shared": suggestion.shared,
-    }
+    return {} if suggestion is None else {"suggestion": asdict(suggestion)}
