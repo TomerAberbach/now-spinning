@@ -72,7 +72,7 @@ the "Avoid" column is banned for that concept everywhere.
 
 | Term                    | Definition                                                                                                                     | Avoid                       |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
-| **Identifier**          | The external service asked what a clip is (ACRCloud, named only in its module, the user docs and its env vars)                 | ACR, ACRCloud (elsewhere)   |
+| **Identifier**          | The external service asked what a clip is (ACRCloud, named only in its module, the webhook, the user docs and its env vars)    | ACR, ACRCloud (elsewhere)   |
 | **Identification**      | One track the identifier named in a clip                                                                                       | Ident, candidate, recording |
 | **Fingerprint**         | The identifier's measurement of where in a track a clip falls                                                                  | —                           |
 | **Copy**                | The identifier's recording of a track, which it matches a clip against                                                         | Reference, database file    |

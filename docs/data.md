@@ -42,7 +42,7 @@ JSON `POST`, in order:
       "duration_ms": 236000
     },
     "play_offset_ms": 45000,
-    "fingerprint_id": "…",
+    "acrcloud_id": "…",
     "title_similarity": 0.93,
     "settled": true
   },
@@ -61,19 +61,19 @@ existing field changes meaning.
 
 ### `track_identified`
 
-| Field                 | Meaning                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------ |
-| `release.artist`      | The release's artist, or null for a compilation                                                  |
-| `release.cover_image` | The cover's URL on Discogs, or null                                                              |
-| `track.side`          | The side, or an empty string if the tracklist has no sides                                       |
-| `track.index`         | The track's place in the whole tracklist, counted from 1 across every side                       |
-| `track.duration_ms`   | The track's duration, or null if unknown                                                         |
-| `next_track`          | The next track on the tracklist, which may be on another side, or null if there is none          |
-| `play_offset_ms`      | How far into the track the needle is. It can run past `track.duration_ms`                        |
-| `fingerprint_id`      | ACRCloud's ID for the track, or null if the track was worked out from the tracklist              |
-| `title_similarity`    | How closely ACRCloud's title matches the tracklist's, from 0 to 1. Null when `fingerprint_id` is |
-| `settled`             | False while another record you own could equally be the one playing                              |
-| `corrects`            | True if this replaces the track reported before it                                               |
+| Field                 | Meaning                                                                                       |
+| --------------------- | --------------------------------------------------------------------------------------------- |
+| `release.artist`      | The release's artist, or null for a compilation                                               |
+| `release.cover_image` | The cover's URL on Discogs, or null                                                           |
+| `track.side`          | The side, or an empty string if the tracklist has no sides                                    |
+| `track.index`         | The track's place in the whole tracklist, counted from 1 across every side                    |
+| `track.duration_ms`   | The track's duration, or null if unknown                                                      |
+| `next_track`          | The next track on the tracklist, which may be on another side, or null if there is none       |
+| `play_offset_ms`      | How far into the track the needle is. It can run past `track.duration_ms`                     |
+| `acrcloud_id`         | ACRCloud's ID for the track, or null if the track was worked out from the tracklist           |
+| `title_similarity`    | How closely ACRCloud's title matches the tracklist's, from 0 to 1. Null when `acrcloud_id` is |
+| `settled`             | False while another record you own could equally be the one playing                           |
+| `corrects`            | True if this replaces the track reported before it                                            |
 
 If you store what was played:
 

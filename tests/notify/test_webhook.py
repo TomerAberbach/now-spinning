@@ -111,7 +111,7 @@ SNAPSHOT_WIRE: dict[str, Any] = {
         "duration_ms": None,
     },
     "play_offset_ms": 15_000,
-    "fingerprint_id": "acr-1",
+    "acrcloud_id": "acr-1",
     "title_similarity": 92.0,
     "settled": True,
     "corrects": False,

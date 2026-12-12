@@ -141,7 +141,7 @@ def _now_playing_object(now_playing: NowPlayingSnapshot) -> dict[str, Any]:
         "track": asdict(now_playing.track),
         "next_track": None if next_track is None else asdict(next_track),
         "play_offset_ms": now_playing.play_offset_ms,
-        "fingerprint_id": now_playing.fingerprint_id,
+        "acrcloud_id": now_playing.fingerprint_id,
         "title_similarity": now_playing.title_similarity,
         "settled": now_playing.settled,
     }
