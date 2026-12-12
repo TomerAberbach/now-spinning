@@ -1,11 +1,11 @@
 # Secrets for Now Spinning, written here by `now-spinning init`. Fill them in.
-# They are read from this file alone, the one beside config.toml.
+# An environment variable of the same name is used instead of the one here.
 
 # ACRCloud Identification project credentials (console.acrcloud.com).
-ACRCLOUD_ACCESS_KEY=your-acrcloud-access-key
-ACRCLOUD_ACCESS_SECRET=your-acrcloud-access-secret
+ACRCLOUD_ACCESS_KEY=
+ACRCLOUD_ACCESS_SECRET=
 # The region host of the ACRCloud project. Defaults to us-west-2.
 ACRCLOUD_HOST=identify-us-west-2.acrcloud.com
 
 # Discogs personal access token (discogs.com/settings/developers).
-DISCOGS_TOKEN=your-discogs-personal-access-token
+DISCOGS_TOKEN=

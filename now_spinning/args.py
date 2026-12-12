@@ -99,12 +99,9 @@ class PanelTest:
     config_path: str = DEFAULT_CONFIG_NAME
 
 
-Args = (
+ConfiguredArgs = (
     Run
-    | Init
-    | ServiceUnit
     | Web
-    | WebUnit
     | DurationsReport
     | Record
     | Snapshot
@@ -116,6 +113,9 @@ Args = (
     | UnqueueScreen
     | PanelTest
 )
+"""The commands that read the config."""
+
+Args = Init | ServiceUnit | WebUnit | ConfiguredArgs
 
 
 def parse_args(argv: list[str] | None = None) -> Args:

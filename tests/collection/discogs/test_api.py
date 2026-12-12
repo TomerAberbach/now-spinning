@@ -7,7 +7,7 @@ import pytest
 
 from now_spinning.collection.discogs import DiscogsSource
 from now_spinning.collection.pacing import Pacer, RateLimit
-from now_spinning.config import DiscogsConfig
+from now_spinning.config import DiscogsConfig, WrongSecret
 from tests.collection.discogs.fakes import (
     FakeDiscogs,
     listing_entry,
@@ -104,6 +104,16 @@ async def test_an_error_from_discogs_reaches_the_caller() -> None:
             transport=transport,
             pacer=Pacer(NO_THROTTLE),
         ).fetch_all()
+
+
+async def test_a_refused_token_names_the_variable_to_fix() -> None:
+    refuses = httpx2.MockTransport(lambda request: httpx2.Response(401))
+    source = DiscogsSource(
+        DiscogsConfig(), "expired", transport=refuses, pacer=Pacer(NO_THROTTLE)
+    )
+
+    with pytest.raises(WrongSecret, match="DISCOGS_TOKEN"):
+        await source.fetch_all()
 
 
 async def test_a_company_page_during_a_fetch_is_paced_with_the_fetch() -> None:

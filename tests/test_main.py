@@ -344,6 +344,20 @@ def an_install(tmp_path: Path) -> Path:
     return tmp_path / "config.toml"
 
 
+def test_a_missing_key_is_refused_in_one_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = an_install(tmp_path)
+    (tmp_path / ".env").write_text("ACRCLOUD_ACCESS_KEY=\n", encoding="utf-8")
+
+    status = main(["--config", str(config_path)])
+
+    assert status == os.EX_CONFIG
+    assert capsys.readouterr().err.endswith(
+        "A key is wrong: set ACRCLOUD_ACCESS_KEY and ACRCLOUD_ACCESS_SECRET in .env\n"
+    )
+
+
 def stopped_reason(tmp_path: Path) -> dict[str, Any]:
     (journal_path,) = (tmp_path / "journals").glob("*.jsonl")
     last = json.loads(journal_path.read_text().splitlines()[-1])

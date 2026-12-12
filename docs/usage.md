@@ -123,7 +123,7 @@ journalctl -u now-spinning -f
 
 | Problem                             | What to check                                                                                                                                                                               |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The service won't start             | The output contains the reason, such as a wrong setting or a missing key                                                                                                                    |
+| The service won't start             | The last line of the output contains the reason, such as a wrong setting or a missing key. Fix it, then start the service again                                                             |
 | Nothing happens when a record plays | `[audio] device` matches your interface, and the turntable outputs line level. `now-spinning watch` shows the level, which should rise above `[turntable] min_music_dbfs` while music plays |
 | A track is never identified         | The output shows whether ACRCloud refused the request, for example over a quota, or didn't recognize the music                                                                              |
 | A track is identified but not shown | The record is in your Discogs collection, as vinyl. New additions are checked for at most once an hour                                                                                      |

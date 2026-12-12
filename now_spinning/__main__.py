@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from . import __version__, journal
 from .args import (
+    ConfiguredArgs,
     DurationsReport,
     Init,
     NextScreen,
@@ -49,7 +50,7 @@ from .clock import utc_now
 from .collection import build_collection, durations_report
 from .collection.live import LiveCollection
 from .collection.places import PlaceLocator
-from .config import Config, EinkConfig, load_config
+from .config import Config, EinkConfig, WrongSecret, load_config
 from .control import (
     ControlClient,
     ControlServer,
@@ -113,6 +114,14 @@ def main(argv: list[str] | None = None) -> int:
         # Starting again would read the same configuration.
         print(f"The config is wrong: {_in_one_line(error)}", file=sys.stderr)
         return os.EX_CONFIG
+    try:
+        return _run_command(args, config)
+    except WrongSecret as error:
+        print(f"A key is wrong: {error}", file=sys.stderr)
+        return os.EX_CONFIG
+
+
+def _run_command(args: ConfiguredArgs, config: Config) -> int:
     control_socket = config.control_socket
     control = ControlClient(control_socket)
     match args:

@@ -221,6 +221,10 @@ class ClipsConfig(_Strict):
     max_clips: int = Field(default=30, ge=1)
 
 
+class WrongSecret(ValueError):
+    """A secret that is missing, or that its service refused."""
+
+
 class Secrets(BaseSettings):
     model_config = SettingsConfigDict(env_file_encoding="utf-8", extra="ignore")
 

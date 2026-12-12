@@ -12,7 +12,7 @@ import httpx2
 
 from .. import journal
 from ..clock import utc_now
-from ..config import IdentifyConfig
+from ..config import IdentifyConfig, WrongSecret
 from ..files import as_array, as_object, integer, number, text
 from ..http import open_client, retry_after_s
 from ..journal import entries
@@ -39,8 +39,8 @@ class AcrCloudIdentifier(Identifier):
         transport: httpx2.AsyncBaseTransport | None = None,
     ):
         if not access_key or not access_secret:
-            raise ValueError(
-                "ACRCLOUD_ACCESS_KEY and ACRCLOUD_ACCESS_SECRET are required"
+            raise WrongSecret(
+                "set ACRCLOUD_ACCESS_KEY and ACRCLOUD_ACCESS_SECRET in .env"
             )
         self._access_key = access_key
         self._access_secret = access_secret

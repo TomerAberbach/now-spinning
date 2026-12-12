@@ -5,7 +5,7 @@ from typing import Any, cast
 import httpx2
 
 from ...clock import utc_now
-from ...config import DiscogsConfig
+from ...config import DiscogsConfig, WrongSecret
 from ...files import as_object
 from ...http import open_client, retry_after_s
 from ..pacing import Pacer, RateLimit
@@ -66,6 +66,8 @@ class DiscogsApi:
         )
         if response.status_code in _GONE:
             raise Gone(response.status_code)
+        if response.status_code == _UNAUTHORIZED:
+            raise WrongSecret("Discogs refused DISCOGS_TOKEN. Set it in .env")
         response.raise_for_status()
         return as_object(response.json())
 
@@ -99,5 +101,7 @@ _PER_PAGE = 100
 _BASE_URL = "https://api.discogs.com"
 
 _TOO_MANY_REQUESTS = 429
+
+_UNAUTHORIZED = 401
 
 _GONE = (404, 410)

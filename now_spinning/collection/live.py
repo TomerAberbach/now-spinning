@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Self
 
 from .. import journal
 from ..clock import utc_now
-from ..config import DiscogsConfig
+from ..config import DiscogsConfig, WrongSecret
 from ..journal import entries
 from ..progress import Report, unreported
 from ..thread import to_thread
@@ -184,7 +184,9 @@ class LiveCollection(Collection):
             published = await self._source.fetch_all(lambda done: report(done, None))
         except Exception as error:
             journal.write(entries.CollectionFetchFailed.of(error))
-            return type(error).__name__
+            return (
+                str(error) if isinstance(error, WrongSecret) else type(error).__name__
+            )
         await self._swap(Fetched(published, utc_now()))
         journal.write(entries.CollectionFetched(releases=len(published)))
         return None

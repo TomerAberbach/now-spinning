@@ -14,7 +14,7 @@ from now_spinning.collection.release import Release, Track
 from now_spinning.collection.source import WorkSearch
 from now_spinning.collection.work import Work, WorkFacts, WorkName
 from now_spinning.collection.works import WorkCache, WorkLearning
-from now_spinning.config import DiscogsConfig
+from now_spinning.config import DiscogsConfig, WrongSecret
 from tests.collection.fakes import FakeReleaseSource, fetched
 from tests.collection.test_works import FakeWorkSource
 
@@ -395,6 +395,16 @@ async def test_fetching_again_answers_why_it_failed_and_keeps_the_collection(
 
         assert error == "OSError"
         assert len(collection.releases) == 1
+
+
+async def test_fetching_again_with_a_refused_token_answers_what_to_fix(
+    config: DiscogsConfigAt,
+) -> None:
+    refusal = WrongSecret("set DISCOGS_TOKEN")
+    async with collection_fetching(config, refusal) as collection:
+        error = await collection.fetch_again(lambda _done, _total: None)
+
+        assert error == "set DISCOGS_TOKEN"
 
 
 async def test_learning_again_asks_about_a_title_learned_already(
