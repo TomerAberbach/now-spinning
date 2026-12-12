@@ -30,11 +30,13 @@ const Now = () => {
   const { connection } = useConnection()
   const [isAudioOpen, setIsAudioOpen] = useState(false)
   const isWide = useIsWide()
-  const audio = lastHeard(connection)?.live.audio
+  const live = lastHeard(connection)?.live
+  const audio = live?.audio
   return (
     <Page
       title='Now'
       isWide
+      releaseId={live === undefined ? undefined : shownRelease(live.playing)}
       action={
         isWide || audio === undefined ? null : (
           <Button
@@ -71,6 +73,21 @@ const Now = () => {
   )
 }
 export default Now
+
+const shownRelease = (playing: LiveState[`playing`]): number | undefined => {
+  switch (playing.kind) {
+    case `track`:
+      return playing.now_playing.release.discogs_id
+    case `between_tracks`:
+      return playing.after?.release.discogs_id
+    case `side_ended`:
+    case `record_ended`:
+      return playing.ending.release.discogs_id
+    case `unidentified`:
+    case `nothing`:
+      return undefined
+  }
+}
 
 const PlayingNow = ({ live, isLive }: { live: LiveState; isLive: boolean }) => {
   const { audio, playing } = live

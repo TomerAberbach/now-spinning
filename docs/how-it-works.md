@@ -88,6 +88,12 @@ goes behind the others.
 
 ## Credits
 
-City data is from [GeoNames](https://www.geonames.org), under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Map data is from
-[Natural Earth](https://www.naturalearthdata.com).
+Collection data is from [Discogs](https://www.discogs.com). This application
+uses Discogs’ API but is not affiliated with, sponsored or endorsed by Discogs.
+‘Discogs’ is a trademark of Zink Media, LLC.
+
+The places of companies are from Nominatim, ©
+[OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the
+Open Database License. City data is from [GeoNames](https://www.geonames.org),
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Map data is
+from [Natural Earth](https://www.naturalearthdata.com).

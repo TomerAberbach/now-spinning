@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigation } from 'react-router'
 import type { Connection } from '../live/connection.ts'
 import { useConnection } from '../live/live-provider.tsx'
+import { DiscogsCredit } from './discogs-credit.tsx'
 import { Chevron, Icon, RECORD } from './icons.tsx'
 
 /** A page's header, content and tabs */
@@ -11,6 +12,7 @@ export const Page = ({
   hasHeading = false,
   back,
   action,
+  releaseId,
   children,
 }: {
   title: string
@@ -22,6 +24,8 @@ export const Page = ({
   back?: { to: string; label: string }
   /** A button at the top of a narrow screen */
   action?: ReactNode
+  /** The one release the page is about */
+  releaseId?: number | undefined
   children: ReactNode
 }) => {
   const isLoading = useNavigation().state === `loading`
@@ -85,6 +89,7 @@ export const Page = ({
           {title}
         </h1>
         {children}
+        <DiscogsCredit releaseId={releaseId} />
       </main>
       <div className={FOOTER}>
         <Tabs

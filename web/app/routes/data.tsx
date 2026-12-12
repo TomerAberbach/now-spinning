@@ -64,6 +64,10 @@ const Data = ({
           Measured from your playing, so they can’t be fetched again.
         </p>
       </Note>
+      <p className='text-muted'>
+        This application uses Discogs’ API but is not affiliated with, sponsored
+        or endorsed by Discogs. ‘Discogs’ is a trademark of Zink Media, LLC.
+      </p>
     </Page>
   )
 }

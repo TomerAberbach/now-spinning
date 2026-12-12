@@ -63,6 +63,14 @@ test(`the collection is searched, filtered and opened`, async ({ page }) => {
   await expect(page.getByText(`Bill Evans`)).toBeVisible()
 })
 
+test(`a record's data is credited to its page on Discogs`, async ({ page }) => {
+  await page.goto(`/collection/1`)
+
+  await expect(
+    page.getByRole(`link`, { name: `Discogs`, exact: true }),
+  ).toHaveAttribute(`href`, `https://www.discogs.com/release/1`)
+})
+
 test(`a side in the timeline opens to its tracks`, async ({ page }) => {
   await page.goto(`/history`)
   await page.getByRole(`button`, { name: `Kind of Blue` }).first().click()

@@ -36,7 +36,11 @@ export const clientLoader = async ({ params }: Route.ClientLoaderArgs) => {
 const Record = ({ loaderData: { release, land } }: Route.ComponentProps) => {
   const { summary, tracks, companies, played_at: playedAt } = release
   return (
-    <Page title='Record' back={{ to: `/collection`, label: `Collection` }}>
+    <Page
+      title='Record'
+      back={{ to: `/collection`, label: `Collection` }}
+      releaseId={summary.discogs_id}
+    >
       <div className='flex gap-3'>
         <Cover
           src={summary.cover_image}
