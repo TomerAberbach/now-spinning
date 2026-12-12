@@ -26,18 +26,18 @@ sudo systemctl restart now-spinning
 
 Run these from the config directory, or pass `-c path/to/config.toml`.
 
-| Command                          | What it does                                                       |
-| -------------------------------- | ------------------------------------------------------------------ |
-| `now-spinning`                   | Listens to the turntable. `-v` shows more detail                   |
-| `now-spinning --replay a.wav`    | Listens to a WAV file instead                                      |
-| `now-spinning web`               | Serves the web app                                                 |
-| `now-spinning next-screen`       | Shows the panel's next idle screen now                             |
-| `now-spinning set-screen NAME`   | Shows one [idle screen](#idle-screens) now                         |
-| `now-spinning queue-screen NAME` | Shows one idle screen at the next change. `unqueue-screen` cancels |
-| `now-spinning renew NAME`        | [Fetches data again](#keeping-your-collection-up-to-date)          |
-| `now-spinning durations-report`  | Lists track durations to [fix on Discogs](#fixing-track-durations) |
-| `now-spinning record SECONDS`    | Saves the turntable's audio as a WAV file                          |
-| `now-spinning watch`             | Prints what is happening now, as JSON                              |
+| Command                          | What it does                                                                  |
+| -------------------------------- | ----------------------------------------------------------------------------- |
+| `now-spinning`                   | Listens to the turntable. `-v` shows more detail                              |
+| `now-spinning --replay a.wav`    | Listens to a WAV file instead. It writes to your history and webhook as usual |
+| `now-spinning web`               | Serves the web app                                                            |
+| `now-spinning next-screen`       | Shows the panel's next idle screen now                                        |
+| `now-spinning set-screen NAME`   | Shows one [idle screen](#idle-screens) now                                    |
+| `now-spinning queue-screen NAME` | Shows one idle screen at the next change. `unqueue-screen` cancels            |
+| `now-spinning renew NAME`        | [Fetches data again](#keeping-your-collection-up-to-date)                     |
+| `now-spinning durations-report`  | Lists track durations to [fix on Discogs](#fixing-track-durations)            |
+| `now-spinning record SECONDS`    | Saves the turntable's audio as a WAV file                                     |
+| `now-spinning watch`             | Prints what is happening now, as JSON. Its fields can change in any release   |
 
 `now-spinning --help` lists the rest, and `now-spinning --version` prints the
 version.
@@ -71,9 +71,9 @@ night begins and ends.
 
 ### Panel care
 
-Now Spinning sleeps, refreshes, and blanks the panel as Waveshare's manual
-requires. Stop the service before unplugging the Pi, so the panel is blanked
-first:
+Now Spinning sleeps, refreshes, and blanks the panel to follow Waveshare's
+advice for avoiding damage. Stop the service before unplugging the Pi, so the
+panel is blanked first:
 
 ```bash
 sudo systemctl stop now-spinning
@@ -101,6 +101,9 @@ After editing a release on Discogs, fetch everything again with
 - `works`: what MusicBrainz lists about your tracks
 - `places`: where your records were made
 
+One renewed lately is refused for a while. The web app's **Data** page shows
+when each is available again.
+
 ### Fixing track durations
 
 Now Spinning measures how long tracks play. `now-spinning durations-report`
@@ -110,6 +113,7 @@ lists the tracks whose duration on Discogs is wrong or missing:
 Miles Davis — Kind Of Blue (2825456)
   A1   So What                          observed   9:22  Discogs   9:04  mismatch
   A2   Freddie Freeloader               observed   9:46  Discogs      —  missing on Discogs
+1 release(s), 2 track(s) to fix on Discogs
 ```
 
 Correct the release on Discogs, then run `now-spinning renew collection`.
@@ -122,15 +126,16 @@ Start with the service's output:
 journalctl -u now-spinning -f
 ```
 
-| Problem                             | What to check                                                                                                                                                                               |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The service won't start             | The last line of the output contains the reason, such as a wrong setting or a missing key. Fix it, then start the service again                                                             |
-| Nothing happens when a record plays | `[audio] device` matches your interface, and the turntable outputs line level. `now-spinning watch` shows the level, which should rise above `[turntable] min_music_dbfs` while music plays |
-| A track is never identified         | The output shows whether ACRCloud refused the request, for example over a quota, or didn't recognize the music                                                                              |
-| A track is identified but not shown | The record is in your Discogs collection, as vinyl. New additions are checked for at most once an hour                                                                                      |
-| The wrong pressing is shown         | Two pressings of a record can sound identical. The mistake is corrected if a later track is on only one of them                                                                             |
-| The panel stays blank               | `[eink] driver` matches your panel. Paint a test frame, as below                                                                                                                            |
-| The panel shows a faint old image   | Clean it with `--clear`, as below                                                                                                                                                           |
+| Problem                             | What to check                                                                                                                                                                                                                                                    |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The service won't start             | The last line of the output contains the reason, such as a wrong setting or a missing key. Fix it, then start the service again                                                                                                                                  |
+| Nothing happens when a record plays | `[audio] device` matches your interface, and the turntable outputs line level. `now-spinning watch` shows the level as `audio.level_dbfs`. If it stays below `[turntable] min_music_dbfs` while music plays, turn up the interface's gain, or lower that setting |
+| The output says a key is wrong      | Each key in `.env` is filled in and current. Create a new Discogs token if Discogs refused yours                                                                                                                                                                 |
+| A track is never identified         | The output shows whether ACRCloud refused the request, for example over a quota, or didn't recognize the music                                                                                                                                                   |
+| A track is identified but not shown | The record is in your Discogs collection, as vinyl. New additions are checked for at most once an hour                                                                                                                                                           |
+| The wrong pressing is shown         | Two pressings of a record can sound identical. The mistake is corrected if a later track is on only one of them                                                                                                                                                  |
+| The panel stays blank               | `[eink] driver` matches your panel. Paint a test frame, as below                                                                                                                                                                                                 |
+| The panel shows a faint old image   | Clean it with `--clear`, as below                                                                                                                                                                                                                                |
 
 To test the panel, stop the service, then from the config directory:
 
@@ -147,6 +152,11 @@ attach the file for that record to a
 [bug report](https://github.com/TomerAberbach/now-spinning/issues/new).
 
 Bug reports are public, and the file contains your settings. Your keys are left
-out, but remove your location (`home`) and webhook URL first if you set them.
+out, but search the file for these and remove them first:
+
+- your location (`home`)
+- your webhook's URL, which is repeated in any line about a failed request
+- the Discogs usernames and `[web] hosts` you set
+- folder names that contain your name
 
 Turning the journal off also turns off `record` and the `trace` screen.

@@ -1,7 +1,9 @@
 # Using the data
 
 Your own code can read what is playing from the [webhook](#webhook), and
-everything you have listened to from the [history](#history).
+everything you have listened to from the [history](#history). Those two formats
+are stable. The Python modules and the output of `now-spinning watch` can change
+in any release.
 
 ## Webhook
 
@@ -44,7 +46,8 @@ JSON `POST`, in order:
     "play_offset_ms": 45000,
     "acrcloud_id": "…",
     "title_similarity": 0.93,
-    "settled": true
+    "settled": true,
+    "corrects": false
   },
   "previous_event": { "type": "track_started" },
   "occurred_at": "2026-06-29T21:30:00Z"
@@ -61,19 +64,19 @@ existing field changes meaning.
 
 ### `track_identified`
 
-| Field                 | Meaning                                                                                       |
-| --------------------- | --------------------------------------------------------------------------------------------- |
-| `release.artist`      | The release's artist, or null for a compilation                                               |
-| `release.cover_image` | The cover's URL on Discogs, or null                                                           |
-| `track.side`          | The side, or an empty string if the tracklist has no sides                                    |
-| `track.index`         | The track's place in the whole tracklist, counted from 1 across every side                    |
-| `track.duration_ms`   | The track's duration, or null if unknown                                                      |
-| `next_track`          | The next track on the tracklist, which may be on another side, or null if there is none       |
-| `play_offset_ms`      | How far into the track the needle is. It can run past `track.duration_ms`                     |
-| `acrcloud_id`         | ACRCloud's ID for the track, or null if the track was worked out from the tracklist           |
-| `title_similarity`    | How closely ACRCloud's title matches the tracklist's, from 0 to 1. Null when `acrcloud_id` is |
-| `settled`             | False while another record you own could equally be the one playing                           |
-| `corrects`            | True if this replaces the track reported before it                                            |
+| Field                 | Meaning                                                                                                                |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `release.artist`      | The release's artist, or null for a compilation                                                                        |
+| `release.cover_image` | The cover's URL on Discogs, or null                                                                                    |
+| `track.side`          | The side, or an empty string if the tracklist has no sides                                                             |
+| `track.index`         | The track's place in the whole tracklist, counted from 1 across every side                                             |
+| `track.duration_ms`   | The track's duration, or null if unknown                                                                               |
+| `next_track`          | The next track on the tracklist, which may be on another side, or null if there is none                                |
+| `play_offset_ms`      | How far into the track the needle is. It can run past `track.duration_ms`                                              |
+| `acrcloud_id`         | ACRCloud's ID for the track, or null if the track was worked out from the tracklist, or is a later part of a medley    |
+| `title_similarity`    | How closely ACRCloud's title matches the tracklist's, from 0 to 1. Null if the track was worked out from the tracklist |
+| `settled`             | False while another record you own could equally be the one playing                                                    |
+| `corrects`            | True if this replaces the track reported before it                                                                     |
 
 If you store what was played:
 
@@ -117,14 +120,15 @@ present only when there is one:
 }
 ```
 
-`shape` and `group` classify the fact. `shared` is the genres and styles that
-the suggestion has in common with the record that ended.
+`shape` and `group` classify the fact. Their values can be added to, renamed, or
+removed in any release. `shared` is the genres and styles that the suggestion
+has in common with the record that ended.
 
 ### Delivery
 
 An event is sent again after a network error or a 408, 429, or 5xx response, up
-to `[webhook] max_attempts` times in all. After that, or after any other 4xx
-response, it is dropped.
+to `[webhook] max_attempts` times in all. After that, or after a redirect or any
+other 4xx response, it is dropped.
 
 ## History
 
@@ -165,13 +169,13 @@ One track played:
 }
 ```
 
-| Field              | Meaning                                                                                        |
-| ------------------ | ---------------------------------------------------------------------------------------------- |
-| `release`, `track` | What played, or null if it could not be identified                                             |
-| `anchored_by`      | `fingerprint` if ACRCloud named the track, `tracklist` if it was worked out from the tracklist |
-| `title_similarity` | How closely ACRCloud's title matches the tracklist's, from 0 to 1                              |
-| `corrected`        | True if the track's start or name was worked out late                                          |
-| `ended_side`       | True if the track played to the end of the side                                                |
+| Field              | Meaning                                                                                                              |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `release`, `track` | What played, or null if it could not be identified or could equally have been another record                         |
+| `anchored_by`      | `fingerprint` if ACRCloud named the track, `tracklist` if it was worked out from the tracklist. Null when `track` is |
+| `title_similarity` | How closely ACRCloud's title matches the tracklist's, from 0 to 1. Null if there was none to compare                 |
+| `corrected`        | True if the track's start or name was worked out late                                                                |
+| `ended_side`       | True if the track played to the end of the side                                                                      |
 
 ### `playback`
 
@@ -195,14 +199,15 @@ was identified:
 }
 ```
 
+`release` and `side` are null for the same reasons as a listen's `release`.
 `listens` is the number of `listen` lines for the side. `ended_side` is false if
 the needle was lifted early.
 
 ### `suggestion` and `fact`
 
 What was suggested or told when a side ended. A `suggestion` line has the
-suggested record as `release` and the record that ended as `after`, which may be
-null. A `fact` line has the same `fact` object as the webhook.
+suggested record as `release` and the record that ended as `after`. A `fact`
+line has the same `fact` object as the webhook.
 
 ### Reading it
 
