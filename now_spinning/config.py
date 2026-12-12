@@ -245,8 +245,7 @@ class Config(_Strict):
     """Where every cache is kept: the releases, the observed durations, the works and
     the places."""
     control_socket: Path = Path("control.sock")
-    """Where a running process takes `now-spinning record`'s and `now-spinning
-    snapshot`'s requests."""
+    """Where a running process takes the requests of the other commands."""
     units: Units = Units.IMPERIAL
     """How every distance is written."""
     home: HomeConfig = HomeConfig()

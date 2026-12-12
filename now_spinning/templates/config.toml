@@ -17,7 +17,8 @@
 cache_dir = "cache"
 
 # Where a running process takes the requests of `now-spinning record`,
-# `now-spinning snapshot` and the commands that choose the panel's screen.
+# `now-spinning snapshot`, `now-spinning watch`, `now-spinning renew` and the
+# commands that choose the panel's screen.
 control_socket = "control.sock"
 
 # How every distance is written: "imperial" for miles, "metric" for kilometers.
@@ -37,7 +38,8 @@ units = "imperial"
 
 [audio]
 # Substring matched against input device names. Omit this line to use the system
-# default input. Find names with `python -m sounddevice`.
+# default input. Find names with
+# `~/.local/share/uv/tools/now-spinning/bin/python -m sounddevice`.
 device = "USB Audio"
 sample_rate = 44100
 channels = 2
@@ -133,7 +135,8 @@ backoff_base_s = 1.0
 # Now playing on a Waveshare e-ink panel. When enabled, an unwired panel or a
 # missing driver leaves the panel off, and the rest of the process runs
 # unaffected. It needs the `eink` extra and Waveshare's driver, which
-# docs/setup.md covers installing.
+# https://github.com/TomerAberbach/now-spinning/blob/main/docs/setup.md covers
+# installing.
 enabled = true
 driver = "epd13in3k"   # Waveshare's driver module for the panel (13.3" mono HAT)
 rotate = 0             # 0/90/180/270 to match how the panel is mounted
@@ -160,7 +163,7 @@ night_end_hour = 7
 # month and never pruned. The journals, by contrast, record how a session was
 # decided and are deleted within weeks. A line is ~300 bytes, so a year of
 # listening is about a megabyte.
-# See docs/data.md.
+# See https://github.com/TomerAberbach/now-spinning/blob/main/docs/data.md.
 enabled = true
 dir = "history"
 
@@ -191,7 +194,7 @@ enabled = true
 # and the collection. Anyone on the network may use it, with no login, and the
 # only changes it makes are to the panel's screen and to renew a cache. It runs
 # as a process of its own, `now-spinning web`, and needs the `web` extra. See
-# docs/usage.md.
+# https://github.com/TomerAberbach/now-spinning/blob/main/docs/usage.md.
 enabled = false
 # 80 leaves the port out of the address. The unit `now-spinning web-unit` prints
 # may listen on it. On Linux a foreground `now-spinning web` may not, and needs
@@ -203,8 +206,8 @@ hosts = []
 
 [clips]
 # Saves the audio of each identify attempt that failed, so a change to how a clip
-# is made can be judged on it (scripts/debug/resend_clips.py). A clip is up to
-# 3.5 MB.
+# is made can be judged on it with scripts/debug/resend_clips.py in a checkout.
+# A clip is up to 3.5 MB.
 enabled = false
 dir = "clips"
 max_clips = 30        # The oldest past this are deleted
