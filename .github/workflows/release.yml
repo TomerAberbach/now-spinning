@@ -12,6 +12,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    name: Check
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
   # Apart from the publishing, so no build dependency runs where a release can
   # be published.
   build:
@@ -59,7 +65,7 @@ jobs:
 
   publish:
     name: Publish to PyPI
-    needs: build
+    needs: [check, build]
     timeout-minutes: 15
     runs-on: ubuntu-latest
     environment: release

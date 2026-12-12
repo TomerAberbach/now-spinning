@@ -5,9 +5,12 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_call:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Not github.workflow, which names the caller in a called workflow. The release
+  # would share its group with the checks it waits for, and cancel itself.
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
