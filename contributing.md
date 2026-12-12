@@ -36,6 +36,19 @@ it over, then deploy again.
 The script connects to `pi@now-spinning.local`. Set `NOW_SPINNING_PI` to reach
 another address.
 
+## Releasing
+
+A maintainer releases from a checkout that uses
+[`jj`](https://github.com/jj-vcs/jj), with every change committed:
+
+```bash
+scripts/release minor  # or patch, or major
+```
+
+It raises the version, runs the checks, and shows the commits it will publish.
+Once you confirm, it pushes `main` and a version tag, and GitHub publishes to
+PyPI.
+
 ## Reporting a bug
 
 [Create an issue](https://github.com/TomerAberbach/now-spinning/issues/new) and

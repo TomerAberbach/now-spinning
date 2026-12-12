@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Release the commits under an empty working copy: raise the version, run every
+# check, then push main and a version tag. The tag starts the Release workflow,
+# which publishes to PyPI.
+#
+# Nothing is pushed until you confirm. A release stopped before then removes its
+# own commit and leaves everything else alone.
+#
+# Usage: scripts/release patch|minor|major
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+version_file=now_spinning/__init__.py
+
+# A function, so bash has read the whole script before jj can rewrite it.
+main() {
+  [[ $# -eq 1 ]] || usage
+  current="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$version_file")"
+  version="$(raised "$current" "$1")"
+  tag="v$version"
+  # Tags on origin's main may be ones this checkout has not seen.
+  jj git fetch --remote origin
+  refuse_unless_releasable
+
+  commit_release
+  trap remove_release_commit EXIT
+  scripts/check
+  scripts/web/check
+  refuse_if_changed_since
+  confirm
+
+  trap print_remaining_steps EXIT
+  jj bookmark set main -r "$commit"
+  jj git push --remote origin --bookmark main
+  # After main, because jj pushes a tagged commit without its usual checks.
+  git tag -m "$tag" "$tag" "$commit"
+  git push origin "refs/tags/$tag"
+  trap - EXIT
+
+  echo "Pushed $tag. Follow the release with: gh run watch"
+}
+
+usage() {
+  echo "Usage: scripts/release patch|minor|major" >&2
+  exit 2
+}
+
+# $1=version $2=part
+raised() {
+  local major minor patch
+  IFS=. read -r major minor patch <<<"$1"
+  case "$2" in
+    patch) echo "$major.$minor.$((patch + 1))" ;;
+    minor) echo "$major.$((minor + 1)).0" ;;
+    major) echo "$((major + 1)).0.0" ;;
+    *) usage ;;
+  esac
+}
+
+refuse_unless_releasable() {
+  [[ $(jj log -r @ --no-graph -T 'empty && description == ""') == true ]] ||
+    refuse "The working copy has changes. Finish its commit and start a new one first."
+  any 'main@origin & ::@' ||
+    refuse "origin's main has commits that the working copy is not on top of."
+  any "$(since_last_release @-)" ||
+    refuse "There is nothing to release since $current."
+  ! any 'main@origin..@- & (description(exact:"") | conflicts())' ||
+    refuse "A commit to release has no description, or has conflicts."
+  ! git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null ||
+    refuse "The tag $tag already exists."
+}
+
+# $1=revset
+any() {
+  [[ -n $(jj log -r "$1" --no-graph -T 'commit_id ++ "\n"') ]]
+}
+
+# $1=the newest commit to include
+since_last_release() {
+  echo "tags(exact:\"v$current\")..$1"
+}
+
+refuse() {
+  echo "$1 Nothing was released." >&2
+  exit 1
+}
+
+commit_release() {
+  sed -i.bak "s/^__version__ = .*/__version__ = \"$version\"/" "$version_file"
+  rm "$version_file.bak"
+  # Files edited from here on go into the commit after the release.
+  jj commit -m "Release $version"
+  commit="$(jj log -r @- --no-graph -T commit_id)"
+  change="$(jj log -r @- --no-graph -T change_id)"
+}
+
+# The checks run on the files on disk, so they prove nothing about the release
+# once those differ from it.
+refuse_if_changed_since() {
+  any "@ & empty() & children($commit)" ||
+    refuse "The repository changed while the checks ran."
+}
+
+confirm() {
+  echo
+  echo "$tag would publish these commits to PyPI:"
+  jj log -r "$(since_last_release "$commit")"
+  read -rp "Push main and $tag? [y/N] " answer
+  [[ $answer == [yY] ]] || refuse "Stopped."
+  refuse_if_changed_since
+}
+
+remove_release_commit() {
+  jj abandon "$change"
+}
+
+print_remaining_steps() {
+  cat >&2 <<STEPS
+The release stopped partway, and main may already be pushed. To finish it, fix
+the error above, then run these, skipping the tag if it exists:
+  jj bookmark set main -r $commit
+  jj git push --remote origin --bookmark main
+  git tag -m $tag $tag $commit
+  git push origin refs/tags/$tag
+STEPS
+}
+
+main "$@"

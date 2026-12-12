@@ -48,8 +48,8 @@ jobs:
           scripts/web/build
           uv build
 
-      # The tag and now_spinning.__version__ are written by hand in different
-      # places, and a mismatch would publish a version nobody asked for.
+      # A tag pushed without scripts/release can differ from
+      # now_spinning.__version__, and would publish a version nobody asked for.
       - name: Check the tag against the built version
         run: |
           built=$(basename dist/*.tar.gz .tar.gz)
