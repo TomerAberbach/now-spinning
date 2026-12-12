@@ -293,9 +293,10 @@ def load_config(config_path: str | Path = DEFAULT_CONFIG_NAME) -> Config:
 
 def parse_config(toml: str, directory: Path) -> Config:
     """Roots relative paths at ``directory``, and reads the secrets in its .env."""
-    config = Config(
-        **tomllib.loads(toml), secrets=Secrets.from_environment(directory / ".env")
-    )
+    raw = tomllib.loads(toml)
+    if "secrets" in raw:
+        raise ValueError("secrets: put the keys in .env instead")
+    config = Config(**raw, secrets=Secrets.from_environment(directory / ".env"))
     _root_paths_at(config, directory)
     return config
 

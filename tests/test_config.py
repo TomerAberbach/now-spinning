@@ -99,6 +99,13 @@ def test_a_misspelled_key_is_refused(tmp_path: Path) -> None:
         load_config(path)
 
 
+def test_secrets_in_the_config_are_refused(tmp_path: Path) -> None:
+    path = install_at(tmp_path, '[secrets]\ndiscogs_token = "token"\n')
+
+    with pytest.raises(ValueError, match=r"\.env"):
+        load_config(path)
+
+
 def test_settings_out_of_their_range_are_refused() -> None:
     with pytest.raises(ValidationError):
         IdentifyConfig(timeout_s=0)
