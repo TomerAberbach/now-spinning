@@ -73,7 +73,7 @@ existing field changes meaning.
 | `fingerprint_id`      | ACRCloud's ID for the track, or null if the track was worked out from the tracklist              |
 | `similarity`          | How closely ACRCloud's title matches the tracklist's, from 0 to 1. Null when `fingerprint_id` is |
 | `settled`             | False while another record you own could equally be the one playing                              |
-| `corrects`            | True if this replaces the track reported before it. Absent otherwise                             |
+| `corrects`            | True if this replaces the track reported before it                                               |
 
 If you store what was played:
 
@@ -85,19 +85,21 @@ If you store what was played:
 
 ### Endings
 
-These fields are present only when they apply:
+`ended_side` and `ended_record` are always present. `fact` and `suggestion` are
+present only when there is one:
 
-| Field          | On                              | Meaning                    |
-| -------------- | ------------------------------- | -------------------------- |
-| `side_ended`   | `track_ended`                   | True if the side is over   |
-| `record_ended` | `track_ended`, `playback_ended` | True if the record is over |
-| `fact`         | `playback_ended`                | A fact about the record    |
-| `suggestion`   | `playback_ended`                | A record to put on next    |
+| Field          | On                              | Meaning                            |
+| -------------- | ------------------------------- | ---------------------------------- |
+| `ended_side`   | `track_ended`, `playback_ended` | True if the side played to its end |
+| `ended_record` | `track_ended`, `playback_ended` | True if the record is over         |
+| `fact`         | `playback_ended`                | A fact about the record            |
+| `suggestion`   | `playback_ended`                | A record to put on next            |
 
 ```json
 {
   "type": "playback_ended",
-  "record_ended": true,
+  "ended_side": true,
+  "ended_record": true,
   "fact": {
     "text": "Recorded at Van Gelder Studio",
     "shape": "studio",

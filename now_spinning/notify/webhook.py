@@ -123,13 +123,10 @@ def _event_object(event: PlaybackEvent) -> dict[str, Any]:
     match event:
         case TrackIdentified():
             body |= _now_playing_object(event.now_playing)
-            if event.corrects:
-                body["corrects"] = True
+            body["corrects"] = event.corrects
         case TrackEnded():
-            if event.side_ended:
-                body["side_ended"] = True
-            if event.record_ended:
-                body["record_ended"] = True
+            body["ended_side"] = event.side_ended
+            body["ended_record"] = event.record_ended
         case PlaybackEnded():
             body |= _ending_object(event.ending)
         case _:
@@ -153,10 +150,11 @@ def _now_playing_object(now_playing: NowPlayingSnapshot) -> dict[str, Any]:
 def _ending_object(ending: Ending) -> dict[str, Any]:
     match ending:
         case Lifted():
-            return {}
+            return {"ended_side": False, "ended_record": False}
         case PlayedOut():
             return {
-                **({"record_ended": True} if isinstance(ending, RecordEnded) else {}),
+                "ended_side": True,
+                "ended_record": isinstance(ending, RecordEnded),
                 **_fact_field(ending.fact),
                 **_suggestion_field(ending.suggestion),
             }

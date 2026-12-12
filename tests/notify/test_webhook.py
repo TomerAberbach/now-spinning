@@ -49,10 +49,10 @@ def test_a_track_two_pressings_could_be_says_so() -> None:
     assert payload["event"]["release"]["discogs_id"] == 1
 
 
-def test_a_payload_with_no_snapshot_has_a_bare_event_and_chained_previous() -> None:
+def test_a_payload_chains_the_event_before_it() -> None:
     payload = build_payload(ended_event(), identified_event())
 
-    assert payload["event"] == {"type": "playback_ended"}
+    assert payload["event"] == LIFTED_WIRE
     assert payload["previous_event"] == {
         "type": "track_identified",
         **SNAPSHOT_WIRE,
@@ -79,7 +79,14 @@ async def test_sink_posts_payloads_in_order() -> None:
         "type": "track_identified",
         **SNAPSHOT_WIRE,
     }
-    assert second["event"] == {"type": "playback_ended"}
+    assert second["event"] == LIFTED_WIRE
+
+
+LIFTED_WIRE: dict[str, Any] = {
+    "type": "playback_ended",
+    "ended_side": False,
+    "ended_record": False,
+}
 
 
 SNAPSHOT_WIRE: dict[str, Any] = {
@@ -107,6 +114,7 @@ SNAPSHOT_WIRE: dict[str, Any] = {
     "fingerprint_id": "acr-1",
     "similarity": 92.0,
     "settled": True,
+    "corrects": False,
 }
 
 
@@ -133,7 +141,8 @@ def test_a_record_ending_carries_what_to_play_next() -> None:
 
     assert payload["event"] == {
         "type": "playback_ended",
-        "record_ended": True,
+        "ended_side": True,
+        "ended_record": True,
         "suggestion": {
             "release": {
                 "discogs_id": 2,
@@ -155,18 +164,34 @@ def test_the_last_track_of_a_record_ends_the_side_and_the_record() -> None:
 
     assert payload["event"] == {
         "type": "track_ended",
-        "side_ended": True,
-        "record_ended": True,
+        "ended_side": True,
+        "ended_record": True,
     }
 
 
-def test_a_side_ending_carries_neither() -> None:
+def test_a_side_ending_with_nothing_to_say_differs_from_a_lifted_needle() -> None:
     payload = build_payload(
-        fakes.ended_playback(datetime(2026, 8, 8, 21, 30, tzinfo=UTC)),
+        fakes.ended_playback(
+            datetime(2026, 8, 8, 21, 30, tzinfo=UTC),
+            SideEnded(release=fakes.ENDED_RELEASE, side="A"),
+        ),
         None,
     )
 
-    assert payload["event"] == {"type": "playback_ended"}
+    assert payload["event"] == {
+        "type": "playback_ended",
+        "ended_side": True,
+        "ended_record": False,
+    }
+
+
+def test_a_correction_is_marked() -> None:
+    payload = build_payload(
+        replace(identified_event(), corrects=True),
+        None,
+    )
+
+    assert payload["event"]["corrects"] is True
 
 
 def test_a_side_ending_carries_its_fact_in_the_payload() -> None:
@@ -211,7 +236,7 @@ def test_a_side_ending_carries_its_suggestion_in_the_payload() -> None:
     )
 
     assert payload["event"]["suggestion"]["release"]["title"] == "Chet Baker Sings"
-    assert "record_ended" not in payload["event"]
+    assert payload["event"]["ended_record"] is False
 
 
 def test_an_ending_with_no_fact_carries_no_fact_field() -> None:
