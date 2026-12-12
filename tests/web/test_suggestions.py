@@ -107,7 +107,7 @@ async def requested(
     async with client_of(
         cache_dir=directory,
         history={"enabled": True, "dir": directory / "history"},
-        suggest={"enabled": True},
+        suggestions={"enabled": True},
     ) as http:
         return await http.get("/api/suggestions", params=params)
 

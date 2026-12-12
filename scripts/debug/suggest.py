@@ -63,7 +63,9 @@ def main() -> int:
         just_played_release=just_played_release,
         at=utc_now(),
         seed=args.seed,
-        repeat_after=timedelta(days=install.config.suggest.min_repeat_interval_days),
+        repeat_after=timedelta(
+            days=install.config.suggestions.min_repeat_interval_days
+        ),
     )
     _print(
         _rows(suggestions[: args.top]),

@@ -84,7 +84,7 @@ OVERRIDES = {
     "webhook": {"enabled": "false"},
     "eink": {"enabled": "false"},
     "history": {"enabled": "false"},
-    "suggest": {"enabled": "false"},
+    "suggestions": {"enabled": "false"},
     "facts": {"enabled": "false"},
     "journal": {"enabled": "true"},
     "discogs": {"cache_ttl_hours": "1e9", "min_additions_interval_s": "1e9"},
@@ -114,7 +114,7 @@ for section in sorted(missing, key=lambda name: -headers.get(name, -1)):
 replay.write_text("\n".join(lines) + "\n")
 
 config = load_config(replay)
-on = [name for name in ("webhook", "eink", "history", "suggest", "facts")
+on = [name for name in ("webhook", "eink", "history", "suggestions", "facts")
       if getattr(config, name).enabled]
 if on or not config.journal.enabled:
     sys.exit(f"The replay config left {on or 'the journal off'}")

@@ -70,7 +70,7 @@ def suggestion_routes(config: Config, install: Install) -> list[Route]:
             query = SuggestionsQuery.model_validate(dict(request.query_params))
         except ValidationError:
             return refused(400, "those are no choices of a suggestion")
-        if not config.suggest.enabled:
+        if not config.suggestions.enabled:
             return answered(
                 SuggestionsAnswer(suggest=False, suggestions=(), tags=(), unknown=0)
             )
@@ -80,7 +80,7 @@ def suggestion_routes(config: Config, install: Install) -> list[Route]:
             query,
             tuple(read.releases),
             await install.history() or History(),
-            timedelta(days=config.suggest.min_repeat_interval_days),
+            timedelta(days=config.suggestions.min_repeat_interval_days),
         )
         return answered(answer)
 

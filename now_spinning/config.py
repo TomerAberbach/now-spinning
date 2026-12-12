@@ -168,7 +168,7 @@ class HistoryConfig(_Strict):
     dir: Path = Path("history")
 
 
-class SuggestConfig(_Strict):
+class SuggestionsConfig(_Strict):
     enabled: bool = False
     min_repeat_interval_days: float = Field(default=14.0, ge=0)
 
@@ -205,7 +205,7 @@ class WebConfig(_Strict):
 class JournalConfig(_Strict):
     enabled: bool = False
     dir: Path = Path("journals")
-    max_sessions: int = Field(default=50, ge=1)
+    max_journals: int = Field(default=50, ge=1)
     levels: bool = True
     idle_level_period_s: float = Field(default=1.0, gt=0)
 
@@ -256,7 +256,7 @@ class Config(_Strict):
     journal: JournalConfig = JournalConfig()
     clips: ClipsConfig = ClipsConfig()
     history: HistoryConfig = HistoryConfig()
-    suggest: SuggestConfig = SuggestConfig()
+    suggestions: SuggestionsConfig = SuggestionsConfig()
     facts: FactsConfig = FactsConfig()
     web: WebConfig = WebConfig()
     secrets: Secrets = Field(default_factory=lambda: Secrets.model_construct())
@@ -265,8 +265,8 @@ class Config(_Strict):
 
     @model_validator(mode="after")
     def ranking_needs_a_history(self) -> Config:
-        if self.suggest.enabled and not self.history.enabled:
-            raise ValueError("[suggest] needs [history] enabled")
+        if self.suggestions.enabled and not self.history.enabled:
+            raise ValueError("[suggestions] needs [history] enabled")
         if self.facts.enabled and not self.history.enabled:
             raise ValueError("[facts] needs [history] enabled")
         return self

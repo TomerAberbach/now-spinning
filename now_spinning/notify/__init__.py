@@ -108,7 +108,7 @@ def _enricher(
     config: Config, collection: Collection, locator: PlaceLocator | None
 ) -> EndingEnricher | None:
     # Config refuses facts or suggestions without the history, which both rank on.
-    if not (config.facts.enabled or config.suggest.enabled):
+    if not (config.facts.enabled or config.suggestions.enabled):
         return None
     return EndingEnricher(
         HistoryReader(config.history.dir),
@@ -128,6 +128,6 @@ def _fact_finder(
 
 
 def _suggester(config: Config, collection: Collection) -> Suggester | None:
-    if not config.suggest.enabled:
+    if not config.suggestions.enabled:
         return None
-    return HistorySuggester(config.suggest, collection)
+    return HistorySuggester(config.suggestions, collection)

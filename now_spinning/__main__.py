@@ -503,7 +503,7 @@ def _open_journal(config: Config, started_at: datetime) -> None:
     journal.start(
         config.journal.dir,
         started_at,
-        keep=config.journal.max_sessions,
+        keep=config.journal.max_journals,
         version=__version__,
         config=config.dump(),
         sync_every_s=_JOURNAL_SYNC_EVERY_S,

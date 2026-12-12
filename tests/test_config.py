@@ -11,7 +11,7 @@ from now_spinning.config import (
     HistoryConfig,
     HomeConfig,
     IdentifyConfig,
-    SuggestConfig,
+    SuggestionsConfig,
     TurntableConfig,
     WebhookConfig,
     load_config,
@@ -44,7 +44,7 @@ def test_an_enabled_webhook_must_say_where_to_post() -> None:
 def test_suggesting_what_to_play_next_needs_a_history_to_rank_on() -> None:
     with pytest.raises(ValidationError):
         Config(
-            suggest=SuggestConfig(enabled=True),
+            suggestions=SuggestionsConfig(enabled=True),
             history=HistoryConfig(enabled=False),
         )
 

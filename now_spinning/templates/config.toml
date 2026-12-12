@@ -159,7 +159,7 @@ night_end_hour = 7
 enabled = true
 dir = "history"
 
-[suggest]
+[suggestions]
 # When a record finishes, suggest what to put on next: the record that has gone
 # longest unplayed, and among those equally long unplayed, the one most like the
 # record that just played. It ranks on the history, so it needs
@@ -216,7 +216,7 @@ max_clips = 30        # The oldest past this are deleted
 # a recorded WAV.
 enabled = true
 dir = "journals"
-max_sessions = 50     # Journals kept. The oldest are deleted at startup and at
+max_journals = 50     # Journals kept. The oldest are deleted at startup and at
                       # each new file, unnamed ones first but for the newest
                       # three
 levels = true         # The per-block level trace: most of the size, and what

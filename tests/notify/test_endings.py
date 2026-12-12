@@ -8,7 +8,7 @@ import pytest
 
 from now_spinning import journal, suggest
 from now_spinning.collection.collection import InMemoryCollection
-from now_spinning.config import HistoryConfig, SuggestConfig
+from now_spinning.config import HistoryConfig, SuggestionsConfig
 from now_spinning.history import History, HistoryReader
 from now_spinning.history.lines import write_fact
 from now_spinning.journal.reader import of_kind
@@ -543,7 +543,7 @@ async def test_the_journal_names_the_day_last_played_on_the_listeners_clock(
     late_summer = datetime(2026, 8, 8, 21, 30, tzinfo=UTC)
     came_home_late = release(2, added="2026-08-08T03:00:00Z")
     suggester = HistorySuggester(
-        SuggestConfig(enabled=True),
+        SuggestionsConfig(enabled=True),
         InMemoryCollection([LONG_SIDE_B, came_home_late]),
     )
     event_dispatcher, _ = dispatching_through(tmp_path / "history", suggester=suggester)

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, Track
-from now_spinning.config import SuggestConfig
+from now_spinning.config import SuggestionsConfig
 from now_spinning.history import read
 from now_spinning.history.lines import write_listen, write_playback, write_suggestion
 from now_spinning.notify.suggester import HistorySuggester
@@ -60,7 +60,7 @@ async def test_a_record_the_collection_no_longer_holds_is_answered_by_the_histor
 
 async def test_one_suggestion_reads_the_collection_once(tmp_path: Path) -> None:
     collection = CountingCollection([JAZZ, MORE_JAZZ])
-    suggester = HistorySuggester(SuggestConfig(enabled=True), collection)
+    suggester = HistorySuggester(SuggestionsConfig(enabled=True), collection)
 
     await suggester.suggest(
         JAZZ.discogs_id, AT, history=read(tmp_path), side_started_at=AT
@@ -151,7 +151,7 @@ def played_side(
 
 def a_suggester(*releases: Release) -> HistorySuggester:
     return HistorySuggester(
-        SuggestConfig(enabled=True), InMemoryCollection(list(releases))
+        SuggestionsConfig(enabled=True), InMemoryCollection(list(releases))
     )
 
 

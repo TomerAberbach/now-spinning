@@ -81,7 +81,7 @@ const Suggestions = ({ answer }: { answer: SuggestionsAnswer }) => {
   if (!answer.suggest) {
     return (
       <Empty title='Suggestions are off'>
-        <p className='text-muted'>Turn on [suggest] in config.toml.</p>
+        <p className='text-muted'>Turn on [suggestions] in config.toml.</p>
       </Empty>
     )
   }

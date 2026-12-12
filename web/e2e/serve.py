@@ -61,7 +61,7 @@ def main() -> None:
             "cache_dir": directory / "cache",
             "control_socket": directory / "control.sock",
             "history": {"enabled": True, "dir": directory / "history"},
-            "suggest": {"enabled": True},
+            "suggestions": {"enabled": True},
             "web": {"enabled": True, "port": int(sys.argv[1])},
         }
     )

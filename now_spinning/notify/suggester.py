@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from .. import journal, suggest, thread
 from ..collection.collection import Collection
 from ..collection.release import Release, by_id
-from ..config import SuggestConfig
+from ..config import SuggestionsConfig
 from ..history import History, Play
 from ..journal import entries
 
@@ -30,7 +30,7 @@ class Suggester(ABC):
 
 
 class HistorySuggester(Suggester):
-    def __init__(self, config: SuggestConfig, collection: Collection):
+    def __init__(self, config: SuggestionsConfig, collection: Collection):
         self._config = config
         self._collection = collection
 

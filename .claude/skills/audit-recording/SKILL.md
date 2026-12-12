@@ -38,7 +38,7 @@ Arguments: $ARGUMENTS
 - The replay runs the current code, config and caches: what `scripts/pi/deploy`
   last installed, over a fresh copy of the live caches, under the live config
   with these changes:
-  - `[webhook]`, `[eink]`, `[history]`, `[suggest]` and `[facts]` are off,
+  - `[webhook]`, `[eink]`, `[history]`, `[suggestions]` and `[facts]` are off,
     so the replay's endings carry no fact or suggestion and no sink entries
     appear
   - `[journal]` is on
