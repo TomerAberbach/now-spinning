@@ -133,7 +133,7 @@ class ControlServer:
 
     async def __aenter__(self) -> Self:
         try:
-            if await _answers(self._path):
+            if await is_listening(self._path):
                 self._unavailable("another process is listening on it")
                 return self
             self._listening = await self._listen()
@@ -283,7 +283,7 @@ class _Listening:
     """The socket's, so exit removes only the socket this process put there."""
 
 
-async def _answers(path: Path) -> bool:
+async def is_listening(path: Path) -> bool:
     try:
         _, writer = await asyncio.open_unix_connection(path)
     except OSError:

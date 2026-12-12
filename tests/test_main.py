@@ -18,6 +18,7 @@ import pytest
 from now_spinning import journal
 from now_spinning.__main__ import main
 from now_spinning.audio.recorder import Recorder
+from now_spinning.backup import unpacked
 from now_spinning.collection.cache import JsonReleaseCache
 from now_spinning.collection.discogs import DiscogsSource
 from now_spinning.collection.durations import DurationCache
@@ -428,3 +429,101 @@ def test_a_missing_config_is_reported_in_one_line_and_worth_starting_again(
     assert status == 1
     [line] = capsys.readouterr().err.splitlines()
     assert line.startswith("Config file not found")
+
+
+def test_a_backup_written_to_a_directory_restores_on_another_install(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = an_install_with_history(tmp_path / "old")
+    other_config_path = tmp_path / "new" / "config.toml"
+    main(["init", "-c", str(other_config_path)])
+    backups = tmp_path / "backups"
+    backups.mkdir()
+
+    backup_status = main(["backup", str(backups), "-c", str(config_path)])
+    (backup_path,) = backups.iterdir()
+    restore_status = main(["restore", str(backup_path), "-c", str(other_config_path)])
+
+    assert (backup_status, restore_status) == (0, 0)
+    assert (tmp_path / "new/history/2026-08.jsonl").read_text() == "{}\n"
+    assert "1 month of history" in capsys.readouterr().out
+
+
+def test_a_backup_to_stdout_prints_only_the_backup(
+    tmp_path: Path, capfdbinary: pytest.CaptureFixture[bytes]
+) -> None:
+    config_path = an_install_with_history(tmp_path)
+
+    status = main(["backup", "-", "-c", str(config_path)])
+
+    assert status == 0
+    assert list(unpacked(capfdbinary.readouterr().out).months) == ["2026-08.jsonl"]
+
+
+def test_a_backup_of_nothing_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = tmp_path / "config.toml"
+    config_path.write_text("", encoding="utf-8")
+
+    status = main(["backup", str(tmp_path / "b.tar.gz"), "-c", str(config_path)])
+
+    assert status == 1
+    assert "Nothing to back up" in capsys.readouterr().err
+    assert not (tmp_path / "b.tar.gz").exists()
+
+
+@pytest.mark.parametrize("name", ["usb", "usb/b.tar.gz"])
+def test_a_backup_to_a_drive_that_is_not_there_is_refused(
+    name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = an_install_with_history(tmp_path)
+
+    status = main(["backup", str(tmp_path / name), "-c", str(config_path)])
+
+    assert status == 1
+    assert str(tmp_path / name) in capsys.readouterr().err
+    assert not (tmp_path / "usb").exists()
+
+
+async def test_a_restore_is_refused_while_the_service_runs(
+    short_tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = an_install_with_history(short_tmp_path)
+
+    async with ControlServer(
+        load_config(config_path).control_socket,
+        Recorder(AudioConfig(sample_rate=8000, channels=1)),
+        LiveObserver(),
+        no_renewals(),
+    ):
+        status = await to_thread(
+            lambda: main(["restore", "b.tar.gz", "-c", str(config_path)])
+        )
+
+    assert status == 1
+    assert "stop the service first" in capsys.readouterr().err
+
+
+def test_a_restore_names_the_history_it_would_overwrite(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = an_install_with_history(tmp_path)
+    backup_path = tmp_path / "b.tar.gz"
+    main(["backup", str(backup_path), "-c", str(config_path)])
+    month_path = tmp_path / "history/2026-08.jsonl"
+    month_path.write_text("{}\n{}\n", encoding="utf-8")
+
+    status = main(["restore", str(backup_path), "-c", str(config_path)])
+
+    assert status == 1
+    assert str(month_path) in capsys.readouterr().err
+    assert month_path.read_text() == "{}\n{}\n"
+
+
+def an_install_with_history(directory: Path) -> Path:
+    (directory / "history").mkdir(parents=True)
+    (directory / "history/2026-08.jsonl").write_text("{}\n", encoding="utf-8")
+    config_path = directory / "config.toml"
+    config_path.write_text("[history]\nenabled = true\n", encoding="utf-8")
+    return config_path

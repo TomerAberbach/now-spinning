@@ -119,24 +119,25 @@ the "Avoid" column is banned for that concept everywhere.
 
 ## Journal and history
 
-| Term                  | Definition                                                                                    | Avoid                        |
-| --------------------- | --------------------------------------------------------------------------------------------- | ---------------------------- |
-| **Journal**           | The JSONL account of one album session; every log line is one entry's message                 | Log, segment (for a journal) |
-| **Entry**             | One journal line: a frozen dataclass with a kind and a log level                              | Record, log line             |
-| **Level trace**       | The journal's account of every block's level, with the noise floor beside it                  | Level log, meter             |
-| **Journal segmenter** | What decides which file the next entries go to, names it and prunes                           | Splitter                     |
-| **Journal snapshot**  | The open journal with its held entries, as the `snapshot` command prints it                   | —                            |
-| **Example**           | A real album session in journal format under `examples/`, plus its truth                      | Fixture                      |
-| **Truth**             | What was playing during an example                                                            | Ground truth, expected       |
-| **Truth track start** | A track's start in an example, with the start source that timed it                            | Anchor (for this)            |
-| **History**           | What was listened to across every album session, one file per month, never pruned             | Archive, ledger, scrobbles   |
-| **Listen**            | One track played, one history line                                                            | Play, scrobble               |
-| **Play**              | One putting on of a record: its sides within an hour of each other, each heard                | Spin                         |
-| **Release plays**     | One release's plays in the history                                                            | Played, records              |
-| **Wait**              | The time between two plays of one release                                                     | Gap (for this)               |
-| **Window**            | The stretch the history covers, from its first line to now, which every count in a fact names | Watched, seen                |
-| **Day range**         | The days from a first through a last, both included, that something is counted over           | Window (for this), period    |
-| **Told facts**        | When each fact shape and group was last told                                                  | Said                         |
+| Term                  | Definition                                                                                     | Avoid                        |
+| --------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------- |
+| **Journal**           | The JSONL account of one album session; every log line is one entry's message                  | Log, segment (for a journal) |
+| **Entry**             | One journal line: a frozen dataclass with a kind and a log level                               | Record, log line             |
+| **Level trace**       | The journal's account of every block's level, with the noise floor beside it                   | Level log, meter             |
+| **Journal segmenter** | What decides which file the next entries go to, names it and prunes                            | Splitter                     |
+| **Journal snapshot**  | The open journal with its held entries, as the `snapshot` command prints it                    | —                            |
+| **Example**           | A real album session in journal format under `examples/`, plus its truth                       | Fixture                      |
+| **Truth**             | What was playing during an example                                                             | Ground truth, expected       |
+| **Truth track start** | A track's start in an example, with the start source that timed it                             | Anchor (for this)            |
+| **History**           | What was listened to across every album session, one file per month, never pruned              | Archive, ledger, scrobbles   |
+| **Listen**            | One track played, one history line                                                             | Play, scrobble               |
+| **Play**              | One putting on of a record: its sides within an hour of each other, each heard                 | Spin                         |
+| **Release plays**     | One release's plays in the history                                                             | Played, records              |
+| **Wait**              | The time between two plays of one release                                                      | Gap (for this)               |
+| **Window**            | The stretch the history covers, from its first line to now, which every count in a fact names  | Watched, seen                |
+| **Day range**         | The days from a first through a last, both included, that something is counted over            | Window (for this), period    |
+| **Backup**            | The history, the observed durations, and the config in one file, to restore on another machine | Archive, export, dump        |
+| **Told facts**        | When each fact shape and group was last told                                                   | Said                         |
 
 ## Notify
 

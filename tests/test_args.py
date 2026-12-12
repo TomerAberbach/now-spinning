@@ -1,7 +1,10 @@
+from pathlib import Path
+
 import pytest
 
 from now_spinning import __version__
 from now_spinning.args import (
+    BackUp,
     DurationsReport,
     Init,
     LiveRun,
@@ -12,6 +15,7 @@ from now_spinning.args import (
     Record,
     Renew,
     ReplayRun,
+    Restore,
     Run,
     ServiceUnit,
     SetScreen,
@@ -152,6 +156,29 @@ def test_unqueue_screen_takes_a_config() -> None:
     args = parse_args(["unqueue-screen", "-c", "other/config.toml"])
 
     assert args == UnqueueScreen(config_path="other/config.toml")
+
+
+@pytest.mark.parametrize(
+    ("given", "destination"),
+    [
+        ([], Path()),
+        (["/mnt/usb"], Path("/mnt/usb")),
+        (["-"], None),
+    ],
+    ids=["the current directory", "a path", "stdout"],
+)
+def test_backup_takes_where_to_write(
+    given: list[str], destination: Path | None
+) -> None:
+    args = parse_args(["backup", *given, "-c", "other/config.toml"])
+
+    assert args == BackUp(destination, config_path="other/config.toml")
+
+
+def test_restore_takes_a_backup_and_a_config() -> None:
+    args = parse_args(["restore", "b.tar.gz", "-c", "other/config.toml"])
+
+    assert args == Restore(Path("b.tar.gz"), config_path="other/config.toml")
 
 
 @pytest.mark.parametrize(

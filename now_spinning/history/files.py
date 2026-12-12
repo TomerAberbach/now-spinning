@@ -4,6 +4,7 @@ import json
 import os
 from collections.abc import Callable, Iterator
 from datetime import datetime
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
@@ -55,7 +56,15 @@ def replace_line(
 
 
 def month_files(directory: Path) -> list[Path]:
-    return sorted(directory.glob("*.jsonl")) if directory.is_dir() else []
+    return sorted(directory.glob(_MONTH_FILES)) if directory.is_dir() else []
+
+
+def is_month_file_name(name: str) -> bool:
+    """False for a name that would leave the history's directory."""
+    return "/" not in name and fnmatchcase(name, _MONTH_FILES)
+
+
+_MONTH_FILES = "*.jsonl"
 
 
 def documents(path: Path) -> Iterator[dict[str, Any]]:

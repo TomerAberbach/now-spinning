@@ -4,6 +4,7 @@ import argparse
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 
 from . import __version__
 from .config import DEFAULT_CONFIG_NAME
@@ -99,6 +100,19 @@ class PanelTest:
     config_path: str = DEFAULT_CONFIG_NAME
 
 
+@dataclass(frozen=True)
+class BackUp:
+    destination: Path | None
+    """A file, a directory to name one in, or None for stdout."""
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
+@dataclass(frozen=True)
+class Restore:
+    backup_path: Path
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
 ConfiguredArgs = (
     Run
     | Web
@@ -112,6 +126,8 @@ ConfiguredArgs = (
     | QueueScreen
     | UnqueueScreen
     | PanelTest
+    | BackUp
+    | Restore
 )
 """The commands that read the config."""
 
@@ -265,6 +281,27 @@ def _parser() -> argparse.ArgumentParser:
     test_panel.add_argument(
         "--driver", help="Try this Waveshare driver instead of the config's"
     )
+    backup = subcommand(
+        "backup",
+        lambda given: BackUp(
+            None if given.destination == "-" else Path(given.destination), given.config
+        ),
+        help="Write the history, the observed durations, and the config to one file",
+    )
+    backup.add_argument(
+        "destination",
+        nargs="?",
+        default=".",
+        help="A .tar.gz file, a directory to write a dated file in, or - for stdout "
+        "(default: the current directory)",
+    )
+    restore = subcommand(
+        "restore",
+        lambda given: Restore(given.backup, given.config),
+        help="Put back what a backup holds, refusing to overwrite any history or "
+        "observed durations. Stop the service first",
+    )
+    restore.add_argument("backup", type=Path, help="The file that backup wrote")
     return parser
 
 

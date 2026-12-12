@@ -288,11 +288,15 @@ def load_config(config_path: str | Path = DEFAULT_CONFIG_NAME) -> Config:
             f"Config file not found: {path}. Run `now-spinning init` to write one."
         )
 
-    with path.open("rb") as handle:
-        raw = tomllib.load(handle)
+    return parse_config(path.read_text(encoding="utf-8"), path.parent)
 
-    config = Config(**raw, secrets=Secrets.from_environment(path.parent / ".env"))
-    _root_paths_at(config, path.parent)
+
+def parse_config(toml: str, directory: Path) -> Config:
+    """Roots relative paths at ``directory``, and reads the secrets in its .env."""
+    config = Config(
+        **tomllib.loads(toml), secrets=Secrets.from_environment(directory / ".env")
+    )
+    _root_paths_at(config, directory)
     return config
 
 

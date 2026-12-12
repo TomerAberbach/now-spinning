@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from . import __version__, journal
 from .args import (
+    BackUp,
     ConfiguredArgs,
     DurationsReport,
     Init,
@@ -26,6 +27,7 @@ from .args import (
     Record,
     Renew,
     ReplayRun,
+    Restore,
     Run,
     RunSource,
     ServiceUnit,
@@ -46,6 +48,7 @@ from .audio.recorder import (
     RecordingStarted,
 )
 from .audio.source import AudioSource, AudioStalledError
+from .backup import SUFFIX, Backup, back_up, backup_name, restore, unpacked
 from .clock import utc_now
 from .collection import build_collection, durations_report
 from .collection.live import LiveCollection
@@ -64,7 +67,9 @@ from .control import (
     ScreenReply,
     ScreenShown,
     ScreenUnqueued,
+    is_listening,
 )
+from .files import replace_durably
 from .identify import build_identifier
 from .identify.identification import Identifier
 from .install import (
@@ -147,6 +152,10 @@ def _run_command(args: ConfiguredArgs, config: Config) -> int:
             return _queue_answered(_asked(control_socket, control.unqueue_screen()))
         case PanelTest(pattern=pattern, driver=driver):
             return _test_panel(config.eink, pattern, driver)
+        case BackUp(destination=destination, config_path=config_path):
+            return _back_up(config, Path(config_path), destination)
+        case Restore(backup_path=backup_path, config_path=config_path):
+            return _restore(config, Path(config_path), backup_path)
         case Run() as run:
             return _run(run, config)
 
@@ -258,6 +267,64 @@ def _durations_report(config: Config, verbose: bool) -> int:
         asyncio.run(durations_report(config.discogs, config.cache_dir, config.secrets))
     )
     return 0
+
+
+def _back_up(config: Config, config_path: Path, destination: Path | None) -> int:
+    try:
+        backup = back_up(config, config_path)
+        if backup.is_empty:
+            print(
+                f"Nothing to back up: {config.history.dir} has no history",
+                file=sys.stderr,
+            )
+            return 1
+        packed = backup.packed()
+        if destination is None:
+            sys.stdout.buffer.write(packed)
+            sys.stdout.flush()
+            return 0
+        backup_path = _backup_path(destination)
+        replace_durably(backup_path, packed)
+    except OSError as error:
+        print(f"Not backed up: {error}", file=sys.stderr)
+        return 1
+    print(f"Wrote {backup_path}, with {_months(backup)} of history")
+    return 0
+
+
+def _backup_path(destination: Path) -> Path:
+    if destination.is_dir():
+        return destination / backup_name(utc_now())
+    if destination.name.endswith(SUFFIX) and destination.parent.is_dir():
+        return destination
+    # Likely a drive that is not mounted, so writing would leave the backup on
+    # the disk it is meant to outlive.
+    raise NotADirectoryError(
+        f"{destination} is neither a directory nor a {SUFFIX} file in one"
+    )
+
+
+def _restore(config: Config, config_path: Path, backup_path: Path) -> int:
+    # A running process holds the observed durations in memory, and would write
+    # them over the restored ones.
+    if asyncio.run(is_listening(config.control_socket)):
+        print("Not restored: stop the service first", file=sys.stderr)
+        return 1
+    try:
+        backup = unpacked(backup_path.read_bytes())
+        replaced_config_path = restore(backup, config, config_path)
+    except (OSError, ValueError) as error:
+        print(f"Not restored: {_in_one_line(error)}", file=sys.stderr)
+        return 1
+    print(f"Restored {_months(backup)} of history and {config_path}")
+    if replaced_config_path is not None:
+        print(f"The config that was there is now {replaced_config_path}")
+    return 0
+
+
+def _months(backup: Backup) -> str:
+    count = len(backup.months)
+    return f"{count} month{'' if count == 1 else 's'}"
 
 
 async def _record(control: ControlClient, record_s: float) -> int:

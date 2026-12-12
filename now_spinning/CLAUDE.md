@@ -7,6 +7,7 @@ now_spinning
 ├── control.py      # The Unix socket a running process takes commands on
 ├── live_state.py   # What the process is doing now, for `watch` and the web app
 ├── renewal.py      # A cache filled again on request, and its cool-off
+├── backup.py       # What `backup` writes and `restore` puts back
 ├── offload.py      # A task whose result is dropped once what is playing changes
 ├── templates/      # What `now-spinning init` writes
 ├── audio/          # The audio source, its levels, and the clips cut from it
@@ -38,6 +39,7 @@ now_spinning
   files alone, so write entries whether it is on or off
 - Write state kept across restarts through `files.py`, never `Path.write_text`.
   The Pi loses power when its plug is pulled
+- Add a file that can't be fetched again to `backup.py`, unless it holds keys
 
 ## Concurrency and time
 

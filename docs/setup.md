@@ -170,12 +170,51 @@ Your config directory is left as it is. Then set `[eink] enabled = true` in
 
 ## Backing up
 
-Copy these from `~/now-spinning` to another machine:
+Your history can't be recreated, and SD cards fail, so keep a copy on another
+machine. From a Mac or Linux computer:
 
-- `history/`, which can't be recreated
-- `cache/durations.json`, the durations measured as your records played
-- `config.toml` and `.env`. Keep the copy of `.env` private, because it holds
-  your keys
+```bash
+ssh pi@now-spinning.local '~/.local/bin/now-spinning -c now-spinning/config.toml backup -' > now-spinning-$(date +%F).tar.gz
+```
+
+The file holds your history, the durations measured as your records played, and
+`config.toml`. It leaves out the keys in `.env`, so keep those somewhere safe or
+get new ones when you need them. Keep the file private if your webhook's URL is
+secret, because `config.toml` holds it. The service can keep running.
+
+If a USB stick or a network drive is mounted on the Pi,
+`now-spinning backup /path/to/drive` writes a dated file there instead.
+
+### Restoring
+
+On a new SD card, follow this guide through [step 3](#3-get-the-keys). Then copy
+the backup to the Pi from your computer:
+
+```bash
+scp now-spinning-2026-12-12.tar.gz pi@now-spinning.local:
+```
+
+On the Pi, restore it before you play a record:
+
+```bash
+cd ~/now-spinning
+now-spinning restore ~/now-spinning-2026-12-12.tar.gz
+```
+
+Your settings come back too, so skip step 4 and go on from [step 5](#5-try-it).
+The `config.toml` that was there is kept beside it as
+`config.toml.before-restore`.
+
+If the service is already installed, stop it before restoring, and restart the
+Pi after:
+
+```bash
+sudo systemctl stop now-spinning
+```
+
+A restore never overwrites history or measured durations. If the Pi already has
+different ones, the restore changes nothing and lists the files to move away.
+What you move away isn't merged with the backup.
 
 ## Uninstalling
 

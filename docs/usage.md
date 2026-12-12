@@ -8,13 +8,13 @@ is playing.
 Everything Now Spinning reads and writes is in one directory, `~/now-spinning`
 if you followed the setup:
 
-| Path          | What it holds                                              |
-| ------------- | ---------------------------------------------------------- |
-| `config.toml` | Every setting, with a comment on each                      |
-| `.env`        | Your ACRCloud and Discogs keys                             |
-| `history/`    | What you have listened to. [Back this up](data.md#history) |
-| `cache/`      | Your collection, and what was learned about it             |
-| `journals/`   | A [log](#the-journal) of each record played                |
+| Path          | What it holds                                                  |
+| ------------- | -------------------------------------------------------------- |
+| `config.toml` | Every setting, with a comment on each                          |
+| `.env`        | Your ACRCloud and Discogs keys                                 |
+| `history/`    | What you have listened to. [Back this up](setup.md#backing-up) |
+| `cache/`      | Your collection, and what was learned about it                 |
+| `journals/`   | A [log](#the-journal) of each record played                    |
 
 Restart the service after changing a setting:
 
@@ -37,6 +37,8 @@ Run these from the config directory, or pass `-c path/to/config.toml`.
 | `now-spinning renew NAME`        | [Fetches data again](#keeping-your-collection-up-to-date)                     |
 | `now-spinning durations-report`  | Lists track durations to [fix on Discogs](#fixing-track-durations)            |
 | `now-spinning record SECONDS`    | Saves the turntable's audio as a WAV file                                     |
+| `now-spinning backup [PATH]`     | Writes a [backup](setup.md#backing-up) to a file or directory                 |
+| `now-spinning restore FILE`      | [Restores](setup.md#restoring) a backup                                       |
 | `now-spinning watch`             | Prints what is happening now, as JSON. Its fields can change in any release   |
 
 `now-spinning --help` lists the rest, and `now-spinning --version` prints the

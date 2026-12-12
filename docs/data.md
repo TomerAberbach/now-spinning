@@ -134,7 +134,8 @@ other 4xx response, it is dropped.
 
 With `[history] enabled`, what you listen to is written to `history/`, one
 [JSON Lines](https://jsonlines.org) file per month, such as `2026-08.jsonl`.
-These files are never deleted, and they can't be recreated, so back them up.
+These files are never deleted, and they can't be recreated, so
+[back them up](setup.md#backing-up).
 
 Every line has a `kind`, a format version `v`, a `started_at` time in UTC, and
 the `release` it is about. New fields can appear at any time. `v` changes only
