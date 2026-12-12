@@ -96,4 +96,8 @@ The places of companies are from Nominatim, ©
 [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the
 Open Database License. City data is from [GeoNames](https://www.geonames.org),
 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Map data is
-from [Natural Earth](https://www.naturalearthdata.com).
+from [Natural Earth](https://www.naturalearthdata.com). The panel's vinyl icons
+are by [pool party](https://thenounproject.com/creator/makingface/) from the
+Noun Project, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+The fonts are DM Serif Display, Instrument Serif, Instrument Sans, and JetBrains
+Mono, under the [SIL Open Font License](https://openfontlicense.org).
