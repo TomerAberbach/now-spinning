@@ -39,7 +39,8 @@ Run these from the config directory, or pass `-c path/to/config.toml`.
 | `now-spinning record SECONDS`    | Saves the turntable's audio as a WAV file                          |
 | `now-spinning watch`             | Prints what is happening now, as JSON                              |
 
-`now-spinning --help` lists the rest.
+`now-spinning --help` lists the rest, and `now-spinning --version` prints the
+version.
 
 ## The panel
 

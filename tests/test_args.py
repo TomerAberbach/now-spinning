@@ -1,5 +1,6 @@
 import pytest
 
+from now_spinning import __version__
 from now_spinning.args import (
     DurationsReport,
     Init,
@@ -55,6 +56,14 @@ def test_a_config_before_the_subcommand_stands() -> None:
     args = parse_args(["-c", "/etc/now-spinning/config.toml", "init"])
 
     assert args == Init(config_path="/etc/now-spinning/config.toml")
+
+
+def test_version_prints_the_version(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exited:
+        parse_args(["--version"])
+
+    assert exited.value.code == 0
+    assert capsys.readouterr().out.strip() == __version__
 
 
 def test_loop_applies_to_replay_only(capsys: pytest.CaptureFixture[str]) -> None:

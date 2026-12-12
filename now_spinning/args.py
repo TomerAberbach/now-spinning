@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
+from . import __version__
 from .config import DEFAULT_CONFIG_NAME
 from .idle_slot import IdleSlot
 from .panel_pattern import PanelPattern
@@ -133,6 +134,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="now-spinning")
+    parser.add_argument("--version", action="version", version=__version__)
     _add_config_argument(parser, default=DEFAULT_CONFIG_NAME)
     _add_verbose_argument(parser, default=False)
     parser.add_argument(
