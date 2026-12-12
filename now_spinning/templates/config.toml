@@ -89,9 +89,14 @@ max_overrun_s = 10.0            # Playhead this far past a track's end with no g
 # Collections to merge (e.g. yours and your partner's). Omit to use the token
 # owner's collection. Any other listed collection must be public on Discogs.
 # usernames = ["your-discogs-username", "partners-discogs-username"]
-cache_ttl_hours = 24.0  # also the interval of the in-process full re-fetch
+# How often the whole collection is fetched again. Discogs forbids showing data
+# more than 6 hours older than its own, and a fetch makes up to two requests a
+# record, one a second. A start waits for the fetch when the cache is older than
+# this. Lower it for a collection of more than 900 records, whose fetch takes
+# over half an hour.
+cache_ttl_hours = 5.0
 # Deadline on one Discogs request. A fetch gives up on the first that expires
-# and runs again on the TTL, so a slow answer is worth waiting for.
+# and runs again 15 minutes later, so a slow answer is worth waiting for.
 timeout_s = 15.0
 # An identification not in the collection triggers a fetch of recent
 # additions, no more often than this. Send SIGHUP to force a full

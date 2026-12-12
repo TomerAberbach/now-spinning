@@ -67,7 +67,7 @@ class IdentifyConfig(_Strict):
 
 class DiscogsConfig(_Strict):
     usernames: list[str] = []
-    cache_ttl_hours: float = Field(default=24.0, gt=0)
+    cache_ttl_hours: float = Field(default=5.0, gt=0)
     timeout_s: float = Field(default=15.0, gt=0)
     min_additions_interval_s: float = Field(default=3600.0, ge=0)
     min_title_similarity: float = Field(default=0.8, ge=0, le=1)
