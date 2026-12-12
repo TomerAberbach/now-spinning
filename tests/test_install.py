@@ -1,5 +1,6 @@
 import os
 import shlex
+import stat
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
@@ -26,6 +27,12 @@ def test_the_starting_files_are_written_where_the_config_was_asked_for(
         tmp_path / "install" / "config.toml",
         tmp_path / "install" / ".env",
     ]
+
+
+def test_only_the_owner_can_read_the_keys(tmp_path: Path) -> None:
+    write_starting_files(tmp_path / "config.toml")
+
+    assert stat.S_IMODE((tmp_path / ".env").stat().st_mode) == 0o600
 
 
 def test_what_is_written_loads(tmp_path: Path) -> None:

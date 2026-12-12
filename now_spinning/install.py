@@ -12,13 +12,14 @@ from .config import DEFAULT_CONFIG_NAME
 def write_starting_files(config_path: Path) -> list[Path]:
     config_path.parent.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
-    for template, destination in (
-        ("config.toml", config_path),
-        ("env", config_path.parent / ".env"),
+    for template, destination, mode in (
+        ("config.toml", config_path, 0o644),
+        ("env", config_path.parent / ".env", 0o600),
     ):
         if destination.exists():
             continue
         shutil.copyfile(_TEMPLATE_DIR / template, destination)
+        destination.chmod(mode)
         written.append(destination)
     return written
 
