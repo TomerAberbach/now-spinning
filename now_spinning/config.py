@@ -224,9 +224,9 @@ class ClipsConfig(_Strict):
 class Secrets(BaseSettings):
     model_config = SettingsConfigDict(env_file_encoding="utf-8", extra="ignore")
 
-    acr_access_key: str = ""
-    acr_access_secret: str = ""
-    acr_host: str | None = None
+    acrcloud_access_key: str = ""
+    acrcloud_access_secret: str = ""
+    acrcloud_host: str | None = None
     discogs_token: str = ""
 
     @staticmethod

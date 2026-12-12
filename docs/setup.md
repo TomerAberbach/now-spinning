@@ -80,12 +80,12 @@ sudo reboot
 
 Put the keys in `~/now-spinning/.env`:
 
-| Variable            | Value                                                         |
-| ------------------- | ------------------------------------------------------------- |
-| `ACR_ACCESS_KEY`    | The ACRCloud project's access key                             |
-| `ACR_ACCESS_SECRET` | The ACRCloud project's secret key                             |
-| `ACR_HOST`          | The project's host, such as `identify-us-west-2.acrcloud.com` |
-| `DISCOGS_TOKEN`     | The Discogs token                                             |
+| Variable                 | Value                                                         |
+| ------------------------ | ------------------------------------------------------------- |
+| `ACRCLOUD_ACCESS_KEY`    | The ACRCloud project's access key                             |
+| `ACRCLOUD_ACCESS_SECRET` | The ACRCloud project's secret key                             |
+| `ACRCLOUD_HOST`          | The project's host, such as `identify-us-west-2.acrcloud.com` |
+| `DISCOGS_TOKEN`          | The Discogs token                                             |
 
 ## 4. Configure
 

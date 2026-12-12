@@ -2,10 +2,10 @@
 # They are read from this file alone, the one beside config.toml.
 
 # ACRCloud Identification project credentials (console.acrcloud.com).
-ACR_ACCESS_KEY=your-acr-access-key
-ACR_ACCESS_SECRET=your-acr-access-secret
+ACRCLOUD_ACCESS_KEY=your-acrcloud-access-key
+ACRCLOUD_ACCESS_SECRET=your-acrcloud-access-secret
 # The region host of the ACRCloud project. Defaults to us-west-2.
-ACR_HOST=identify-us-west-2.acrcloud.com
+ACRCLOUD_HOST=identify-us-west-2.acrcloud.com
 
 # Discogs personal access token (discogs.com/settings/developers).
 DISCOGS_TOKEN=your-discogs-personal-access-token

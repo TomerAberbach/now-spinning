@@ -13,9 +13,9 @@ from .identification import Identification, Identifier
 def build_identifier(config: IdentifyConfig, secrets: Secrets) -> Identifier:
     return AcrCloudIdentifier(
         config,
-        secrets.acr_access_key,
-        secrets.acr_access_secret,
-        host=secrets.acr_host,
+        secrets.acrcloud_access_key,
+        secrets.acrcloud_access_secret,
+        host=secrets.acrcloud_host,
     )
 
 

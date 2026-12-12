@@ -318,7 +318,7 @@ def an_install(tmp_path: Path) -> Path:
         "[journal]\nenabled = true\n", encoding="utf-8"
     )
     (tmp_path / ".env").write_text(
-        "ACR_ACCESS_KEY=key\nACR_ACCESS_SECRET=secret\n", encoding="utf-8"
+        "ACRCLOUD_ACCESS_KEY=key\nACRCLOUD_ACCESS_SECRET=secret\n", encoding="utf-8"
     )
     release_cache = JsonReleaseCache(tmp_path / "cache/discogs.json", [])
     release_cache.save(fetched())

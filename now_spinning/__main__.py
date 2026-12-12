@@ -177,7 +177,7 @@ def _init(config_path: Path) -> int:
         print(f"Nothing to write: {config_path.parent} already has both files")
         return 0
     print(
-        "Fill in .env (ACR_* and DISCOGS_TOKEN) and edit the config, "
+        "Fill in .env (ACRCLOUD_* and DISCOGS_TOKEN) and edit the config, "
         f"then run: {how_to_run(config_path)}"
     )
     return 0

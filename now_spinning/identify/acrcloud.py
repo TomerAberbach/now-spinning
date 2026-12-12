@@ -39,7 +39,9 @@ class AcrCloudIdentifier(Identifier):
         transport: httpx2.AsyncBaseTransport | None = None,
     ):
         if not access_key or not access_secret:
-            raise ValueError("ACR_ACCESS_KEY and ACR_ACCESS_SECRET are required")
+            raise ValueError(
+                "ACRCLOUD_ACCESS_KEY and ACRCLOUD_ACCESS_SECRET are required"
+            )
         self._access_key = access_key
         self._access_secret = access_secret
         self._url = f"https://{host or DEFAULT_HOST}{_ENDPOINT}"

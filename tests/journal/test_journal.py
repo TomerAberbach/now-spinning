@@ -431,8 +431,8 @@ def body(path: Path) -> list[dict[str, Any]]:
 def test_secrets_never_reach_the_journal(tmp_path: Path) -> None:
     config = Config(
         secrets=Secrets(
-            acr_access_key="ACRKEY-shouldnotappear",
-            acr_access_secret="ACRSECRET-shouldnotappear",
+            acrcloud_access_key="ACRKEY-shouldnotappear",
+            acrcloud_access_secret="ACRSECRET-shouldnotappear",
             discogs_token="DISCOGS-shouldnotappear",
         )
     )
