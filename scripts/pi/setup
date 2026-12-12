@@ -45,11 +45,10 @@ main() {
 
   if [ "$eink" -eq 1 ]; then
     echo "==> Setting up the e-ink panel (pass --no-eink to skip)"
-    # lgpio lacks a prebuilt wheel for the Pi and compiles from source: it needs
-    # SWIG and a C toolchain (absent on Raspberry Pi OS Lite) to build, and the
-    # liblgpio C library to link against. Install them before Now Spinning builds
-    # it.
-    sudo apt-get install -y swig python3-dev build-essential liblgpio-dev git
+    # lgpio has no prebuilt wheel for Python 3.13, so it compiles from source
+    # there. It needs SWIG and a C toolchain (absent on Raspberry Pi OS Lite) to
+    # build, and the liblgpio C library to link against.
+    sudo apt-get install -y swig python3-dev build-essential liblgpio-dev
     sudo raspi-config nonint do_spi 0
   fi
 
