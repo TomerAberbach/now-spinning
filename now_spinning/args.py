@@ -7,6 +7,7 @@ from enum import StrEnum
 
 from .config import DEFAULT_CONFIG_NAME
 from .idle_slot import IdleSlot
+from .panel_pattern import PanelPattern
 from .renewal import Renewable
 
 
@@ -89,6 +90,14 @@ class UnqueueScreen:
     config_path: str = DEFAULT_CONFIG_NAME
 
 
+@dataclass(frozen=True)
+class PanelTest:
+    pattern: PanelPattern = PanelPattern.FRAME
+    driver: str | None = None
+    """The panel's driver module, or None for the config's."""
+    config_path: str = DEFAULT_CONFIG_NAME
+
+
 Args = (
     Run
     | Init
@@ -104,6 +113,7 @@ Args = (
     | SetScreen
     | QueueScreen
     | UnqueueScreen
+    | PanelTest
 )
 
 
@@ -227,6 +237,31 @@ def _parser() -> argparse.ArgumentParser:
         "unqueue-screen",
         lambda given: UnqueueScreen(given.config),
         help="Ask the running process to drop the queued idle screen",
+    )
+    test_panel = subcommand(
+        "test-panel",
+        lambda given: PanelTest(given.pattern, given.driver, given.config),
+        help="Paint a test frame on the panel. Stop the service first",
+    )
+    test_panel.set_defaults(pattern=PanelPattern.FRAME)
+    patterns = test_panel.add_mutually_exclusive_group()
+    patterns.add_argument(
+        "--clear",
+        dest="pattern",
+        action="store_const",
+        const=PanelPattern.CLEAR,
+        help="Clean a panel that shows a faint old image instead, by flashing it "
+        "black and white many times",
+    )
+    patterns.add_argument(
+        "--gray",
+        dest="pattern",
+        action="store_const",
+        const=PanelPattern.GRAYS,
+        help="Paint the panel's four shades in order instead",
+    )
+    test_panel.add_argument(
+        "--driver", help="Try this Waveshare driver instead of the config's"
     )
     return parser
 

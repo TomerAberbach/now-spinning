@@ -5,6 +5,8 @@ from now_spinning.args import (
     Init,
     LiveRun,
     NextScreen,
+    PanelPattern,
+    PanelTest,
     QueueScreen,
     Record,
     Renew,
@@ -141,6 +143,27 @@ def test_unqueue_screen_takes_a_config() -> None:
     args = parse_args(["unqueue-screen", "-c", "other/config.toml"])
 
     assert args == UnqueueScreen(config_path="other/config.toml")
+
+
+@pytest.mark.parametrize(
+    ("flags", "pattern"),
+    [
+        ([], PanelPattern.FRAME),
+        (["--gray"], PanelPattern.GRAYS),
+        (["--clear"], PanelPattern.CLEAR),
+    ],
+)
+def test_test_panel_takes_what_to_paint(
+    flags: list[str], pattern: PanelPattern
+) -> None:
+    args = parse_args(["test-panel", *flags, "--driver", "epd7in5_V2"])
+
+    assert args == PanelTest(pattern, driver="epd7in5_V2")
+
+
+def test_test_panel_paints_one_thing() -> None:
+    with pytest.raises(SystemExit):
+        parse_args(["test-panel", "--gray", "--clear"])
 
 
 def test_set_screen_refuses_a_name_no_idle_screen_has() -> None:

@@ -20,6 +20,7 @@ from .args import (
     DurationsReport,
     Init,
     NextScreen,
+    PanelTest,
     QueueScreen,
     Record,
     Renew,
@@ -48,7 +49,7 @@ from .clock import utc_now
 from .collection import build_collection, durations_report
 from .collection.live import LiveCollection
 from .collection.places import PlaceLocator
-from .config import Config, load_config
+from .config import Config, EinkConfig, load_config
 from .control import (
     ControlClient,
     ControlServer,
@@ -75,6 +76,7 @@ from .install import (
 from .journal import JournalSnapshot, entries
 from .live_state import LiveObserver
 from .notify import build_dispatcher, build_eink_sink, build_locator
+from .panel_pattern import PanelPattern
 from .process import Process, StopRequest, build_album_session, build_turntable
 from .renewal import (
     Renewable,
@@ -134,6 +136,8 @@ def main(argv: list[str] | None = None) -> int:
             return _queue_answered(_asked(control_socket, control.queue_screen(slot)))
         case UnqueueScreen():
             return _queue_answered(_asked(control_socket, control.unqueue_screen()))
+        case PanelTest(pattern=pattern, driver=driver):
+            return _test_panel(config.eink, pattern, driver)
         case Run() as run:
             return _run(run, config)
 
@@ -219,6 +223,24 @@ def _web(config: Config, config_path: str) -> int:
         )
         return os.EX_CONFIG
     return 0 if serve(config) else 1
+
+
+def _test_panel(config: EinkConfig, pattern: PanelPattern, driver: str | None) -> int:
+    # The driver's failures are journal entries, which only the log shows here.
+    _configure_logging(verbose=False)
+    try:
+        from .notify.eink.selftest import selftest
+
+        return selftest(
+            config if driver is None else config.model_copy(update={"driver": driver}),
+            pattern,
+        )
+    except ModuleNotFoundError as error:
+        print(
+            f'The panel needs the eink extra ({error}). Install "now-spinning[eink]"',
+            file=sys.stderr,
+        )
+        return os.EX_CONFIG
 
 
 def _durations_report(config: Config, verbose: bool) -> int:

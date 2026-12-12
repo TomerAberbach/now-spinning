@@ -64,6 +64,20 @@ def config_written_at(tmp_path: Path, when: float):
 A_YEAR_S = 365 * 24 * 3600
 
 
+def test_a_panel_that_does_not_open_fails_its_test(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = tmp_path / "config.toml"
+    config_path.write_text("", encoding="utf-8")
+
+    status = main(
+        ["test-panel", "--driver", "no_such_driver", "--config", str(config_path)]
+    )
+
+    assert status == 1
+    assert "no_such_driver" in capsys.readouterr().err
+
+
 def test_a_unit_is_refused_for_a_config_that_is_not_there(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -1,95 +1,47 @@
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 
-from ...config import DEFAULT_CONFIG_NAME, EinkConfig
+from ...config import EinkConfig
+from ...panel_pattern import PanelPattern
 from .panel import GRAY_SHADES, MID_GRAY, open_panel
 from .render import FrameRenderer
 from .screen import CardScreen, TrackProgress
 
 if TYPE_CHECKING:
-    import argparse
-
     from PIL.Image import Image
 
 
-def selftest(argv: list[str] | None = None) -> int:
-    args = _parse_args(argv)
-    config = _eink_config(args.config, args.driver)
-    if config is None:
-        return 2
-
+def selftest(config: EinkConfig, pattern: PanelPattern) -> int:
     panel = open_panel(config)
     if panel is None:
         print(
-            f"Could not open the panel (driver {config.driver}). "
-            "Check the driver name, the wiring, and that SPI is enabled."
+            f"Could not open the panel (driver {config.driver}). Check the driver "
+            "name, the wiring, and that SPI is enabled",
+            file=sys.stderr,
         )
         return 1
-    print(f"Panel initialized: {panel.width}x{panel.height}")
+    print(f"Opened the panel: {panel.width}x{panel.height}")
 
-    if args.clear:
-        panel.deep_clean()
-        print("Deep-cleaned the panel — it should now be blank and ghost-free.")
-        return 0
-
-    if args.gray:
-        panel.paint_full(_ramp(panel.width, panel.height))
-        panel.sleep()
-        print(
-            "Painted a four-step ramp, labelled 0 to 3 left to right. It should "
-            "darken to the right, in four distinct steps. If steps 1 and 2 are "
-            "swapped, flip _GRAY_NEW/_GRAY_OLD in panel.py."
-        )
-    else:
-        panel.paint_full(_test_frame(config, panel.width, panel.height))
-        panel.sleep()
-        print("Painted a test frame. Check the panel.")
-    print("It stays up until something else paints; --clear blanks it.")
+    match pattern:
+        case PanelPattern.CLEAR:
+            panel.deep_clean()
+            print("Cleaned the panel. It is now blank")
+            return 0
+        case PanelPattern.GRAYS:
+            # Swapped middle shades mean _GRAY_NEW and _GRAY_OLD are swapped.
+            panel.paint_full(_ramp(panel.width, panel.height))
+            print(
+                "Painted the four shades, numbered 0 to 3. They darken from left to "
+                "right, in even steps"
+            )
+        case PanelPattern.FRAME:
+            panel.paint_full(_test_frame(config, panel.width, panel.height))
+            print("Painted a test frame")
+    panel.sleep()
+    print("It stays up until something else is painted. --clear blanks it")
     return 0
-
-
-def _parse_args(argv: list[str] | None) -> argparse.Namespace:
-    import argparse
-
-    parser = argparse.ArgumentParser(
-        prog="python -m now_spinning.notify.eink",
-        description="Paint a test frame on the configured e-ink panel.",
-    )
-    parser.add_argument("-c", "--config", default=DEFAULT_CONFIG_NAME)
-    parser.add_argument("--driver", help="Override the [eink] driver module")
-    parser.add_argument(
-        "--clear",
-        action="store_true",
-        help="Deep-clean retained ghosting (many black/white flushes) instead "
-        "of painting a test frame",
-    )
-    parser.add_argument(
-        "--gray",
-        action="store_true",
-        help="Paint a four-step gray ramp instead of a test frame, to check the "
-        "panel's shade order",
-    )
-    return parser.parse_args(argv)
-
-
-def _eink_config(path: str, driver: str | None) -> EinkConfig | None:
-    """None where the config file is present and refused."""
-    from pydantic import ValidationError
-
-    from ...config import load_config
-
-    try:
-        config = load_config(path).eink
-    except FileNotFoundError:
-        print(f"No {path}; using default e-ink settings")
-        config = EinkConfig()
-    except ValidationError as error:
-        print(f"{path} is invalid:\n{error}")
-        return None
-    if driver:
-        config = config.model_copy(update={"driver": driver})
-    return config
 
 
 def _ramp(width: int, height: int) -> Image:

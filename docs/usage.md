@@ -133,9 +133,8 @@ journalctl -u now-spinning -f
 To test the panel, stop the service, then from the config directory:
 
 ```bash
-panel=~/.local/share/uv/tools/now-spinning/bin/python
-$panel -m now_spinning.notify.eink           # paint a test frame
-$panel -m now_spinning.notify.eink --clear   # clean a panel with a faint old image
+now-spinning test-panel           # paint a test frame
+now-spinning test-panel --clear   # clean a panel with a faint old image
 ```
 
 ### The journal
