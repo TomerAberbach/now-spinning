@@ -15,127 +15,140 @@
 # installs from that instead of from the index.
 set -euo pipefail
 
-# The paths below are the ones scripts/pi/env holds for the scripts run from a
-# checkout. Nothing here can source it, so change them together.
-eink=1
-dir="$HOME/now-spinning"
-for arg in "$@"; do
-  case "$arg" in
-    --no-eink) eink=0 ;;
-    -*) echo "Unknown option: $arg (use --no-eink)" >&2; exit 2 ;;
-    *) dir="$arg" ;;
-  esac
-done
+# A function, so a download that is cut off runs none of it.
+main() {
+  # The paths below are the ones scripts/pi/env holds for the scripts run from a
+  # checkout. Nothing here can source it, so change them together.
+  eink=1
+  dir="$HOME/now-spinning"
+  for arg in "$@"; do
+    case "$arg" in
+      --no-eink) eink=0 ;;
+      -*) echo "Unknown option: $arg (use --no-eink)" >&2; exit 2 ;;
+      *) dir="$arg" ;;
+    esac
+  done
 
-echo "==> Installing PortAudio and text shaping runtimes"
-sudo apt-get update
-# Pillow loads fribidi at runtime to shape text, and sets type unkerned when it
-# is missing, so the panel would quietly disagree with the rendering goldens.
-sudo apt-get install -y libportaudio2 libfribidi0
+  # dpkg's architecture, because a 32-bit Raspberry Pi OS can run a 64-bit kernel,
+  # which is what uname describes.
+  if [ ! -f /etc/rpi-issue ] || [ "$(dpkg --print-architecture)" != arm64 ]; then
+    echo "Setup needs the 64-bit Raspberry Pi OS. Nothing was changed." >&2
+    exit 1
+  fi
 
-if [ "$eink" -eq 1 ]; then
-  echo "==> Setting up the e-ink panel (pass --no-eink to skip)"
-  # lgpio lacks a prebuilt wheel for the Pi and compiles from source: it needs
-  # SWIG and a C toolchain (absent on Raspberry Pi OS Lite) to build, and the
-  # liblgpio C library to link against. Install them before Now Spinning builds
-  # it.
-  sudo apt-get install -y swig python3-dev build-essential liblgpio-dev git
-  sudo raspi-config nonint do_spi 0
-fi
+  echo "==> Installing PortAudio and text shaping runtimes"
+  sudo apt-get update
+  # Pillow loads fribidi at runtime to shape text, and sets type unkerned when
+  # it is missing, so the panel would quietly disagree with the rendering
+  # goldens.
+  sudo apt-get install -y libportaudio2 libfribidi0
 
-if ! command -v uv >/dev/null && [ ! -x "$HOME/.local/bin/uv" ]; then
-  echo "==> Installing uv"
-  curl -LsSf https://astral.sh/uv/install.sh | sh
-fi
-export PATH="$HOME/.local/bin:$PATH"
+  if [ "$eink" -eq 1 ]; then
+    echo "==> Setting up the e-ink panel (pass --no-eink to skip)"
+    # lgpio lacks a prebuilt wheel for the Pi and compiles from source: it needs
+    # SWIG and a C toolchain (absent on Raspberry Pi OS Lite) to build, and the
+    # liblgpio C library to link against. Install them before Now Spinning builds
+    # it.
+    sudo apt-get install -y swig python3-dev build-essential liblgpio-dev git
+    sudo raspi-config nonint do_spi 0
+  fi
 
-# A checkout synced by scripts/pi/deploy is installed from instead of the
-# index, so re-running setup on a Pi under test keeps it on the checkout.
-src="$HOME/now-spinning-src"
-if [ -f "$src/pyproject.toml" ]; then
-  echo "==> Installing Now Spinning from the checkout at $src"
-  spec="$src"
-  editable=(--editable)
-else
-  echo "==> Installing Now Spinning"
-  spec="now-spinning"
-  editable=()
-fi
+  if ! command -v uv >/dev/null && [ ! -x "$HOME/.local/bin/uv" ]; then
+    echo "==> Installing uv"
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+  fi
+  export PATH="$HOME/.local/bin:$PATH"
 
-if [ "$eink" -eq 1 ]; then
-  # waveshare-epaper's metadata declares RPi.GPIO, which its Raspberry Pi path
-  # never imports: it drives the panel through gpiozero and spidev, installed
-  # beside it. RPi.GPIO publishes wheels for armv6l alone, so 64-bit Raspberry
-  # Pi OS compiles it from source to install a library nothing loads, and the
-  # library fails on a Pi 5. A marker that no platform satisfies drops
-  # it from the resolution.
-  overrides="$(mktemp)"
-  trap 'rm -f "$overrides"' EXIT
-  echo "RPi.GPIO; sys_platform == 'never'" >"$overrides"
-  uv tool install --force --overrides "$overrides" "${editable[@]}" "$spec[eink,web]"
-else
-  uv tool install --force "${editable[@]}" "$spec[web]"
-fi
+  # A checkout synced by scripts/pi/deploy is installed from instead of the
+  # index, so re-running setup on a Pi under test keeps it on the checkout.
+  src="$HOME/now-spinning-src"
+  if [ -f "$src/pyproject.toml" ]; then
+    echo "==> Installing Now Spinning from the checkout at $src"
+    spec="$src"
+    editable=(--editable)
+  else
+    echo "==> Installing Now Spinning"
+    spec="now-spinning"
+    editable=()
+  fi
 
-echo "==> Writing the config directory at $dir"
-# What init writes is what --no-eink may edit. A config already there is the
-# user's, and init keeps it: turning the panel off in it would undo a setting
-# they chose.
-fresh_config=0
-[ -f "$dir/config.toml" ] || fresh_config=1
-"$HOME/.local/bin/now-spinning" init --config "$dir/config.toml"
-if [ "$eink" -eq 0 ] && [ "$fresh_config" -eq 1 ]; then
-  # The starting config enables the panel, so turn it off when it's being
-  # skipped. Scoped to the section: every optional feature has an enabled=, and
-  # an unscoped substitution would switch off the journal and webhook too.
-  sed -i '/^\[eink\]/,/^\[/ s/^enabled = true/enabled = false/' "$dir/config.toml"
-fi
+  if [ "$eink" -eq 1 ]; then
+    # waveshare-epaper's metadata declares RPi.GPIO, which its Raspberry Pi path
+    # never imports: it drives the panel through gpiozero and spidev, installed
+    # beside it. RPi.GPIO publishes wheels for armv6l alone, so 64-bit Raspberry
+    # Pi OS compiles it from source to install a library nothing loads, and the
+    # library fails on a Pi 5. A marker that no platform satisfies drops
+    # it from the resolution.
+    overrides="$(mktemp)"
+    trap 'rm -f "$overrides"' EXIT
+    echo "RPi.GPIO; sys_platform == 'never'" >"$overrides"
+    uv tool install --force --overrides "$overrides" "${editable[@]}" "${spec}[eink,web]"
+  else
+    uv tool install --force "${editable[@]}" "${spec}[web]"
+  fi
 
-if ! id -nG "$USER" | grep -qw audio; then
-  echo "==> Adding $USER to the audio group (log out and back in for it to apply)"
-  sudo usermod -aG audio "$USER"
-fi
+  echo "==> Writing the config directory at $dir"
+  # What init writes is what --no-eink may edit. A config already there is the
+  # user's, and init keeps it: turning the panel off in it would undo a setting
+  # they chose.
+  fresh_config=0
+  [ -f "$dir/config.toml" ] || fresh_config=1
+  "$HOME/.local/bin/now-spinning" init --config "$dir/config.toml"
+  if [ "$eink" -eq 0 ] && [ "$fresh_config" -eq 1 ]; then
+    # The starting config enables the panel, so turn it off when it's being
+    # skipped. Scoped to the section: every optional feature has an enabled=,
+    # and an unscoped substitution would switch off the journal and webhook too.
+    sed -i '/^\[eink\]/,/^\[/ s/^enabled = true/enabled = false/' "$dir/config.toml"
+  fi
 
-# Where the Pi has no IPv6 address, nothing answers the IPv6 half of a .local
-# lookup, so a browser waits about 5 s for it before it opens the web app.
-device="$(ip route show default | awk '{ print $5; exit }')"
-if command -v nmcli >/dev/null && [ -n "$device" ] &&
-  [ -z "$(ip -6 address show dev "$device" scope link)" ]; then
-  echo "==> Giving $device an IPv6 address, so now-spinning.local is found quickly"
-  connection="$(nmcli -g GENERAL.CONNECTION device show "$device")"
-  sudo nmcli connection modify "$connection" ipv6.method link-local
-  sudo nmcli device reapply "$device"
-fi
+  if ! id -nG "$USER" | grep -qw audio; then
+    echo "==> Adding $USER to the audio group (log out and back in for it to apply)"
+    sudo usermod -aG audio "$USER"
+  fi
 
-# Raspberry Pi OS keeps the systemd journal in RAM by default, so the service's
-# logs would vanish on reboot. Persisting them to disk keeps the logs of past
-# processes for debugging (journalctl caps disk usage on its own).
-if [ ! -d /var/log/journal ]; then
-  echo "==> Enabling persistent journald logs"
-  sudo mkdir -p /var/log/journal
-  sudo systemd-tmpfiles --create --prefix /var/log/journal
-  sudo systemctl restart systemd-journald
-fi
+  # Where the Pi has no IPv6 address, nothing answers the IPv6 half of a .local
+  # lookup, so a browser waits about 5 s for it before it opens the web app.
+  device="$(ip route show default | awk '{ print $5; exit }')"
+  if command -v nmcli >/dev/null && [ -n "$device" ] &&
+    [ -z "$(ip -6 address show dev "$device" scope link)" ]; then
+    echo "==> Giving $device an IPv6 address, so now-spinning.local is found quickly"
+    connection="$(nmcli -g GENERAL.CONNECTION device show "$device")"
+    sudo nmcli connection modify "$connection" ipv6.method link-local
+    sudo nmcli device reapply "$device"
+  fi
 
-echo
-echo "Setup complete. Next steps:"
-echo "  0. Exit and re-enter SSH so uv (and the audio group) take effect"
-echo "  1. Edit $dir/.env and $dir/config.toml"
-if [ "$eink" -eq 1 ]; then
-  echo "     (set [eink] driver to your panel's module; SPI needs a reboot)"
-fi
-# Every command below reads config.toml from the directory it runs in.
-echo "  2. Work from the config directory: cd $dir"
-echo "  3. Find your audio device name:"
-echo "       ~/.local/share/uv/tools/now-spinning/bin/python -m sounddevice"
-echo "  4. Test in the foreground:         now-spinning -v"
-echo "  5. Install the service:"
-echo "       now-spinning service-unit |"
-echo "         sudo tee /etc/systemd/system/now-spinning.service"
-echo "       sudo systemctl daemon-reload"
-echo "       sudo systemctl enable --now now-spinning"
-echo "  6. Serve the web app, if you want it (set [web] enabled = true first):"
-echo "       now-spinning web-unit |"
-echo "         sudo tee /etc/systemd/system/now-spinning-web.service"
-echo "       sudo systemctl daemon-reload"
-echo "       sudo systemctl enable --now now-spinning-web"
+  # Raspberry Pi OS keeps the systemd journal in RAM by default, so the service's
+  # logs would vanish on reboot. Persisting them to disk keeps the logs of past
+  # processes for debugging (journalctl caps disk usage on its own).
+  if [ ! -d /var/log/journal ]; then
+    echo "==> Enabling persistent journald logs"
+    sudo mkdir -p /var/log/journal
+    sudo systemd-tmpfiles --create --prefix /var/log/journal
+    sudo systemctl restart systemd-journald
+  fi
+
+  echo
+  echo "Setup complete. Next steps:"
+  echo "  0. Exit and re-enter SSH so uv (and the audio group) take effect"
+  echo "  1. Edit $dir/.env and $dir/config.toml"
+  if [ "$eink" -eq 1 ]; then
+    echo "     (set [eink] driver to your panel's module; SPI needs a reboot)"
+  fi
+  # Every command below reads config.toml from the directory it runs in.
+  echo "  2. Work from the config directory: cd $dir"
+  echo "  3. Find your audio device name:"
+  echo "       ~/.local/share/uv/tools/now-spinning/bin/python -m sounddevice"
+  echo "  4. Test in the foreground:         now-spinning -v"
+  echo "  5. Install the service:"
+  echo "       now-spinning service-unit |"
+  echo "         sudo tee /etc/systemd/system/now-spinning.service"
+  echo "       sudo systemctl daemon-reload"
+  echo "       sudo systemctl enable --now now-spinning"
+  echo "  6. Serve the web app, if you want it (set [web] enabled = true first):"
+  echo "       now-spinning web-unit |"
+  echo "         sudo tee /etc/systemd/system/now-spinning-web.service"
+  echo "       sudo systemctl daemon-reload"
+  echo "       sudo systemctl enable --now now-spinning-web"
+}
+
+main "$@"
