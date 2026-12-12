@@ -150,7 +150,7 @@ async def test_gap_escalating_to_stopped_emits_gap_first() -> None:
 
 async def test_rejected_weak_identification_leaves_the_playhead_alone() -> None:
     def _reading(i: int) -> Reading:
-        return Reading(release=_SUITE, track=_SUITE.tracks[i - 1], similarity=0.9)
+        return Reading(release=_SUITE, track=_SUITE.tracks[i - 1], title_similarity=0.9)
 
     under_test = fakes.album_session(
         reading=_reading(2), identification=replace(IDENTIFICATION, confidence=_WEAK)
@@ -209,7 +209,9 @@ def _strip_durations(under_test: AlbumSessionUnderTest) -> None:
         RELEASE, tracks=tuple(replace(x, duration_ms=None) for x in RELEASE.tracks)
     )
     under_test.playhead.seed(
-        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
+        Readings(
+            Reading(release=release, track=release.tracks[0], title_similarity=0.9)
+        ),
         replace(IDENTIFICATION, duration_ms=None),
         now=0.0,
     )
@@ -233,7 +235,9 @@ def _seed_duration(under_test: AlbumSessionUnderTest, duration_ms: int) -> None:
         RELEASE, tracks=tuple(replace(x, duration_ms=None) for x in RELEASE.tracks)
     )
     under_test.playhead.seed(
-        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
+        Readings(
+            Reading(release=release, track=release.tracks[0], title_similarity=0.9)
+        ),
         replace(IDENTIFICATION, duration_ms=duration_ms),
         now=0.0,
     )
@@ -246,7 +250,9 @@ async def test_advance_into_durationless_track_spends_its_identify() -> None:
     )
     under_test = await seeded_album_session()
     under_test.playhead.seed(
-        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
+        Readings(
+            Reading(release=release, track=release.tracks[0], title_similarity=0.9)
+        ),
         IDENTIFICATION,
         now=0.0,
     )
@@ -266,13 +272,15 @@ async def test_identified_duration_on_the_tracked_track_reaches_the_sinks() -> N
         tracks=(RELEASE.tracks[0], replace(RELEASE.tracks[1], duration_ms=None)),
     )
     under_test = fakes.album_session(
-        reading=Reading(release=release, track=release.tracks[1], similarity=0.9),
+        reading=Reading(release=release, track=release.tracks[1], title_similarity=0.9),
         identification=replace(
             IDENTIFICATION, title="Two", duration_ms=180_000, play_offset_ms=12_000
         ),
     )
     under_test.playhead.seed(
-        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
+        Readings(
+            Reading(release=release, track=release.tracks[0], title_similarity=0.9)
+        ),
         IDENTIFICATION,
         now=0.0,
     )
@@ -294,7 +302,7 @@ async def test_identified_duration_on_the_tracked_track_reaches_the_sinks() -> N
 async def test_identification_confirming_a_timed_track_tells_the_sinks_nothing() -> (
     None
 ):
-    reading = Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)
+    reading = Reading(release=RELEASE, track=RELEASE.tracks[0], title_similarity=0.9)
     under_test = fakes.album_session(reading=reading, identification=IDENTIFICATION)
     under_test.playhead.seed(Readings(reading), IDENTIFICATION, now=0.0)
     await _already_playing(under_test)
@@ -365,7 +373,9 @@ async def _poll_every_due(under_test: AlbumSessionUnderTest) -> list[float]:
 async def test_flapping_quiet_cannot_keep_re_spending_identify_attempts() -> None:
     under_test = failing_album_session()
     under_test.playhead.seed(
-        Readings(Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)),
+        Readings(
+            Reading(release=RELEASE, track=RELEASE.tracks[0], title_similarity=0.9)
+        ),
         IDENTIFICATION,
         now=0.0,
     )
@@ -593,7 +603,9 @@ async def _unanswered_past_the_first_tracks_end(
     """Track One identified from 0 s as 200 s long, then a gap at 201 s and a resume
     at 205 s that three attempts leave unanswered."""
     under_test = fakes.album_session(
-        reading=Reading(release=_UNTIMED, track=_UNTIMED.tracks[0], similarity=0.9),
+        reading=Reading(
+            release=_UNTIMED, track=_UNTIMED.tracks[0], title_similarity=0.9
+        ),
         identification=replace(IDENTIFICATION, play_offset_ms=12_000),
         duration_cache=duration_cache,
     )
@@ -623,7 +635,9 @@ async def _answered(
         play_offset_ms=play_offset_ms,
     )
     under_test.collection.readings = (
-        Reading(release=_UNTIMED, track=track, similarity=0.9, artist_similarity=1.0),
+        Reading(
+            release=_UNTIMED, track=track, title_similarity=0.9, artist_similarity=1.0
+        ),
     )
     await poll_identify(under_test, 289.0)
 
@@ -660,7 +674,7 @@ async def test_seeded_mid_track_gap_is_dropped_by_the_next_silence() -> None:
 def _seeded_from_the_fingerprint(playhead: Playhead, index: int = 1) -> None:
     track = _UNTIMED.tracks[index - 1]
     playhead.seed(
-        Readings(Reading(release=_UNTIMED, track=track, similarity=0.9)),
+        Readings(Reading(release=_UNTIMED, track=track, title_similarity=0.9)),
         replace(IDENTIFICATION, duration_ms=200_000),
         now=0.0,
     )
@@ -699,7 +713,7 @@ async def test_boundary_identification_records_observed_duration(
         IDENTIFICATION, title="Two", play_offset_ms=0
     )
     under_test.collection.readings = (
-        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
+        Reading(release=RELEASE, track=RELEASE.tracks[1], title_similarity=0.9),
     )
     under_test.identify_scheduler.schedule(205.0, ScheduleReason.OVERRUN, delay=0.0)
     await poll_identify(under_test, 205.0)
@@ -718,7 +732,7 @@ async def test_a_needle_drop_s_lead_in_is_left_out_of_the_first_track(
     # The fingerprint anchors track One 3 s before the music, which began at 0 s.
     duration_cache = DurationCache(tmp_path / "durations.json")
     under_test = fakes.album_session(
-        reading=Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
+        reading=Reading(release=RELEASE, track=RELEASE.tracks[0], title_similarity=0.9),
         identification=replace(IDENTIFICATION, play_offset_ms=15_000),
         duration_cache=duration_cache,
     )
@@ -780,7 +794,7 @@ async def _identified_across_a_gap(
         IDENTIFICATION, title="Two", play_offset_ms=next_play_offset_ms
     )
     under_test.collection.readings = (
-        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
+        Reading(release=RELEASE, track=RELEASE.tracks[1], title_similarity=0.9),
     )
     await poll_identify(under_test, 172.0)
     return under_test
@@ -810,7 +824,7 @@ async def _identified_by_overrun(
         IDENTIFICATION, title=title, play_offset_ms=play_offset_ms
     )
     under_test.collection.readings = (
-        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
+        Reading(release=RELEASE, track=RELEASE.tracks[1], title_similarity=0.9),
     )
     under_test.identify_scheduler.schedule(now, ScheduleReason.OVERRUN, delay=0.0)
     await poll_identify(under_test, now)
@@ -842,7 +856,7 @@ async def test_a_rest_in_the_next_track_is_not_the_silence_that_ended_the_last(
         IDENTIFICATION, title="Two", play_offset_ms=45_000
     )
     under_test.collection.readings = (
-        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
+        Reading(release=RELEASE, track=RELEASE.tracks[1], title_similarity=0.9),
     )
     await poll_identify(under_test, 205.0)
 
@@ -930,7 +944,9 @@ async def test_an_answer_while_a_run_out_is_held_decides_whether_the_record_ende
     )
 
     under_test.playhead.seed(
-        Readings(Reading(release=two_sided, track=two_sided.tracks[2], similarity=0.9)),
+        Readings(
+            Reading(release=two_sided, track=two_sided.tracks[2], title_similarity=0.9)
+        ),
         IDENTIFICATION,
         now=105.0,
     )
@@ -1174,7 +1190,7 @@ async def test_advancing_onto_the_last_track_does_not_end_the_side() -> None:
     assert [e.side_ended for e in endings] == [False]
 
 
-BOUGHT_TODAY = Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)
+BOUGHT_TODAY = Reading(release=RELEASE, track=RELEASE.tracks[0], title_similarity=0.9)
 
 _UNTIMED_LAST = Release(
     discogs_id=2,
@@ -1210,7 +1226,7 @@ async def test_a_held_resume_starts_the_track_when_the_music_came_back() -> None
     settled_at = datetime(2026, 9, 11, 17, 22, 12, tzinfo=UTC)
     clock = SimpleNamespace(now=quiet_at)
     under_test = fakes.album_session(
-        reading=Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
+        reading=Reading(release=RELEASE, track=RELEASE.tracks[0], title_similarity=0.9),
         identification=replace(IDENTIFICATION, play_offset_ms=12_000),
         wall_clock=lambda: clock.now,
     )
@@ -1262,7 +1278,7 @@ async def test_a_seed_confirming_an_advance_is_measured_against_the_silence_cros
         IDENTIFICATION, title="Two", play_offset_ms=15_000
     )
     under_test.collection.readings = (
-        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
+        Reading(release=RELEASE, track=RELEASE.tracks[1], title_similarity=0.9),
     )
     under_test.identify_scheduler.schedule(
         204.0, PlayheadAsk.ADVANCED_WITHOUT_DURATION, delay=0.0
@@ -1633,7 +1649,7 @@ async def seeded_album_session(
 
 
 def first_track_of(release: Release) -> Reading:
-    return Reading(release=release, track=release.tracks[0], similarity=0.9)
+    return Reading(release=release, track=release.tracks[0], title_similarity=0.9)
 
 
 def pending_identify(under_test: AlbumSessionUnderTest) -> PendingIdentify:
@@ -1682,14 +1698,14 @@ async def test_the_journal_is_named_only_once_the_readings_settle(
 ) -> None:
     under_test = await unseeded_album_session(IDENTIFICATION)
     under_test.collection.readings = (
-        Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
-        Reading(release=_TWIN, track=_TWIN.tracks[0], similarity=0.9),
+        Reading(release=RELEASE, track=RELEASE.tracks[0], title_similarity=0.9),
+        Reading(release=_TWIN, track=_TWIN.tracks[0], title_similarity=0.9),
     )
     await identify_once(under_test, 0.0)
     unsettled = _named(journal_file)
 
     under_test.collection.readings = (
-        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9),
+        Reading(release=RELEASE, track=RELEASE.tracks[1], title_similarity=0.9),
     )
     under_test.identifier.identification = replace(IDENTIFICATION, title="Two")
     await identify_once(under_test, 200.0)
@@ -1772,12 +1788,12 @@ class _BreakableCollection(FakeCollection):
 async def test_a_seed_that_settles_the_readings_tells_the_sinks_the_record() -> None:
     under_test = await unseeded_album_session(IDENTIFICATION)
     under_test.collection.readings = (
-        Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
-        Reading(release=_TWIN, track=_TWIN.tracks[0], similarity=0.9),
+        Reading(release=RELEASE, track=RELEASE.tracks[0], title_similarity=0.9),
+        Reading(release=_TWIN, track=_TWIN.tracks[0], title_similarity=0.9),
     )
     await identify_once(under_test, 12.0)
     under_test.collection.readings = (
-        Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
+        Reading(release=RELEASE, track=RELEASE.tracks[0], title_similarity=0.9),
     )
 
     await identify_once(under_test, 100.0)
@@ -1813,7 +1829,7 @@ async def unseeded_album_session(
     duration_cache: DurationCache | None = None,
 ) -> AlbumSessionUnderTest:
     under_test = fakes.album_session(
-        reading=Reading(release=RELEASE, track=found_track, similarity=0.9),
+        reading=Reading(release=RELEASE, track=found_track, title_similarity=0.9),
         identification=identification,
         duration_cache=duration_cache,
     )
@@ -1825,8 +1841,8 @@ async def test_giving_up_on_the_readings_tells_the_sinks_the_likeliest() -> None
     under_test = fakes.album_session()
     under_test.playhead.seed(
         Readings(
-            Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
-            (Reading(release=_TWIN, track=_TWIN.tracks[0], similarity=0.9),),
+            Reading(release=RELEASE, track=RELEASE.tracks[0], title_similarity=0.9),
+            (Reading(release=_TWIN, track=_TWIN.tracks[0], title_similarity=0.9),),
         ),
         IDENTIFICATION,
         now=0.0,
@@ -1850,8 +1866,8 @@ async def test_readings_settled_at_a_real_gap_correct_the_track_that_ended() -> 
     under_test = fakes.album_session()
     under_test.playhead.seed(
         Readings(
-            Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9),
-            (Reading(release=_TWIN, track=_TWIN.tracks[0], similarity=0.9),),
+            Reading(release=RELEASE, track=RELEASE.tracks[0], title_similarity=0.9),
+            (Reading(release=_TWIN, track=_TWIN.tracks[0], title_similarity=0.9),),
         ),
         IDENTIFICATION,
         now=0.0,

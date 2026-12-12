@@ -12,7 +12,7 @@ from .titles import Title, TitleForm, TitleSearch, normalize, parsed_title, rati
 class Reading:
     release: Release
     track: Track
-    similarity: float
+    title_similarity: float
     """The titles' agreement, which admits a reading."""
     artist_similarity: float = 0.0
     """The credits' agreement, which ranks a reading."""
@@ -74,7 +74,7 @@ def find(
     best_readings: tuple[Reading, ...] = ()
     title = Title.parse(query.title)
     for search in title.searches():
-        bar = threshold if not best_readings else best_readings[0].similarity
+        bar = threshold if not best_readings else best_readings[0].title_similarity
         readings = _best(
             releases,
             search,
@@ -86,7 +86,7 @@ def find(
         )
         if readings and (
             not best_readings
-            or readings[0].similarity > best_readings[0].similarity + _TIE
+            or readings[0].title_similarity > best_readings[0].title_similarity + _TIE
         ):
             best_readings = readings
     return best_readings
@@ -126,7 +126,7 @@ def _best(
                 Reading(
                     release=release,
                     track=track,
-                    similarity=similarity,
+                    title_similarity=similarity,
                     artist_similarity=_credit_similarity(artist_q, track, release_sim),
                     title_form=search.form,
                     medley_part=search.medley_part(track_title, similarity),
@@ -139,7 +139,7 @@ def _best(
     best_readings = [
         reading
         for reading in scored_readings
-        if reading.similarity >= best_score - _TIE
+        if reading.title_similarity >= best_score - _TIE
     ]
     return _break_tie(
         _live_takes(best_readings) if live else best_readings,

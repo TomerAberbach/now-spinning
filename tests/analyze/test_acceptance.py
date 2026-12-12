@@ -45,7 +45,7 @@ def _accepts(confidence: float, *, in_collection: bool) -> bool:
             Reading(
                 release=RELEASE,
                 track=RELEASE.tracks[0],
-                similarity=0.9,
+                title_similarity=0.9,
                 artist_similarity=1.0,
             ),
         )
@@ -146,7 +146,7 @@ def _readings(index: int) -> Readings:
         Reading(
             release=_SUITE,
             track=_SUITE.tracks[index - 1],
-            similarity=0.9,
+            title_similarity=0.9,
             artist_similarity=1.0,
         ),
     )
@@ -159,7 +159,7 @@ def test_a_weak_identification_with_no_playhead_must_clear_a_higher_credit_bar()
         Reading(
             release=_SUITE,
             track=_SUITE.tracks[3],
-            similarity=0.9,
+            title_similarity=0.9,
             # Between the credit bar (0.6) and the uncorroborated one (0.8)
             artist_similarity=0.7,
         ),
@@ -181,7 +181,7 @@ def test_a_credit_a_catalogue_spelled_differently_still_clears_the_higher_bar() 
         Reading(
             release=_SUITE,
             track=_SUITE.tracks[3],
-            similarity=0.9,
+            title_similarity=0.9,
             artist_similarity=0.85,  # past the uncorroborated credit bar (0.8)
         ),
     )
@@ -230,7 +230,7 @@ def test_a_reading_of_a_derived_title_must_clear_the_full_bar(
         Reading(
             release=RELEASE,
             track=RELEASE.tracks[0],
-            similarity=1.0,
+            title_similarity=1.0,
             title_form=title_form,
         ),
     )
@@ -244,7 +244,7 @@ def test_a_weak_identification_credited_to_someone_else_is_rejected() -> None:
         Reading(
             release=RELEASE,
             track=RELEASE.tracks[0],
-            similarity=1.0,
+            title_similarity=1.0,
             artist_similarity=0.42,  # below the credit bar (0.6)
         ),
     )
@@ -272,7 +272,7 @@ def _cover_readings(
         Reading(
             release=replace(RELEASE, tracks=(suite, RELEASE.tracks[1])),
             track=suite,
-            similarity=1.0,
+            title_similarity=1.0,
             artist_similarity=0.13,  # a pianist covering the composer's piece
             title_form=title_form,
             medley_part=medley_part,

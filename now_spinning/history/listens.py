@@ -11,7 +11,7 @@ class Identity:
     release: ReleaseInfo
     track: TrackInfo
     fingerprint: bool
-    similarity: float | None
+    title_similarity: float | None
 
 
 @dataclass(frozen=True)

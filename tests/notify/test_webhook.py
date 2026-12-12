@@ -112,7 +112,7 @@ SNAPSHOT_WIRE: dict[str, Any] = {
     },
     "play_offset_ms": 15_000,
     "fingerprint_id": "acr-1",
-    "similarity": 92.0,
+    "title_similarity": 92.0,
     "settled": True,
     "corrects": False,
 }
@@ -342,7 +342,7 @@ NOW_PLAYING = NowPlayingSnapshot(
     ),
     play_offset_ms=15_000,
     fingerprint_id="acr-1",
-    similarity=92.0,
+    title_similarity=92.0,
     next_track=TrackInfo(
         side="A", position="A5", index=5, title="Daybreak", duration_ms=None
     ),

@@ -117,7 +117,7 @@ def put_on(history: Path, release: Release, at: datetime) -> None:
         release.info(),
         TrackInfo("A", track.position, 1, track.title, track.duration_ms),
         fingerprint=True,
-        similarity=None,
+        title_similarity=None,
     )
     ended_at = at + timedelta(minutes=5)
     write_listen(history, Listen(at, ended_at, identity, False, True))

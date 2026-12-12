@@ -90,7 +90,7 @@ export interface NowPlayingSnapshot {
   track: TrackInfo;
   play_offset_ms: number;
   fingerprint_id: string | null;
-  similarity: number | null;
+  title_similarity: number | null;
   next_track: TrackInfo | null;
   settled: boolean;
 }

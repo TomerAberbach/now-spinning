@@ -48,7 +48,7 @@ class NowPlaying:
     track: Track
     started_at: float
     """On the monotonic time base, never the wall clock."""
-    similarity: float | None = None
+    title_similarity: float | None = None
     fingerprint_id: str | None = None
     """The fingerprint that anchored started_at at the track's own start, and None where
     a local advance placed it or where the identification was a medley the track
@@ -73,7 +73,7 @@ class NowPlaying:
             track=_track_info(self.track, self.duration_ms),
             play_offset_ms=play_offset_ms,
             fingerprint_id=self.fingerprint_id,
-            similarity=self.similarity,
+            title_similarity=self.title_similarity,
             next_track=None
             if next_track is None
             else _track_info(next_track, next_track.duration_ms),
@@ -131,7 +131,7 @@ class Seeded:
 class _Reading:
     release: Release
     track: Track
-    similarity: float | None
+    title_similarity: float | None
     seeded_duration_ms: int | None
     medley_part: int | None = None
     """Set where the identification and the track are a medley and one of its parts:
@@ -156,7 +156,7 @@ class _Reading:
         return cls(
             release=reading.release,
             track=reading.track,
-            similarity=reading.similarity,
+            title_similarity=reading.title_similarity,
             seeded_duration_ms=_seeded_duration_ms(
                 reading, identification, previous=previous, played_ms=played_ms
             ),
@@ -297,7 +297,7 @@ class _Anchored:
             release=self.likeliest.release,
             track=self.likeliest.track,
             started_at=self.started_at,
-            similarity=self.likeliest.similarity,
+            title_similarity=self.likeliest.title_similarity,
             fingerprint_id=self.fingerprint_id,
             seeded_duration_ms=self.likeliest.seeded_duration_ms,
             release_confirmed=self.release_confirmed,
@@ -710,7 +710,7 @@ def _anchored_onto(
         likeliest=replace(
             anchored.likeliest,
             track=track,
-            similarity=None,
+            title_similarity=None,
             seeded_duration_ms=None,
             identified_track=identified_track,
         ),

@@ -152,7 +152,7 @@ SNAPSHOT = NowPlayingSnapshot(
     track=TRACK,
     play_offset_ms=90_000,
     fingerprint_id="f",
-    similarity=1.0,
+    title_similarity=1.0,
     next_track=None,
 )
 TRACK_PLAYING = TrackPlaying(SNAPSHOT, NOW - timedelta(seconds=90))

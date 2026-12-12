@@ -161,7 +161,7 @@ def _heard_identity(release: ReleaseInfo) -> Identity:
             side="A", position="A1", index=1, title="Opener", duration_ms=200_000
         ),
         fingerprint=True,
-        similarity=None,
+        title_similarity=None,
     )
 
 

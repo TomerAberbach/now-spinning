@@ -54,7 +54,7 @@ async def test_a_played_track_is_written_when_it_ends(tmp_path: Path) -> None:
     }
     assert listen["ended_at"] == "2026-08-08T20:17:20Z"
     assert listen["anchored_by"] == "fingerprint"
-    assert listen["similarity"] == 94.0
+    assert listen["title_similarity"] == 94.0
     assert listen["corrected"] is False
 
 
@@ -796,7 +796,7 @@ def snapshot(
         ),
         play_offset_ms=play_offset_ms,
         fingerprint_id=fingerprint,
-        similarity=94.0,
+        title_similarity=94.0,
         next_track=None,
         settled=settled,
     )

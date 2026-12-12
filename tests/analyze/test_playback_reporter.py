@@ -187,7 +187,9 @@ async def test_an_observation_is_believed_over_a_playhead_that_has_moved() -> No
     event_dispatcher, sink = fakes.dispatcher_with_sink()
     playhead = Playhead()
     playhead.seed(
-        Readings(Reading(release=RELEASE, track=LAST_TRACK_OF_RECORD, similarity=0.9)),
+        Readings(
+            Reading(release=RELEASE, track=LAST_TRACK_OF_RECORD, title_similarity=0.9)
+        ),
         IDENTIFICATION,
         now=0.0,
     )
@@ -276,7 +278,7 @@ async def test_a_record_told_after_playback_ended_is_not_the_next_playbacks() ->
         TurntableTransition(TurntableState.NEEDLE_DOWN, TurntableState.IDLE), 5.0
     )
     playhead.seed(
-        Readings(Reading(release=RELEASE, track=FIRST_TRACK, similarity=0.9)),
+        Readings(Reading(release=RELEASE, track=FIRST_TRACK, title_similarity=0.9)),
         IDENTIFICATION,
         now=0.0,
     )
@@ -337,7 +339,7 @@ async def reporting_from(
     playhead = Playhead()
     if track is not None:
         playhead.seed(
-            Readings(Reading(release=RELEASE, track=track, similarity=0.9)),
+            Readings(Reading(release=RELEASE, track=track, title_similarity=0.9)),
             IDENTIFICATION,
             now=0.0,
         )
@@ -361,8 +363,8 @@ async def test_a_snapshot_of_an_unsettled_playhead_says_so() -> None:
     twin = Release(discogs_id=2, title="Twin", artist="Artist", tracks=RELEASE.tracks)
     playhead.seed(
         Readings(
-            Reading(release=RELEASE, track=FIRST_TRACK, similarity=0.9),
-            (Reading(release=twin, track=twin.tracks[0], similarity=0.9),),
+            Reading(release=RELEASE, track=FIRST_TRACK, title_similarity=0.9),
+            (Reading(release=twin, track=twin.tracks[0], title_similarity=0.9),),
         ),
         IDENTIFICATION,
         now=0.0,
@@ -381,8 +383,8 @@ async def test_an_ending_says_whether_the_record_was_settled() -> None:
     twin = Release(discogs_id=2, title="Twin", artist="Artist", tracks=RELEASE.tracks)
     playhead.seed(
         Readings(
-            Reading(release=RELEASE, track=LAST_TRACK_OF_SIDE, similarity=0.9),
-            (Reading(release=twin, track=twin.tracks[1], similarity=0.9),),
+            Reading(release=RELEASE, track=LAST_TRACK_OF_SIDE, title_similarity=0.9),
+            (Reading(release=twin, track=twin.tracks[1], title_similarity=0.9),),
         ),
         IDENTIFICATION,
         now=0.0,

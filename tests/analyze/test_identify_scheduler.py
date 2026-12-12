@@ -549,7 +549,10 @@ RELEASE = Release(
     tracks=(Track(position="A1", title="One", duration_ms=200_000),),
 )
 READING = Reading(
-    release=RELEASE, track=RELEASE.tracks[0], similarity=1.0, artist_similarity=1.0
+    release=RELEASE,
+    track=RELEASE.tracks[0],
+    title_similarity=1.0,
+    artist_similarity=1.0,
 )
 
 

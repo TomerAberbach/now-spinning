@@ -264,7 +264,10 @@ class HistoryTally:
             open_playback,
             [
                 Identity(
-                    release=release, track=track, fingerprint=False, similarity=None
+                    release=release,
+                    track=track,
+                    fingerprint=False,
+                    title_similarity=None,
                 )
                 for track in earlier
             ],
@@ -412,7 +415,7 @@ def _identity(snapshot: NowPlayingSnapshot) -> Identity | None:
         release=snapshot.release,
         track=snapshot.track,
         fingerprint=snapshot.fingerprint_id is not None,
-        similarity=snapshot.similarity,
+        title_similarity=snapshot.title_similarity,
     )
 
 

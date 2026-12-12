@@ -13,7 +13,7 @@ def test_an_exact_title_finds_the_track() -> None:
     assert readings
     assert readings[0].track.position == "B1"
     assert readings
-    assert readings[0].similarity >= 0.7
+    assert readings[0].title_similarity >= 0.7
 
 
 def test_a_fuzzy_find_tolerates_minor_differences() -> None:
@@ -231,7 +231,7 @@ def test_a_qualifier_naming_the_work_finds_the_track_named_for_it(
 
     assert readings
     assert readings[0].track.position == "A1"
-    assert readings[0].similarity == 1.0
+    assert readings[0].title_similarity == 1.0
     assert readings[0].title_form is TitleForm.QUALIFIER
 
 
@@ -317,7 +317,7 @@ def test_a_reading_records_whether_the_title_was_matched_whole() -> None:
     variant = collection.find(_query("A Band", "Nocturne"), 0.8)
 
     assert whole and whole[0].matched_whole
-    assert variant and variant[0].similarity == 1.0
+    assert variant and variant[0].title_similarity == 1.0
     assert not variant[0].matched_whole
 
 
@@ -328,7 +328,7 @@ def test_a_track_is_found_by_one_of_its_works_other_names() -> None:
 
     assert readings
     assert readings[0].track.position == "A1"
-    assert readings[0].similarity == 1.0
+    assert readings[0].title_similarity == 1.0
     assert readings[0].found_as == "風の谷のナウシカ"
 
 
@@ -476,13 +476,13 @@ def test_a_title_ties_its_own_spelling_without_parentheses() -> None:
     readings = collection.find(plain_query, threshold=0.7)
     assert readings
     assert readings[0].release.discogs_id == 5179490
-    assert readings[0].similarity == 1.0
+    assert readings[0].title_similarity == 1.0
 
     parenthesized_query = _query("Duke Ellington", "I Got It Bad (And That Ain't Good)")
     readings = collection.find(parenthesized_query, threshold=0.7)
     assert readings
     assert readings[0].release.discogs_id == 2226368
-    assert readings[0].similarity == 1.0
+    assert readings[0].title_similarity == 1.0
 
 
 @pytest.mark.parametrize("label", ["Bonus Track - ", "Bonus Track: ", "Bonus - "])
@@ -496,7 +496,7 @@ def test_a_bonus_label_is_no_part_of_the_title(label: str) -> None:
 
     (reading,) = InMemoryCollection([release]).find(_query("Couch", "Alright"), 0.8)
 
-    assert reading.similarity == 1.0
+    assert reading.title_similarity == 1.0
 
 
 def test_a_medley_is_found_where_the_query_or_the_track_names_one_part() -> None:
@@ -586,7 +586,7 @@ def test_a_typographic_apostrophe_matches_an_ascii_one(
     readings = collection.find(_query(query_artist, query_title), 0.8)
 
     assert readings
-    assert readings[0].similarity == 1.0
+    assert readings[0].title_similarity == 1.0
 
 
 @pytest.mark.parametrize(

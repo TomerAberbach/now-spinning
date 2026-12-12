@@ -103,7 +103,9 @@ def test_seed_adopts_identified_duration_when_discogs_has_none() -> None:
     )
     release = now_playing_of(playhead).release
     playhead.seed(
-        Readings(Reading(release=release, track=release.tracks[1], similarity=0.9)),
+        Readings(
+            Reading(release=release, track=release.tracks[1], title_similarity=0.9)
+        ),
         identification,
         now=0.0,
     )
@@ -125,7 +127,9 @@ def test_an_offset_past_the_last_tracks_published_duration_adopts_the_identified
     playhead = playhead_on(RELEASE, track_index=2)
 
     seeded = playhead.seed(
-        Readings(Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9)),
+        Readings(
+            Reading(release=RELEASE, track=RELEASE.tracks[1], title_similarity=0.9)
+        ),
         replace(IDENTIFICATION, duration_ms=300_000, play_offset_ms=210_000),
         now=210.0,
     )
@@ -158,7 +162,7 @@ def test_the_published_duration_stands_where_the_offset_does_not_disprove_it(
             Reading(
                 release=RELEASE,
                 track=RELEASE.tracks[1],
-                similarity=0.9,
+                title_similarity=0.9,
                 medley_part=medley_part,
             )
         ),
@@ -175,7 +179,9 @@ def test_an_offset_the_playhead_did_not_reach_leaves_the_published_duration() ->
     playhead = playhead_on(RELEASE, track_index=2)
 
     playhead.seed(
-        Readings(Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9)),
+        Readings(
+            Reading(release=RELEASE, track=RELEASE.tracks[1], title_similarity=0.9)
+        ),
         replace(IDENTIFICATION, duration_ms=400_000, play_offset_ms=215_000),
         now=185.0,
     )
@@ -186,7 +192,7 @@ def test_an_offset_the_playhead_did_not_reach_leaves_the_published_duration() ->
 def test_a_duration_that_displaced_the_published_one_outlasts_a_reseed() -> None:
     playhead = playhead_on(RELEASE, track_index=2)
     readings = Readings(
-        Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9)
+        Reading(release=RELEASE, track=RELEASE.tracks[1], title_similarity=0.9)
     )
     playhead.seed(
         readings,
@@ -205,7 +211,9 @@ def test_a_duration_that_displaced_the_published_one_outlasts_a_reseed() -> None
 def test_an_earlier_track_advances_past_its_disproved_published_duration() -> None:
     playhead = playhead_on(RELEASE, track_index=1)
     playhead.seed(
-        Readings(Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)),
+        Readings(
+            Reading(release=RELEASE, track=RELEASE.tracks[0], title_similarity=0.9)
+        ),
         replace(IDENTIFICATION, duration_ms=300_000, play_offset_ms=210_000),
         now=210.0,
     )
@@ -221,7 +229,7 @@ def test_local_advance_clears_stale_identification_fields() -> None:
     assert resumed(playhead, now=199.0).advanced
     assert now_playing_of(playhead).track.position == "A2"
     assert now_playing_of(playhead).fingerprint_id is None
-    assert now_playing_of(playhead).similarity is None
+    assert now_playing_of(playhead).title_similarity is None
 
 
 def test_resume_past_a_learned_duration_verifies_instead_of_advancing() -> None:
@@ -230,7 +238,9 @@ def test_resume_past_a_learned_duration_verifies_instead_of_advancing() -> None:
     learned = replace(release.tracks[0], duration_ms=180_000, duration_learned=True)
     release = replace(release, tracks=(learned, *release.tracks[1:]))
     playhead.seed(
-        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
+        Readings(
+            Reading(release=release, track=release.tracks[0], title_similarity=0.9)
+        ),
         replace(IDENTIFICATION, duration_ms=None),
         now=0.0,
     )
@@ -249,7 +259,9 @@ def test_the_identifiers_length_displaces_a_learned_one() -> None:
     learned = replace(release.tracks[0], duration_ms=259_000, duration_learned=True)
     release = replace(release, tracks=(learned, *release.tracks[1:]))
     playhead.seed(
-        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
+        Readings(
+            Reading(release=release, track=release.tracks[0], title_similarity=0.9)
+        ),
         replace(IDENTIFICATION, duration_ms=181_000),
         now=0.0,
     )
@@ -264,7 +276,7 @@ def test_the_identifiers_length_displacing_a_lent_one_is_reported() -> None:
     learned = replace(release.tracks[0], duration_ms=259_000, duration_learned=True)
     release = replace(release, tracks=(learned, *release.tracks[1:]))
     readings = Readings(
-        Reading(release=release, track=release.tracks[0], similarity=0.9)
+        Reading(release=release, track=release.tracks[0], title_similarity=0.9)
     )
     playhead.seed(readings, replace(IDENTIFICATION, duration_ms=None), now=0.0)
 
@@ -291,7 +303,9 @@ def test_resume_past_a_seeded_duration_verifies_instead_of_advancing() -> None:
     )
     release = now_playing_of(playhead).release
     playhead.seed(
-        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
+        Readings(
+            Reading(release=release, track=release.tracks[0], title_similarity=0.9)
+        ),
         identification,
         now=0.0,
     )
@@ -329,7 +343,9 @@ def test_the_seed_is_journaled_on_the_time_base(tmp_path: Path) -> None:
     playhead = Playhead()
 
     playhead.seed(
-        Readings(Reading(release=RELEASE, track=RELEASE.tracks[1], similarity=0.9)),
+        Readings(
+            Reading(release=RELEASE, track=RELEASE.tracks[1], title_similarity=0.9)
+        ),
         replace(IDENTIFICATION, play_offset_ms=27_000),
         now=150.0,
     )
@@ -486,7 +502,7 @@ def playhead_on(release: Release, track_index: int) -> Playhead:
     playhead = Playhead()
     track = release.tracks[track_index - 1]
     playhead.seed(
-        Readings(Reading(release=release, track=track, similarity=0.9)),
+        Readings(Reading(release=release, track=track, title_similarity=0.9)),
         IDENTIFICATION,
         now=0.0,
     )
@@ -538,7 +554,7 @@ def _both() -> Readings:
 
 def _at(release: Release, position: str) -> Reading:
     track = next(track for track in release.tracks if track.position == position)
-    return Reading(release=release, track=track, similarity=1.0)
+    return Reading(release=release, track=track, title_similarity=1.0)
 
 
 EP = Release(
@@ -649,7 +665,9 @@ def test_a_gap_mid_track_against_a_seeded_duration_is_undecided() -> None:
     playhead = seeded_playhead(track_index=1, duration_ms=None)
     release = now_playing_of(playhead).release
     playhead.seed(
-        Readings(Reading(release=release, track=release.tracks[0], similarity=0.9)),
+        Readings(
+            Reading(release=release, track=release.tracks[0], title_similarity=0.9)
+        ),
         replace(IDENTIFICATION, title="One", duration_ms=257_000),
         now=0.0,
     )
@@ -668,7 +686,7 @@ def test_a_medley_identification_seeds_no_duration() -> None:
             Reading(
                 release=release,
                 track=release.tracks[0],
-                similarity=1.0,
+                title_similarity=1.0,
                 medley_part=0,
             )
         ),
@@ -709,7 +727,7 @@ def _seeded_at_medley_part(part: int) -> Playhead:
             Reading(
                 release=release,
                 track=release.tracks[0],
-                similarity=1.0,
+                title_similarity=1.0,
                 medley_part=part,
             )
         ),
@@ -738,7 +756,7 @@ def seeded_playhead(track_index: int, duration_ms: int | None = 200_000) -> Play
     # duration-less track stays so only if the identification is too.
     identification = replace(IDENTIFICATION, duration_ms=duration_ms)
     playhead.seed(
-        Readings(Reading(release=release, track=track, similarity=0.9)),
+        Readings(Reading(release=release, track=track, title_similarity=0.9)),
         identification,
         now=0.0,
     )
@@ -925,7 +943,9 @@ def test_a_reset_forgets_the_track_and_its_overrun(journal_file: Path) -> None:
 
     assert playhead.now_playing is None
     playhead.seed(
-        Readings(Reading(release=RELEASE, track=RELEASE.tracks[0], similarity=0.9)),
+        Readings(
+            Reading(release=RELEASE, track=RELEASE.tracks[0], title_similarity=0.9)
+        ),
         IDENTIFICATION,
         now=0.0,
     )

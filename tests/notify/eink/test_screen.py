@@ -86,7 +86,7 @@ def test_a_card_shows_the_next_track_or_what_ends_with_this_one(
         track=_track("A", 1, "Gloria's Step"),
         play_offset_ms=0,
         fingerprint_id=None,
-        similarity=None,
+        title_similarity=None,
         next_track=next_track,
     )
 

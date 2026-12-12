@@ -109,7 +109,7 @@ def _identified(*, corrects: bool) -> TrackIdentified:
             ),
             play_offset_ms=0,
             fingerprint_id="x",
-            similarity=1.0,
+            title_similarity=1.0,
             next_track=None,
         ),
         corrects=corrects,

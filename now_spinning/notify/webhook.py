@@ -142,7 +142,7 @@ def _now_playing_object(now_playing: NowPlayingSnapshot) -> dict[str, Any]:
         "next_track": None if next_track is None else asdict(next_track),
         "play_offset_ms": now_playing.play_offset_ms,
         "fingerprint_id": now_playing.fingerprint_id,
-        "similarity": now_playing.similarity,
+        "title_similarity": now_playing.title_similarity,
         "settled": now_playing.settled,
     }
 

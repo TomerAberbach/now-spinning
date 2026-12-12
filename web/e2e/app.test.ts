@@ -493,7 +493,7 @@ const liveState = (isBetween: boolean) => {
     },
     play_offset_ms: 0,
     fingerprint_id: null,
-    similarity: null,
+    title_similarity: null,
     next_track: null,
     settled: true,
   }

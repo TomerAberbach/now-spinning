@@ -256,7 +256,7 @@ def _now_playing(
         ),
         play_offset_ms=play_offset_ms,
         fingerprint_id=None,
-        similarity=None,
+        title_similarity=None,
         next_track=next_track,
     )
 

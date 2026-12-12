@@ -68,7 +68,7 @@ def best_resolution(
         # be seeded as the track's.
         reading = resolution.readings.likeliest
         return (
-            reading.similarity,
+            reading.title_similarity,
             reading.medley_part is None,
             reading.artist_similarity,
             reading.release.track_ref(reading.track) == preferred_track_ref,

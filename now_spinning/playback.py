@@ -92,7 +92,7 @@ class NowPlayingSnapshot:
     play_offset_ms: int
     fingerprint_id: str | None
     """None where the tracklist, not a fingerprint, supplied the track."""
-    similarity: float | None
+    title_similarity: float | None
     next_track: TrackInfo | None
     settled: bool = True
     """False while another record in the collection could equally be the one playing, so

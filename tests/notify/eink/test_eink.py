@@ -123,7 +123,7 @@ NOW_PLAYING = NowPlayingSnapshot(
     ),
     play_offset_ms=90_000,
     fingerprint_id=None,
-    similarity=None,
+    title_similarity=None,
     next_track=NEXT_TRACK,
 )
 

@@ -43,7 +43,7 @@ JSON `POST`, in order:
     },
     "play_offset_ms": 45000,
     "fingerprint_id": "…",
-    "similarity": 0.93,
+    "title_similarity": 0.93,
     "settled": true
   },
   "previous_event": { "type": "track_started" },
@@ -71,7 +71,7 @@ existing field changes meaning.
 | `next_track`          | The next track on the tracklist, which may be on another side, or null if there is none          |
 | `play_offset_ms`      | How far into the track the needle is. It can run past `track.duration_ms`                        |
 | `fingerprint_id`      | ACRCloud's ID for the track, or null if the track was worked out from the tracklist              |
-| `similarity`          | How closely ACRCloud's title matches the tracklist's, from 0 to 1. Null when `fingerprint_id` is |
+| `title_similarity`    | How closely ACRCloud's title matches the tracklist's, from 0 to 1. Null when `fingerprint_id` is |
 | `settled`             | False while another record you own could equally be the one playing                              |
 | `corrects`            | True if this replaces the track reported before it                                               |
 
@@ -159,7 +159,7 @@ One track played:
     "duration_ms": 380000
   },
   "anchored_by": "fingerprint",
-  "similarity": 0.94,
+  "title_similarity": 0.94,
   "corrected": false,
   "ended_side": false
 }
@@ -169,7 +169,7 @@ One track played:
 | ------------------ | ---------------------------------------------------------------------------------------------- |
 | `release`, `track` | What played, or null if it could not be identified                                             |
 | `anchored_by`      | `fingerprint` if ACRCloud named the track, `tracklist` if it was worked out from the tracklist |
-| `similarity`       | How closely ACRCloud's title matches the tracklist's, from 0 to 1                              |
+| `title_similarity` | How closely ACRCloud's title matches the tracklist's, from 0 to 1                              |
 | `corrected`        | True if the track's start or name was worked out late                                          |
 | `ended_side`       | True if the track played to the end of the side                                                |
 
