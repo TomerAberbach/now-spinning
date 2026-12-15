@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -309,6 +310,29 @@ async def test_a_server_error_is_posted_again() -> None:
     await sink.stop()
 
     assert posted == ["track_identified", "track_identified"]
+
+
+async def test_a_delivery_waits_as_long_as_the_receiver_asks() -> None:
+    answers = iter(
+        [httpx2.Response(429, headers={"Retry-After": "0.2"}), httpx2.Response(200)]
+    )
+    posted_at: list[float] = []
+
+    def _limit_once(request: httpx2.Request) -> httpx2.Response:
+        posted_at.append(time.monotonic())
+        return next(answers)
+
+    sink = WebhookSink(
+        ENABLED.model_copy(update={"backoff_base_s": 0.001}),
+        transport=httpx2.MockTransport(_limit_once),
+    )
+
+    await sink.start()
+    await sink.handle(identified_event())
+    await sink.stop()
+
+    [first, second] = posted_at
+    assert second - first >= 0.2
 
 
 async def test_deliveries_left_at_the_deadline_are_journaled(

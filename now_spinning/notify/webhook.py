@@ -7,9 +7,10 @@ from typing import Any
 import httpx2
 
 from .. import journal
+from ..clock import utc_now
 from ..config import WebhookConfig
 from ..files import stamp
-from ..http import open_client
+from ..http import open_client, retry_after_s, transient
 from ..journal import entries
 from ..playback import (
     Ending,
@@ -31,6 +32,13 @@ from .sinks import STOP_DEADLINE_S, QueuedSink
 class _Delivery:
     event_type: str
     payload: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class _Unanswered:
+    """A failure another attempt could mend."""
+
+    asked_wait_s: float = 0.0
 
 
 class WebhookSink(QueuedSink[_Delivery]):
@@ -61,29 +69,32 @@ class WebhookSink(QueuedSink[_Delivery]):
         """False where every attempt failed in a way another attempt could mend."""
         delay = self._config.backoff_base_s
         for attempt in range(1, self._config.max_attempts + 1):
-            if await self._post(delivery, attempt):
+            unanswered = await self._post(delivery, attempt)
+            if unanswered is None:
                 return True
             if attempt < self._config.max_attempts:
-                await asyncio.sleep(delay)
+                await asyncio.sleep(
+                    max(delay, min(unanswered.asked_wait_s, _MAX_ASKED_WAIT_S))
+                )
                 delay *= 2
         return False
 
-    async def _post(self, delivery: _Delivery, attempt: int) -> bool:
-        """False where another attempt could mend the failure. A refusal it could
-        not mend raises."""
+    async def _post(self, delivery: _Delivery, attempt: int) -> _Unanswered | None:
+        """None where it was delivered. A refusal another attempt could not mend
+        raises."""
         try:
             response = await self._client.post(
                 str(self._config.url), json=delivery.payload
             )
             response.raise_for_status()
         except httpx2.HTTPStatusError as error:
-            if not _transient(error.response.status_code):
+            if not transient(error.response.status_code):
                 raise
-            return False
+            return _Unanswered(retry_after_s(error.response, utc_now()) or 0.0)
         except httpx2.TransportError:
-            return False
+            return _Unanswered()
         journal.write(entries.WebhookPosted(event=delivery.event_type, attempt=attempt))
-        return True
+        return None
 
     async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
         await super().stop(deadline_s=deadline_s)
@@ -94,10 +105,9 @@ class WebhookSink(QueuedSink[_Delivery]):
         self._previous_event = event
 
 
-def _transient(status_code: int) -> bool:
-    """A server error, a timeout or a rate limit. Any other 4xx refuses the
-    payload itself."""
-    return status_code >= 500 or status_code in (408, 429)
+_MAX_ASKED_WAIT_S = 15.0
+"""Deliveries go out in order, so a wait holds back every later event. It also ends
+within STOP_DEADLINE_S."""
 
 
 SCHEMA = 1
