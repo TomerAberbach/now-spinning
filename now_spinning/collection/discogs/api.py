@@ -1,13 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, cast
 
 import httpx2
 
-from ...clock import utc_now
 from ...config import DiscogsConfig, WrongSecret
 from ...files import as_object
-from ...http import open_client, retry_after_s
+from ...http import open_client, rate_limited, transient
 from ..pacing import Pacer, RateLimit
 
 __all__ = ["DiscogsApi", "Gone"]
@@ -41,8 +41,12 @@ class DiscogsApi:
         return await self.get(f"/releases/{release_id}")
 
     async def label(self, company_id: int) -> dict[str, Any]:
-        """Discogs files plants and studios as labels."""
-        return await self.get(f"/labels/{company_id}")
+        """Discogs files plants and studios as labels.
+
+        Only a rate limit is waited out, because a place lookup has a deadline
+        and is made again for a later side.
+        """
+        return await self.get(f"/labels/{company_id}", waited_out=rate_limited)
 
     async def collection_page(
         self, username: str, *, page: int, newest_first: bool
@@ -55,14 +59,17 @@ class DiscogsApi:
         )
 
     async def get(
-        self, path: str, *, params: dict[str, str | int] | None = None
+        self,
+        path: str,
+        *,
+        params: dict[str, str | int] | None = None,
+        waited_out: Callable[[int], bool] = transient,
     ) -> dict[str, Any]:
         response = await self._pacer.send(
             lambda: self._client.get(
                 f"{_BASE_URL}{path}", params=params, headers=self._headers
             ),
-            refused=_TOO_MANY_REQUESTS,
-            retry_after_s=self._retry_after_s,
+            waited_out=waited_out,
         )
         if response.status_code in _GONE:
             raise Gone(response.status_code)
@@ -70,12 +77,6 @@ class DiscogsApi:
             raise WrongSecret("Discogs refused DISCOGS_TOKEN. Set it in .env")
         response.raise_for_status()
         return as_object(response.json())
-
-    def _retry_after_s(self, response: httpx2.Response, _waits: int) -> float:
-        wait_s = retry_after_s(response, utc_now())
-        return (
-            self._pacer.rate_limit.default_retry_after_s if wait_s is None else wait_s
-        )
 
 
 class Gone(Exception):
@@ -88,19 +89,16 @@ class Gone(Exception):
 
 
 RATE_LIMIT = RateLimit(
-    min_request_interval_s=1.0, max_waits=2, default_retry_after_s=60.0
+    min_request_interval_s=1.0, max_waits=4, first_wait_s=5.0, window_s=60.0
 )
 """Discogs allows 60 requests a minute per token over a sliding window and answers 429
-past it. A rate limit clears in under a minute, so a request still refused after two
-waits is not rate limited.
+past it, which it asks a client to wait out before sending any more.
 https://www.discogs.com/developers#page:home,header:home-rate-limiting"""
 
 _PER_PAGE = 100
 """The most Discogs serves on one page."""
 
 _BASE_URL = "https://api.discogs.com"
-
-_TOO_MANY_REQUESTS = 429
 
 _UNAUTHORIZED = 401
 

@@ -4,10 +4,9 @@ from typing import Any
 
 import httpx2
 
-from ...clock import utc_now
 from ...config import MusicBrainzConfig
 from ...files import as_object
-from ...http import open_client, retry_after_s
+from ...http import open_client
 from ..pacing import Pacer, RateLimit
 from ..source import WorkSourceUnavailable
 
@@ -59,32 +58,23 @@ class MusicBrainzApi:
                     params={**(params or {}), "fmt": "json"},
                     headers={"Accept": "application/json"},
                 ),
-                refused=_SERVICE_UNAVAILABLE,
-                retry_after_s=self._retry_after_s,
+                waited_out=_UNAVAILABLE.__contains__,
             )
         except httpx2.TransportError as error:
             raise WorkSourceUnavailable(f"unreachable: {path}") from error
-        if response.status_code == _SERVICE_UNAVAILABLE:
-            waits = self._pacer.rate_limit.max_waits
-            raise WorkSourceUnavailable(f"refused {waits} times: {path}")
+        if response.status_code in _UNAVAILABLE:
+            raise WorkSourceUnavailable(f"HTTP {response.status_code}: {path}")
         return response
 
-    def _retry_after_s(self, response: httpx2.Response, waits: int) -> float:
-        """The header where the service names a wait longer than the backoff,
-        and the backoff otherwise: the default, doubled per wait so far."""
-        backoff = self._pacer.rate_limit.default_retry_after_s * 2**waits
-        wait_s = retry_after_s(response, utc_now())
-        # The service sends 0, which is no wait at all.
-        return backoff if wait_s is None else max(wait_s, backoff)
 
+_UNAVAILABLE = frozenset({429, 502, 503, 504})
+"""Answers about the service rather than the request. A 500 may be about one query."""
 
-RATE_LIMIT = RateLimit(
-    min_request_interval_s=1.0, max_waits=5, default_retry_after_s=5.0
-)
+RATE_LIMIT = RateLimit(min_request_interval_s=1.0, max_waits=5, first_wait_s=5.0)
 """MusicBrainz allows one request a second per address and answers 503 past it, with no
 Retry-After worth reading. A refusal means every request is declined until the rate
 drops, and under load it refuses a request spaced well inside the limit several times
-running, so each wait doubles the last rather than trying again at the same cadence.
+running.
 https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting"""
 
 PAGE_SIZE = 100
@@ -97,6 +87,3 @@ RELEASE_PAGE_SIZE = 25
 """Enough releases to hold every pressing filed under one title and credit."""
 
 _BASE_URL = "https://musicbrainz.org/ws/2"
-
-
-_SERVICE_UNAVAILABLE = 503

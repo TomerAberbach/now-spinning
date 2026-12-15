@@ -43,7 +43,7 @@ def fetched(*releases: Release, age_s: float = 0.0) -> Fetched:
     return Fetched(AsPublished(releases), utc_now() - timedelta(seconds=age_s))
 
 
-NO_THROTTLE = RateLimit(min_request_interval_s=0.0, default_retry_after_s=0.0)
+NO_THROTTLE = RateLimit(min_request_interval_s=0.0, first_wait_s=0.0)
 """Space requests and wait out refusals as closely as a test is willing to wait.
 
 The interval a process runs at is a second, which is each service's cap rather

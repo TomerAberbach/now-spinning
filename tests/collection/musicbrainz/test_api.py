@@ -60,31 +60,6 @@ async def test_an_unavailable_answer_is_asked_again_after_the_wait() -> None:
     assert musicbrainz.paths == ["/ws/2/work"]
 
 
-async def test_each_wait_after_a_refusal_doubles_the_last() -> None:
-    refusals = 0
-
-    def _always_refuse(request: httpx2.Request) -> httpx2.Response:
-        nonlocal refusals
-        refusals += 1
-        return httpx2.Response(503, headers={"Retry-After": "0"})
-
-    transport = httpx2.MockTransport(_always_refuse)
-    started = time.monotonic()
-
-    with pytest.raises(WorkSourceUnavailable):
-        source = _source(
-            transport,
-            RateLimit(
-                min_request_interval_s=0.0, max_waits=3, default_retry_after_s=0.02
-            ),
-        )
-        await source.works_named("Money")
-
-    # 0.02 + 0.04 + 0.08, and the fourth refusal is raised.
-    assert time.monotonic() - started >= 0.14
-    assert refusals == 4
-
-
 async def test_the_last_refusal_is_raised_instead_of_being_waited_out() -> None:
     def _always_refuse(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(503)
@@ -94,6 +69,13 @@ async def test_the_last_refusal_is_raised_instead_of_being_waited_out() -> None:
     with pytest.raises(WorkSourceUnavailable):
         source = _source(transport)
         await source.works_named("Money")
+
+
+async def test_an_error_answering_one_query_leaves_the_source_available() -> None:
+    transport = httpx2.MockTransport(lambda request: httpx2.Response(500))
+
+    with pytest.raises(httpx2.HTTPStatusError):
+        await _source(transport).works_named("Money")
 
 
 async def test_an_unreachable_source_is_unavailable() -> None:

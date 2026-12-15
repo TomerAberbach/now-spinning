@@ -9,14 +9,21 @@ from dataclasses import dataclass
 
 import httpx2
 
+from .. import journal
+from ..clock import utc_now
+from ..http import rate_limited, retry_after_s, transient
+from ..journal import entries
+
 
 @dataclass(frozen=True)
 class RateLimit:
     min_request_interval_s: float = 1.0
-    max_waits: int = 2
-    """How many refusals are waited out before one is raised."""
-    default_retry_after_s: float = 60.0
-    """The wait where the service names none."""
+    max_waits: int = 4
+    """How many failures of one request are waited out."""
+    first_wait_s: float = 5.0
+    """The wait after a request's first failure. Each later one doubles the last."""
+    window_s: float = 0.0
+    """How long a 429 is waited out at least, for the count behind it to reset."""
 
 
 class Pacer:
@@ -50,22 +57,42 @@ class Pacer:
         self,
         request: Callable[[], Awaitable[httpx2.Response]],
         *,
-        refused: int,
-        retry_after_s: Callable[[httpx2.Response, int], float],
+        waited_out: Callable[[int], bool] = transient,
     ) -> httpx2.Response:
-        """``request`` in a slot, sent again after each ``refused`` answer up
-        to ``max_waits``. The last answer is returned, refused or not. A
-        refusal holds every slot back, since the service counts the identity
-        rather than the one request. ``retry_after_s`` is given the refused
-        answer and the waits so far."""
+        """``request`` in a slot, sent again after each failure whose status is
+        ``waited_out``, up to ``max_waits``.
+
+        The last answer is returned, failed or not. A service that could not be
+        reached raises at once, because an outage of the network outlasts any wait
+        worth making here. ``request`` must be safe to repeat.
+        """
         waits = 0
         while True:
             await self.wait_for_a_slot()
             response = await request()
-            if response.status_code != refused or waits >= self.rate_limit.max_waits:
+            if waits >= self.rate_limit.max_waits or not waited_out(
+                response.status_code
+            ):
                 return response
-            self._hold_off(retry_after_s(response, waits))
+            # MusicBrainz sends a Retry-After of 0 while it goes on refusing.
+            wait_s = max(
+                retry_after_s(response, utc_now()) or 0.0,
+                self.rate_limit.first_wait_s * 2**waits,
+                self.rate_limit.window_s if rate_limited(response.status_code) else 0.0,
+            )
             waits += 1
+            journal.write(
+                entries.RequestDeferred(
+                    host=response.request.url.host,
+                    path=response.request.url.path,
+                    status=response.status_code,
+                    wait_s=wait_s,
+                    waits=waits,
+                )
+            )
+            # Every slot waits, because a service counts the identity rather than
+            # the one request.
+            self._hold_off(wait_s)
 
     def _hold_off(self, delay_s: float) -> None:
         self._next_request_at = max(self._next_request_at, self._clock() + delay_s)

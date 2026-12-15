@@ -1050,6 +1050,26 @@ class CollectionRelease(Entry):
 
 
 @dataclass(frozen=True)
+class RequestDeferred(Entry):
+    kind = "request.deferred"
+    log_level = logging.WARNING
+    host: str
+    path: str
+    status: int
+    wait_s: float
+    waits: int
+    """How many times this request has been deferred, this one included."""
+
+    def message(self) -> str:
+        return f"Request to {self.host} failed; sending it again" + detail(
+            path=self.path,
+            status=self.status,
+            wait_s=f"{self.wait_s:.0f}",
+            waits=self.waits,
+        )
+
+
+@dataclass(frozen=True)
 class CollectionFetchRequested(Entry):
     kind = "collection.fetch_requested"
     signum: int

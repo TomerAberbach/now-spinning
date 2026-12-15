@@ -45,6 +45,16 @@ def _asked_wait_s(header: str, now: datetime) -> float | None:
     return max(0.0, (utc(retry_at) - now).total_seconds())
 
 
+def transient(status_code: int) -> bool:
+    """Whether the same request may succeed later: a server error, a timeout or a
+    rate limit. Any other 4xx refuses the request itself."""
+    return status_code >= 500 or status_code == 408 or rate_limited(status_code)
+
+
+def rate_limited(status_code: int) -> bool:
+    return status_code == 429
+
+
 MAX_RETRY_AFTER_S = 24 * 3600.0
 """A day, the longest a daily quota keeps a service refusing."""
 

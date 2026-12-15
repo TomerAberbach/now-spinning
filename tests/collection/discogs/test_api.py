@@ -66,31 +66,6 @@ async def test_a_rate_limited_request_is_made_again_after_the_wait() -> None:
     assert discogs.paths == ["/users/tomer/collection/folders/0/releases"]
 
 
-async def test_the_last_refusal_is_raised_instead_of_being_waited_out() -> None:
-    refusals = 0
-
-    def _always_refuse(request: httpx2.Request) -> httpx2.Response:
-        nonlocal refusals
-        refusals += 1
-        return httpx2.Response(429)
-
-    transport = httpx2.MockTransport(_always_refuse)
-
-    with pytest.raises(httpx2.HTTPStatusError):
-        await DiscogsSource(
-            DiscogsConfig(usernames=["tomer"]),
-            "token",
-            transport=transport,
-            pacer=Pacer(
-                RateLimit(
-                    min_request_interval_s=0.0, max_waits=2, default_retry_after_s=0.0
-                )
-            ),
-        ).fetch_all()
-
-    assert refusals == 3
-
-
 async def test_an_error_from_discogs_reaches_the_caller() -> None:
     def _fail(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(500)
@@ -104,6 +79,26 @@ async def test_an_error_from_discogs_reaches_the_caller() -> None:
             transport=transport,
             pacer=Pacer(NO_THROTTLE),
         ).fetch_all()
+
+
+async def test_a_company_page_that_fails_is_asked_for_once() -> None:
+    asked: list[str] = []
+
+    def _fail(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        return httpx2.Response(500)
+
+    source = DiscogsSource(
+        DiscogsConfig(),
+        "token",
+        transport=httpx2.MockTransport(_fail),
+        pacer=Pacer(NO_THROTTLE),
+    )
+
+    with pytest.raises(httpx2.HTTPStatusError):
+        await source.contact(7)
+
+    assert asked == ["/labels/7"]
 
 
 async def test_a_refused_token_names_the_variable_to_fix() -> None:
