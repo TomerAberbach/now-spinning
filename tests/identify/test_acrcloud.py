@@ -254,6 +254,18 @@ async def test_a_refusal_waits_as_long_as_its_retry_after_asks() -> None:
     assert await identifier.identify(b"wav") == Refused(retry_after_s=30.0)
 
 
+async def test_a_limit_on_calls_a_second_cools_off_sooner_than_a_quota() -> None:
+    over_quota, _ = identifier_against({"status": {"code": 3003, "msg": "..."}})
+    over_qps, _ = identifier_against({"status": {"code": 3015, "msg": "..."}})
+
+    quota_outcome = await over_quota.identify(b"wav")
+    qps_outcome = await over_qps.identify(b"wav")
+
+    assert isinstance(quota_outcome, Refused)
+    assert isinstance(qps_outcome, Refused)
+    assert qps_outcome.retry_after_s < quota_outcome.retry_after_s
+
+
 async def test_a_refusal_reports_how_long_identification_cools_off() -> None:
     identifier, _ = identifier_against(
         {"status": {"code": 3003, "msg": "limit exceeded"}}

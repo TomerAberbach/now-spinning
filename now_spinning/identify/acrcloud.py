@@ -123,7 +123,9 @@ class AcrCloudIdentifier(Identifier):
         if code in _REFUSING_CODES:
             self._journal_outcome(started, recognized=False, payload=payload)
             detail = str(as_object(payload.get("status")).get("msg", ""))
-            return self._begin_cool_off(code, detail, _COOL_OFF_S)
+            return self._begin_cool_off(
+                code, detail, _QPS_COOL_OFF_S if code == _QPS_EXCEEDED else _COOL_OFF_S
+            )
         identifications = parse_response(payload)
         self._journal_outcome(
             started, recognized=bool(identifications), payload=payload
@@ -196,7 +198,8 @@ _NO_RESULT = 1001
 _CLIP_UNUSABLE = frozenset({2004})
 """The code for a clip the service could not fingerprint. A fresh clip may do better,
 so it starts no cool-off."""
-_REFUSING_CODES = frozenset({3001, 3002, 3003, 3006, 3014, 3015})
+_QPS_EXCEEDED = 3015
+_REFUSING_CODES = frozenset({3001, 3002, 3003, 3006, 3014, _QPS_EXCEEDED})
 """A wrong key, a malformed request, an exhausted quota, invalid arguments, an invalid
 signature and the QPS limit. Every call in the cool-off would fail the same way."""
 
@@ -251,3 +254,7 @@ def status_code(payload: dict[str, Any]) -> int | None:
 _COOL_OFF_S = 600.0
 """Long enough to stop calling a service that said no, short enough that a lifted limit
 is picked up the same evening. A refusal's ``Retry-After`` replaces it."""
+
+_QPS_COOL_OFF_S = 60.0
+"""A limit on calls a second clears once whatever else uses the key pauses. A refusal
+spends no attempt, so a shorter cool-off would send clips without bound until then."""
