@@ -95,7 +95,8 @@ to `[web] hosts`.
 
 Now Spinning fetches the vinyl in your Discogs collection every 5 hours, because
 Discogs forbids showing older data. It also checks for new records when one that
-isn't in your collection plays.
+isn't in your collection plays. If you add a record to Discogs within 30 days of
+playing it, its name is filled in on the sides already in your history.
 
 After editing a release on Discogs, fetch everything again with
 `now-spinning renew collection`. You can also renew:

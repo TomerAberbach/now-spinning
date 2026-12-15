@@ -3,7 +3,7 @@ written, with no judgment on what it means."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -22,15 +22,9 @@ def write_listen(directory: Path, listen: Listen) -> Path:
 def correct_listen(directory: Path, listen: Listen) -> tuple[Path, bool]:
     """Replaces the line of the listen that ran when ``listen`` did."""
     path = path_for(directory, listen.started_at)
-    started_at = stamp(listen.started_at)
-    ended_at = stamp(listen.ended_at)
     found = replace_line(
         path,
-        lambda line: (
-            line.get("kind") == LISTEN
-            and line.get("started_at") == started_at
-            and line.get("ended_at") == ended_at
-        ),
+        _ran(LISTEN, listen.started_at, listen.ended_at),
         _listen_document(listen),
     )
     return path, found
@@ -54,19 +48,41 @@ def _listen_document(listen: Listen) -> dict[str, Any]:
 
 
 def write_playback(directory: Path, playback: Playback) -> Path:
+    return append(directory, _playback_document(playback), at=playback.started_at)
+
+
+def correct_playback(directory: Path, playback: Playback) -> tuple[Path, bool]:
+    """Replaces the line of the playback that ran when ``playback`` did."""
+    path = path_for(directory, playback.started_at)
+    found = replace_line(
+        path,
+        _ran(PLAYBACK, playback.started_at, playback.ended_at),
+        _playback_document(playback),
+    )
+    return path, found
+
+
+def _ran(
+    kind: str, started_at: datetime, ended_at: datetime
+) -> Callable[[dict[str, Any]], bool]:
+    started, ended = stamp(started_at), stamp(ended_at)
+    return lambda line: (
+        line.get("kind") == kind
+        and line.get("started_at") == started
+        and line.get("ended_at") == ended
+    )
+
+
+def _playback_document(playback: Playback) -> dict[str, Any]:
     identity = playback.identity
-    return append(
-        directory,
-        _document(
-            PLAYBACK,
-            playback.started_at,
-            _identified_release(identity),
-            ended_at=playback.ended_at,
-            side=identity and identity.track.side,
-            listens=playback.listens,
-            ended_side=playback.ended_side,
-        ),
-        at=playback.started_at,
+    return _document(
+        PLAYBACK,
+        playback.started_at,
+        _identified_release(identity),
+        ended_at=playback.ended_at,
+        side=identity and identity.track.side,
+        listens=playback.listens,
+        ended_side=playback.ended_side,
     )
 
 
@@ -170,6 +186,7 @@ class PlaybackLine(_Timed):
     """None where the line names the release without a title."""
     ended_side: bool = False
     """Whether it played to the run-out."""
+    listens: int = 0
 
 
 @dataclass(frozen=True)
@@ -268,6 +285,7 @@ def _line(document: dict[str, Any], started_at: datetime) -> _Line | None:
             _text(document, "side"),
             _release_info(document.get("release")),
             document.get("ended_side") is True,
+            integer(document.get("listens")) or 0,
         )
     if release_id is None:
         return None

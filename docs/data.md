@@ -206,6 +206,10 @@ was identified:
 `listens` is the number of `listen` lines for the side. `ended_side` is false if
 the needle was lifted early.
 
+A side played before its record was in your collection is named once you add the
+record, if you do within 30 days. Its `playback` and `listen` lines are then
+rewritten, and each `listen` line's `corrected` is true.
+
 ### `suggestion` and `fact`
 
 What was suggested or told when a side ended. A `suggestion` line has the

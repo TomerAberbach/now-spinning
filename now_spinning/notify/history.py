@@ -1,20 +1,25 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 
 from .. import journal, thread
 from ..clock import utc_now
+from ..collection.collection import Collection
 from ..config import HistoryConfig
+from ..files import stamp
 from ..history.lines import (
     correct_listen,
+    correct_playback,
     write_fact,
     write_listen,
     write_playback,
     write_suggestion,
 )
 from ..history.listens import Identity, Listen, Playback
+from ..history.naming import NamedSide, sides_to_name
 from ..journal import entries
 from ..playback import (
     Ending,
@@ -64,7 +69,14 @@ class Replace:
     """As corrected. It ran when the listen written did."""
 
 
-Write = AppendListen | AppendPlayback | AppendFact | AppendSuggestion | Replace
+@dataclass(frozen=True)
+class NameSides:
+    """Names the sides written unnamed that the collection can name now."""
+
+
+Write = (
+    AppendListen | AppendPlayback | AppendFact | AppendSuggestion | Replace | NameSides
+)
 
 
 class HistorySink(QueuedSink[Write]):
@@ -75,10 +87,18 @@ class HistorySink(QueuedSink[Write]):
     by then."""
 
     def __init__(
-        self, config: HistoryConfig, *, wall_clock: Callable[[], datetime] = utc_now
+        self,
+        config: HistoryConfig,
+        collection: Collection,
+        *,
+        min_title_similarity: float,
+        wall_clock: Callable[[], datetime] = utc_now,
     ):
         super().__init__(task="history.write")
         self._dir = config.dir
+        self._collection = collection
+        self._min_title_similarity = min_title_similarity
+        self._collection_watch: asyncio.Task[None] | None = None
         self._tally = HistoryTally()
         self._wall_clock = wall_clock
 
@@ -104,6 +124,8 @@ class HistorySink(QueuedSink[Write]):
                 )
             case Replace(listen=listen):
                 await self._replace(listen)
+            case NameSides():
+                await self._name_sides()
 
     def _failed(self, item: Write, error: Exception) -> None:
         journal.write(entries.HistoryWriteFailed.of(error, write=type(item).__name__))
@@ -124,7 +146,61 @@ class HistorySink(QueuedSink[Write]):
             )
         )
 
+    async def _name_sides(self) -> None:
+        if self._collection_watch is None:
+            # Stopping, where the search would use up the deadline of the lines
+            # still to write. The next start searches again.
+            return
+        named_sides = await thread.to_thread(
+            sides_to_name,
+            self._dir,
+            self._collection,
+            min_title_similarity=self._min_title_similarity,
+            now=self._wall_clock(),
+        )
+        for named_side in named_sides:
+            await self._name_side(named_side)
+
+    async def _name_side(self, named_side: NamedSide) -> None:
+        # The listens last, because a side with none left to name is never
+        # looked at again.
+        playback, identity = named_side.playback, named_side.playback.identity
+        path, found = await thread.to_thread(correct_playback, self._dir, playback)
+        journal.write(
+            entries.HistorySideNamed(
+                path=path.name,
+                found=found,
+                release_id=identity.release.discogs_id,
+                artist=identity.release.artist,
+                title=identity.release.title,
+                side=identity.track.side,
+                started_at=stamp(playback.started_at),
+                listens=len(named_side.listens),
+            )
+        )
+        if not found:
+            return
+        for listen in named_side.listens:
+            await self._replace(listen)
+
+    async def start(self) -> None:
+        await super().start()
+        if self._collection_watch is None:
+            self._enqueue(NameSides())
+            self._collection_watch = asyncio.create_task(
+                self._watch_collection(self._collection.generation),
+                name="history.collection",
+            )
+
+    async def _watch_collection(self, generation: int) -> None:
+        while True:
+            generation = await self._collection.wait_past(generation)
+            self._enqueue(NameSides())
+
     async def stop(self, *, deadline_s: float = STOP_DEADLINE_S) -> None:
+        collection_watch, self._collection_watch = self._collection_watch, None
+        if collection_watch is not None:
+            collection_watch.cancel()
         self._enqueue_all(self._tally.close(self._wall_clock()))
         await super().stop(deadline_s=deadline_s)
 
@@ -375,7 +451,16 @@ class HistoryTally:
         open_playback, self._open_playback = self._open_playback, None
         if open_playback is None:
             return []
-        return [AppendPlayback(open_playback.closed(at, ended_side=ended_side))]
+        written = open_playback.written
+        # The ending is a lift where no release was told, even past a run-out.
+        ended_side = ended_side or (bool(written) and written[-1].ended_side)
+        writes: list[Write] = [
+            AppendPlayback(open_playback.closed(at, ended_side=ended_side))
+        ]
+        if any(listen.identity is None and listen.identified_as for listen in written):
+            # The collection may have gained the record while the side played.
+            writes.append(NameSides())
+        return writes
 
 
 @dataclass(frozen=True)

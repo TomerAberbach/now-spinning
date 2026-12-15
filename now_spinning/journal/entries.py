@@ -1442,6 +1442,31 @@ class HistoryListenCorrected(Entry):
         )
 
 
+@dataclass(frozen=True)
+class HistorySideNamed(Entry):
+    """The collection gained the record of a side already in the history."""
+
+    kind = "history.side_named"
+    log_level = logging.INFO
+    path: str
+    found: bool
+    release_id: int
+    artist: str | None
+    title: str
+    side: str
+    started_at: str
+    listens: int
+
+    def message(self) -> str:
+        where = detail(started_at=self.started_at, listens=self.listens, file=self.path)
+        if not self.found:
+            return "Left the history alone; the side to name is gone" + where
+        return (
+            f"Named side {self.side} of {release_name(self.artist, self.title)}"
+            f" in the history{where}"
+        )
+
+
 def _listened(position: str | None, title: str | None) -> str:
     if position is None or title is None:
         return "an unidentified track"

@@ -50,17 +50,25 @@ def build_dispatcher(
     """``eink_sink`` joins the sinks the config turns on. ``live_observer`` is
     told of every event, whatever the config."""
     return EventDispatcher(
-        [LiveSink(live_observer), *_sinks(config, eink_sink)],
+        [LiveSink(live_observer), *_sinks(config, collection, eink_sink)],
         enricher=_enricher(config, collection, locator),
     )
 
 
-def _sinks(config: Config, eink_sink: EinkSink | None) -> list[EventSink]:
+def _sinks(
+    config: Config, collection: Collection, eink_sink: EinkSink | None
+) -> list[EventSink]:
     sinks: list[EventSink] = []
     if config.webhook.enabled:
         sinks.append(WebhookSink(config.webhook))
     if config.history.enabled:
-        sinks.append(HistorySink(config.history))
+        sinks.append(
+            HistorySink(
+                config.history,
+                collection,
+                min_title_similarity=config.discogs.min_title_similarity,
+            )
+        )
     if eink_sink is not None:
         sinks.append(eink_sink)
     return sinks

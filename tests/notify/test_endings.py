@@ -290,7 +290,14 @@ async def test_an_ending_out_of_time_leaves_no_fact_in_the_history(
     history_dir = tmp_path / "history"
     sink = fakes.FakeSink()
     event_dispatcher = EventDispatcher(
-        [HistorySink(HistoryConfig(enabled=True, dir=history_dir)), sink],
+        [
+            HistorySink(
+                HistoryConfig(enabled=True, dir=history_dir),
+                InMemoryCollection([]),
+                min_title_similarity=0.8,
+            ),
+            sink,
+        ],
         enricher=EndingEnricher(
             HistoryReader(history_dir),
             fact_finder=fact_finder,

@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
@@ -9,6 +10,8 @@ from typing import Any
 import pytest
 
 from now_spinning import journal
+from now_spinning.collection.collection import Collection, InMemoryCollection
+from now_spinning.collection.release import Release, Track
 from now_spinning.config import HistoryConfig
 from now_spinning.files import stamp
 from now_spinning.journal.reader import of_kind
@@ -23,6 +26,7 @@ from now_spinning.playback import (
     Fact,
     IdentifiedAs,
     NowPlayingSnapshot,
+    PlaybackEnded,
     PlaybackStarted,
     RecordEnded,
     ReleaseInfo,
@@ -88,6 +92,113 @@ async def test_a_track_not_in_the_collection_is_recorded_as_it_was_identified(
         "title": "You And I",
         "duration_ms": 178_000,
     }
+
+
+async def test_a_side_is_named_once_the_collection_gains_its_record(
+    tmp_path: Path, journal_file: Path
+) -> None:
+    collection = _GrowingCollection()
+    async with running(tmp_path, collection) as sink:
+        await play_bought_later_side(sink)
+        await _until_written(tmp_path, kind="playback")
+
+        collection.gain(BOUGHT_LATER)
+        await _until_named(tmp_path)
+
+    (listen, playback) = lines(tmp_path)
+    assert listen["track"]["position"] == "B1"
+    assert listen["corrected"] is True
+    assert playback["release"]["discogs_id"] == BOUGHT_LATER.discogs_id
+    assert playback["side"] == "B"
+    journal.close()
+    [named] = of_kind(journal_file, "history.side_named")
+    assert named["release_id"] == BOUGHT_LATER.discogs_id
+
+
+async def test_a_side_is_named_at_the_start_after_its_record_was_gained(
+    tmp_path: Path,
+) -> None:
+    async with running(tmp_path) as sink:
+        await play_bought_later_side(sink)
+
+    async with running(tmp_path, InMemoryCollection([BOUGHT_LATER])):
+        await _until_named(tmp_path)
+
+    (listen, _) = lines(tmp_path)
+    assert listen["track"]["position"] == "B1"
+
+
+async def test_a_side_whose_record_was_gained_while_it_played_is_named_when_it_ends(
+    tmp_path: Path,
+) -> None:
+    collection = _GrowingCollection()
+    async with running(tmp_path, collection) as sink:
+        collection.gain(BOUGHT_LATER)
+        await asyncio.sleep(0)
+
+        await play_bought_later_side(sink)
+        await _until_written(tmp_path, kind="playback")
+        await _until_named(tmp_path)
+
+    (listen, _) = lines(tmp_path)
+    assert listen["track"]["position"] == "B1"
+
+
+BOUGHT_LATER = Release(
+    discogs_id=9,
+    artist="Anarbor",
+    title="Free Your Mind",
+    tracks=(Track("A1", "Halfway Sober"), Track("B1", "You And I")),
+)
+
+
+class _GrowingCollection(InMemoryCollection):
+    def __init__(self) -> None:
+        super().__init__([])
+        self._gained: list[Release] = []
+        self._moved = asyncio.Event()
+
+    @property
+    def releases(self) -> Sequence[Release]:
+        return self._gained
+
+    @property
+    def generation(self) -> int:
+        return len(self._gained)
+
+    async def wait_past(self, generation: int) -> int:
+        while self.generation == generation:
+            self._moved.clear()
+            await self._moved.wait()
+        return self.generation
+
+    def gain(self, release: Release) -> None:
+        self._gained.append(release)
+        self._moved.set()
+
+
+async def play_bought_later_side(sink: HistorySink) -> None:
+    await sink.handle(PlaybackStarted(occurred_at=moment(0)))
+    await sink.handle(TrackStarted(occurred_at=moment(1)))
+    await sink.handle(
+        TrackEnded(
+            occurred_at=moment(180),
+            identified_as=IdentifiedAs("Anarbor", "You And I", 178_000),
+        )
+    )
+    await sink.handle(PlaybackEnded(occurred_at=moment(190), started_at=moment(0)))
+
+
+async def _until_written(tmp_path: Path, *, kind: str) -> None:
+    async with asyncio.timeout(2.0):
+        while not any(line["kind"] == kind for line in lines(tmp_path)):
+            await asyncio.sleep(0.01)
+
+
+async def _until_named(tmp_path: Path) -> None:
+    async with asyncio.timeout(2.0):
+        while any(line["release"] is None for line in lines(tmp_path)):
+            await asyncio.sleep(0.01)
 
 
 async def test_a_track_advanced_onto_from_the_tracklist_says_so(
@@ -698,10 +809,14 @@ async def test_a_track_that_settles_after_it_ended_is_corrected(
 
 
 @asynccontextmanager
-async def running(tmp_path: Path) -> AsyncGenerator[HistorySink]:
+async def running(
+    tmp_path: Path, collection: Collection | None = None
+) -> AsyncGenerator[HistorySink]:
     """A sink whose writes are on disk once the ``async with`` exits."""
     sink = HistorySink(
         HistoryConfig(enabled=True, dir=tmp_path / "history"),
+        collection or InMemoryCollection([]),
+        min_title_similarity=0.8,
         wall_clock=lambda: STOPPED_AT,
     )
     await sink.start()

@@ -181,8 +181,7 @@ def read(directory: Path) -> History:
 
 class HistoryReader:
     """Reads the history in ``directory``, parsing again only the month files
-    that changed since the last read. The history is never pruned, and only the
-    current month changes."""
+    that changed since the last read. The history is never pruned."""
 
     def __init__(self, directory: Path):
         self._directory = directory

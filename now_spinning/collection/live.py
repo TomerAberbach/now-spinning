@@ -53,6 +53,7 @@ class LiveCollection(Collection):
         self._clock = clock
         self._fetched = fetched
         self._generation = 0
+        self._generation_moved = asyncio.Event()
         # One tuple, so a reader never sees a new generation beside a stale view.
         self._view = (self._generation, self._overlaid())
         self._wake = asyncio.Event()
@@ -80,6 +81,11 @@ class LiveCollection(Collection):
 
     @property
     def generation(self) -> int:
+        return self._generation
+
+    async def wait_past(self, generation: int) -> int:
+        while self._generation == generation:
+            await self._generation_moved.wait()
         return self._generation
 
     def _overlaid(self) -> tuple[Release, ...]:
@@ -236,8 +242,13 @@ class LiveCollection(Collection):
     async def _swap(self, fetched: Fetched) -> None:
         await to_thread(self._release_cache.save, fetched)
         self._fetched = fetched
-        self._generation += 1
+        self._move_generation()
         self._learn_wake.set()
+
+    def _move_generation(self) -> None:
+        self._generation += 1
+        self._generation_moved.set()
+        self._generation_moved = asyncio.Event()
 
     async def _learn(self, works: WorkLearning) -> None:
         """What a pass learns reaches the tracklists when the pass ends, as
@@ -258,7 +269,7 @@ class LiveCollection(Collection):
                 report=asked.report if asked else unreported,
             )
             if learned.count:
-                self._generation += 1
+                self._move_generation()
             if asked is not None:
                 asked.answer(learned.error)
             retry_s = _RETRY_AFTER_FAILURE_S if learned.stopped else None

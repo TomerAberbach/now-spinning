@@ -86,6 +86,7 @@ the "Avoid" column is banned for that concept everywhere.
 | **Late attempt**        | An attempt on a track already given up on, made while nothing is tracked                                                       | —                           |
 | **Acceptance**          | Whether an answer stands: accepted, not in collection, rejected                                                                | Verdict, validation         |
 | **Held identification** | An identification not in the collection, kept until the collection grows                                                       | Rematch, unmatched          |
+| **Identified as**       | What the identifier named for a track no release in the collection has, kept on its listen                                     | —                           |
 | **Resolver**            | Where identifications meet the collection                                                                                      | —                           |
 
 ## Collection
@@ -131,6 +132,7 @@ the "Avoid" column is banned for that concept everywhere.
 | **Truth track start** | A track's start in an example, with the start source that timed it                             | Anchor (for this)            |
 | **History**           | What was listened to across every album session, one file per month, never pruned              | Archive, ledger, scrobbles   |
 | **Listen**            | One track played, one history line                                                             | Play, scrobble               |
+| **Name (a side)**     | Fill in a side's playback and listens once the collection gains their record                   | Backfill, rematch            |
 | **Play**              | One putting on of a record: its sides within an hour of each other, each heard                 | Spin                         |
 | **Release plays**     | One release's plays in the history                                                             | Played, records              |
 | **Wait**              | The time between two plays of one release                                                      | Gap (for this)               |

@@ -206,6 +206,19 @@ def test_a_request_is_refused_while_nothing_is_fetching(
     assert collection.request_additions() is None
 
 
+async def test_a_wait_past_a_generation_ends_when_a_fetch_adds_a_release(
+    config: DiscogsConfigAt,
+) -> None:
+    collection, _ = collection_finding_additions(config, [BOUGHT_LATER])
+    generation = collection.generation
+    waiting = asyncio.create_task(collection.wait_past(generation))
+    await asyncio.sleep(0)
+
+    await collection.fetch_additions()
+
+    assert await asyncio.wait_for(waiting, 1.0) == collection.generation != generation
+
+
 async def test_a_request_while_a_fetch_is_queued_waits_for_that_fetch(
     config: DiscogsConfigAt,
 ) -> None:

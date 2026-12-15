@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
@@ -45,6 +46,11 @@ class Collection(AbstractAsyncContextManager["Collection"], ABC):
             threshold,
             preferred_track_ref=preferred_track_ref,
         )
+
+    @abstractmethod
+    async def wait_past(self, generation: int) -> int:
+        """Answers the generation once it is no longer ``generation``."""
+        ...
 
     @abstractmethod
     def request_additions(self) -> int | None:
@@ -93,6 +99,9 @@ class InMemoryCollection(Collection):
     @property
     def generation(self) -> int:
         return 0
+
+    async def wait_past(self, generation: int) -> int:
+        return await asyncio.get_running_loop().create_future()
 
     def request_additions(self) -> int | None:
         return None
