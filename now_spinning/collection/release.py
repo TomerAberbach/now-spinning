@@ -10,7 +10,7 @@ from typing import Any
 from ..files import as_array, as_object, moment
 from ..journal.entries import CollectionRelease
 from ..journal.reader import Line
-from ..playback import ReleaseInfo, release_name
+from ..playback import ReleaseInfo, TrackInfo, release_name
 from .work import WorkFacts
 
 
@@ -48,6 +48,16 @@ class Track:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "side", parse_side(self.position))
+
+    def info(self, duration_ms: int | None) -> TrackInfo:
+        """``duration_ms`` may come from outside the tracklist."""
+        return TrackInfo(
+            side=self.side,
+            position=self.position,
+            index=self.index,
+            title=self.title,
+            duration_ms=duration_ms,
+        )
 
 
 @dataclass(frozen=True)

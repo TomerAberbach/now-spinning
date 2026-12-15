@@ -70,13 +70,13 @@ class NowPlaying:
         next_track = self.release.track_after(self.track)
         return NowPlayingSnapshot(
             release=self.release.info(),
-            track=_track_info(self.track, self.duration_ms),
+            track=self.track.info(self.duration_ms),
             play_offset_ms=play_offset_ms,
             fingerprint_id=self.fingerprint_id,
             title_similarity=self.title_similarity,
             next_track=None
             if next_track is None
-            else _track_info(next_track, next_track.duration_ms),
+            else next_track.info(next_track.duration_ms),
             settled=settled,
         )
 
@@ -353,7 +353,7 @@ class Playhead:
         if now_playing is None:
             return ()
         return tuple(
-            _track_info(track, track.duration_ms)
+            track.info(track.duration_ms)
             for track in now_playing.release.earlier_on_side(now_playing.track)
         )
 
@@ -715,16 +715,6 @@ def _anchored_onto(
             identified_track=identified_track,
         ),
         release_confirmed=anchored.release_confirmed,
-    )
-
-
-def _track_info(track: Track, duration_ms: int | None) -> TrackInfo:
-    return TrackInfo(
-        side=track.side,
-        position=track.position,
-        index=track.index,
-        title=track.title,
-        duration_ms=duration_ms,
     )
 
 
