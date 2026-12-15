@@ -48,9 +48,9 @@ class Collection(AbstractAsyncContextManager["Collection"], ABC):
 
     @abstractmethod
     def request_additions(self) -> int | None:
-        """The generation to wait past before finding again, or None where
-        nothing will come of the request. Returns once the request is queued,
-        without waiting on it."""
+        """The generation to wait past before finding again, where a fetch of
+        additions is under way or now queued, or None where none is. Returns
+        without waiting on the fetch."""
         ...
 
     @abstractmethod

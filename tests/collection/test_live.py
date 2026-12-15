@@ -1,6 +1,8 @@
 import asyncio
 import json
 import math
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -15,8 +17,10 @@ from now_spinning.collection.source import WorkSearch
 from now_spinning.collection.work import Work, WorkFacts, WorkName
 from now_spinning.collection.works import WorkCache, WorkLearning
 from now_spinning.config import DiscogsConfig, WrongSecret
+from now_spinning.progress import unreported
 from tests.collection.fakes import FakeReleaseSource, fetched
 from tests.collection.test_works import FakeWorkSource
+from tests.fakes import Clock
 
 
 class DiscogsConfigAt(DiscogsConfig):
@@ -200,7 +204,7 @@ def test_a_request_is_refused_while_nothing_is_fetching(
     assert collection.request_additions() is None
 
 
-async def test_a_second_request_within_the_interval_is_refused(
+async def test_a_request_while_a_fetch_is_queued_waits_for_that_fetch(
     config: DiscogsConfigAt,
 ) -> None:
     config.min_additions_interval_s = 3600.0
@@ -211,19 +215,65 @@ async def test_a_second_request_within_the_interval_is_refused(
         second = collection.request_additions()
 
     assert first is not None
-    assert second is None
+    assert second == first
 
 
-async def test_a_request_is_allowed_again_once_the_interval_has_passed(
-    config: DiscogsConfigAt,
+@pytest.mark.parametrize(("waited_s", "allowed"), [(3599.0, False), (3600.0, True)])
+async def test_a_request_is_allowed_an_interval_after_the_last_fetch(
+    config: DiscogsConfigAt, waited_s: float, allowed: bool
 ) -> None:
-    config.min_additions_interval_s = 0.0
-    collection, _ = collection_finding_additions(config, [])
+    config.min_additions_interval_s = 3600.0
+    clock = Clock(1000.0)
+    release_source = FakeReleaseSource(additions=[])
+    collection = collection_over(config, release_source, clock=clock)
 
     async with collection:
         collection.request_additions()
+        await _until_asked(release_source, times=1)
+        clock.advance(waited_s)
+        request = collection.request_additions()
 
-        assert collection.request_additions() is not None
+    assert (request is not None) is allowed
+
+
+async def test_a_request_is_allowed_soon_after_an_additions_fetch_failed(
+    config: DiscogsConfigAt,
+) -> None:
+    config.min_additions_interval_s = 3600.0
+    clock = Clock(1000.0)
+    release_source = FakeReleaseSource(additions=ConnectionError("discogs is down"))
+    collection = collection_over(config, release_source, clock=clock)
+
+    async with collection:
+        collection.request_additions()
+        await _until_asked(release_source, times=1)
+        clock.advance(120.0)
+        request = collection.request_additions()
+
+    assert request is not None
+
+
+async def test_a_request_is_allowed_soon_after_the_full_fetch_in_its_place_failed(
+    config: DiscogsConfigAt,
+) -> None:
+    config.min_additions_interval_s = 3600.0
+    clock = Clock(1000.0)
+    release_source = FakeReleaseSource(all_releases=ConnectionError("discogs is down"))
+    collection = collection_over(config, release_source, clock=clock)
+
+    async with collection:
+        collection.request_additions()
+        await collection.fetch_again(unreported)
+        clock.advance(120.0)
+        request = collection.request_additions()
+
+    assert request is not None
+
+
+async def _until_asked(release_source: FakeReleaseSource, *, times: int) -> None:
+    async with asyncio.timeout(1.0):
+        while len(release_source.asked_about) < times:
+            await asyncio.sleep(0)
 
 
 def collection_finding_additions(
@@ -292,7 +342,10 @@ def collection_fetching(
 
 
 def collection_over(
-    config: DiscogsConfigAt, release_source: FakeReleaseSource
+    config: DiscogsConfigAt,
+    release_source: FakeReleaseSource,
+    *,
+    clock: Callable[[], float] = time.monotonic,
 ) -> LiveCollection:
     return LiveCollection(
         fetched(OWNED),
@@ -302,6 +355,7 @@ def collection_over(
         ),
         duration_cache=DurationCache(config.cache_dir / "durations.json"),
         config=config,
+        clock=clock,
     )
 
 

@@ -101,8 +101,8 @@ cache_ttl_hours = 5.0
 # and runs again 15 minutes later, so a slow answer is worth waiting for.
 timeout_s = 15.0
 # An identification not in the collection triggers a fetch of recent
-# additions, no more often than this. Send SIGHUP to force a full
-# re-fetch (e.g. after editing durations on Discogs).
+# additions, no more often than this unless the last one failed. Send SIGHUP
+# to force a full re-fetch (e.g. after editing durations on Discogs).
 min_additions_interval_s = 3600.0
 min_title_similarity = 0.8   # difflib ratio floor for a query title against a track title
 

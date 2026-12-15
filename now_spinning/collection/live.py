@@ -8,8 +8,9 @@ scanning.
 from __future__ import annotations
 
 import asyncio
+import math
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Self
 
@@ -40,6 +41,7 @@ class LiveCollection(Collection):
         duration_cache: DurationCache,
         config: DiscogsConfig,
         works: WorkLearning | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ):
         """``works`` lays what is filed under each title over the tracklists,
         and learns it for the titles it lacks."""
@@ -48,6 +50,7 @@ class LiveCollection(Collection):
         self._release_cache = release_cache
         self._duration_cache = duration_cache
         self._config = config
+        self._clock = clock
         self._fetched = fetched
         self._generation = 0
         # One tuple, so a reader never sees a new generation beside a stale view.
@@ -56,7 +59,8 @@ class LiveCollection(Collection):
         self._worker: asyncio.Task[None] | None = None
         self._learn_wake = asyncio.Event()
         self._learner: asyncio.Task[None] | None = None
-        self._last_request: float | None = None
+        self._additions_allowed_at = -math.inf
+        self._additions_pending = False
         self._full_requested = False
         self._fetch_asked: _Asked | None = None
         self._pass_asked: _Asked | None = None
@@ -100,11 +104,11 @@ class LiveCollection(Collection):
     def request_additions(self) -> int | None:
         if self._worker is None:
             return None
-        now = time.monotonic()
-        interval_s = self._config.min_additions_interval_s
-        if self._last_request is not None and now - self._last_request < interval_s:
+        if self._additions_pending:
+            return self._generation
+        if self._clock() < self._additions_allowed_at:
             return None
-        self._last_request = now
+        self._additions_pending = True
         self._wake.set()
         return self._generation
 
@@ -141,17 +145,21 @@ class LiveCollection(Collection):
         return self
 
     async def _run(self) -> None:
-        next_full = time.monotonic() + self.first_full_delay()
+        next_full = self._clock() + self.first_full_delay()
         while True:
             woken = True
             try:
                 await asyncio.wait_for(
-                    self._wake.wait(), max(0.0, next_full - time.monotonic())
+                    self._wake.wait(), max(0.0, next_full - self._clock())
                 )
             except TimeoutError:
                 woken = False
             self._wake.clear()
-            if time.monotonic() >= next_full or self._full_requested:
+            # Read before the fetch, because one that began before a request may
+            # miss what the request is for.
+            serves_request = self._additions_pending
+            succeeded = True
+            if self._clock() >= next_full or self._full_requested:
                 self._full_requested = False
                 # Taken before the fetch, so one asked for during it is
                 # answered by the next.
@@ -159,11 +167,15 @@ class LiveCollection(Collection):
                 error = await self.fetch_full(asked.report if asked else unreported)
                 if asked is not None:
                     asked.answer(error)
-                next_full = time.monotonic() + self.next_full_delay(
-                    succeeded=error is None
-                )
+                succeeded = error is None
+                next_full = self._clock() + self.next_full_delay(succeeded=succeeded)
             elif woken:
-                await self.fetch_additions()
+                succeeded = await self.fetch_additions()
+            if serves_request:
+                self._additions_pending = False
+                self._additions_allowed_at = self._clock() + self.next_additions_delay(
+                    succeeded=succeeded
+                )
 
     def first_full_delay(self) -> float:
         """The TTL less the age of what was loaded, and no delay once it has
@@ -176,6 +188,10 @@ class LiveCollection(Collection):
         if succeeded:
             return interval_s
         return min(_RETRY_AFTER_FAILURE_S, interval_s)
+
+    def next_additions_delay(self, *, succeeded: bool) -> float:
+        interval_s = self._config.min_additions_interval_s
+        return interval_s if succeeded else min(_ADDITIONS_AFTER_FAILURE_S, interval_s)
 
     async def fetch_full(self, report: Report = unreported) -> str | None:
         """Answers why it failed, or None. Never run beside another fetch: two
@@ -191,8 +207,9 @@ class LiveCollection(Collection):
         journal.write(entries.CollectionFetched(releases=len(published)))
         return None
 
-    async def fetch_additions(self) -> None:
-        """Never run beside another fetch, like :meth:`fetch_full`."""
+    async def fetch_additions(self) -> bool:
+        """Answers whether it succeeded. Never run beside another fetch, like
+        :meth:`fetch_full`."""
         fetched = self._fetched
         try:
             added_releases = await self._source.fetch_added(
@@ -200,10 +217,10 @@ class LiveCollection(Collection):
             )
         except Exception as error:
             journal.write(entries.CollectionAdditionsFailed.of(error))
-            return
+            return False
         if not added_releases:
             journal.write(entries.CollectionNoAdditions())
-            return
+            return True
         all_published = AsPublished((*fetched.published, *added_releases))
         await self._swap(replace(fetched, published=all_published))
         journal.write(
@@ -212,6 +229,7 @@ class LiveCollection(Collection):
                 releases=tuple(release.name for release in added_releases),
             )
         )
+        return True
 
     async def _swap(self, fetched: Fetched) -> None:
         await to_thread(self._release_cache.save, fetched)
@@ -284,6 +302,10 @@ class _Asked:
 _RETRY_AFTER_FAILURE_S = 900.0
 """A brief network outage is the common failure and clears in minutes, so a failed fetch
 or a stopped learn pass retries well inside the TTL."""
+
+
+_ADDITIONS_AFTER_FAILURE_S = 60.0
+"""Short enough that a later answer on the same track can ask again."""
 
 
 def overlaid(
