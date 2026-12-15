@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from now_spinning import journal
 from now_spinning.clock import utc_now
 from now_spinning.collection.cache import JsonReleaseCache
 from now_spinning.collection.durations import DurationCache
@@ -17,6 +18,7 @@ from now_spinning.collection.source import WorkSearch
 from now_spinning.collection.work import Work, WorkFacts, WorkName
 from now_spinning.collection.works import WorkCache, WorkLearning
 from now_spinning.config import DiscogsConfig, WrongSecret
+from now_spinning.journal.reader import of_kind
 from now_spinning.progress import unreported
 from tests.collection.fakes import FakeReleaseSource, fetched
 from tests.collection.test_works import FakeWorkSource
@@ -234,6 +236,25 @@ async def test_a_request_is_allowed_an_interval_after_the_last_fetch(
         request = collection.request_additions()
 
     assert (request is not None) is allowed
+
+
+async def test_a_refused_request_is_journaled_with_when_the_next_is_allowed(
+    config: DiscogsConfigAt, journal_file: Path
+) -> None:
+    config.min_additions_interval_s = 3600.0
+    clock = Clock(1000.0)
+    release_source = FakeReleaseSource(additions=[])
+    collection = collection_over(config, release_source, clock=clock)
+
+    async with collection:
+        collection.request_additions()
+        await _until_asked(release_source, times=1)
+        clock.advance(600.0)
+        collection.request_additions()
+
+    journal.close()
+    [refused] = of_kind(journal_file, "collection.additions_refused")
+    assert refused["allowed_in_s"] == 3000.0
 
 
 async def test_a_request_is_allowed_soon_after_an_additions_fetch_failed(

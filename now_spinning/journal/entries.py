@@ -1220,6 +1220,17 @@ class CollectionNoAdditions(Entry):
         return "No new releases in the Discogs collection"
 
 
+@dataclass(frozen=True)
+class CollectionAdditionsRefused(Entry):
+    kind = "collection.additions_refused"
+    allowed_in_s: float
+
+    def message(self) -> str:
+        return "Not fetching additions again so soon" + detail(
+            allowed_in_s=f"{self.allowed_in_s:.0f}"
+        )
+
+
 @dataclass(frozen=True, kw_only=True)
 class CollectionAdditionsFailed(Failure):
     kind = "collection.additions_failed"

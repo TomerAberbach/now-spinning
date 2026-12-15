@@ -39,21 +39,22 @@ class HeldIdentification:
     def hold(self, answer: Identified, *, preferred_track_ref: TrackRef | None) -> None:
         """Held against the generation the collection promises to move past.
 
-        Where the collection promises nothing, a fetch already promised for
-        an earlier answer still stands, and the newer answer takes its place
-        against that one. With neither, nothing is held.
+        Where the collection promises nothing, the newer answer takes the place
+        of one already held, against the same generation. With neither, nothing
+        is held.
         """
         collection_generation = self._collection.request_additions()
         if collection_generation is None:
             if self._held_answer is None:
                 return
             collection_generation = self._held_answer.collection_generation
-        best_identification = answer.identifications[0]
-        journal.write(
-            entries.CollectionAwaitingNew(
-                artist=best_identification.artist, title=best_identification.title
+        else:
+            best_identification = answer.identifications[0]
+            journal.write(
+                entries.CollectionAwaitingNew(
+                    artist=best_identification.artist, title=best_identification.title
+                )
             )
-        )
         self._held_answer = _HeldAnswer(
             answer=answer,
             collection_generation=collection_generation,

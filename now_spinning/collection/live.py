@@ -106,7 +106,9 @@ class LiveCollection(Collection):
             return None
         if self._additions_pending:
             return self._generation
-        if self._clock() < self._additions_allowed_at:
+        allowed_in_s = self._additions_allowed_at - self._clock()
+        if allowed_in_s > 0:
+            journal.write(entries.CollectionAdditionsRefused(allowed_in_s=allowed_in_s))
             return None
         self._additions_pending = True
         self._wake.set()
