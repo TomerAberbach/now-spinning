@@ -358,7 +358,9 @@ def album_session(
     turntable = ScriptedTurntable(source=audio_source)
     session_generation = SessionGeneration()
     playhead = Playhead()
-    resolve = resolver_over(collection, config.discogs.min_title_similarity)
+    resolve = resolver_over(
+        collection, config.discogs.min_title_similarity, config.identify
+    )
     identify_scheduler = IdentifyScheduler(
         config.audio,
         config.identify,

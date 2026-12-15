@@ -17,7 +17,7 @@ from tests.paths import REPO_ROOT
 
 @pytest.mark.parametrize(
     ("enabled", "judged"),
-    [("true", "ACCEPTED"), ("false", "no reading in the collection")],
+    [("true", "ACCEPTED"), ("false", "no reading that could stand")],
 )
 def test_works_are_found_by_only_where_musicbrainz_is_on(
     tmp_path: Path, enabled: str, judged: str

@@ -1,6 +1,6 @@
 import pytest
 
-from now_spinning.analyze.resolve import resolver_over
+from now_spinning.analyze.resolve import Resolver, resolver_over
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.release import Release, Track
 from now_spinning.config import Config
@@ -10,12 +10,12 @@ from now_spinning.identify.identification import Identification
 async def test_a_lower_ranked_identification_wins_when_it_is_the_release_owned() -> (
     None
 ):
-    resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_TITLE_SIMILARITY)
+    resolve = _resolver_over(_LA_LA_LAND)
 
     resolution = await resolve(
         (
             _identification("Credits", "Justin Hurwitz", 52),
-            _identification("Another Day Of Sun", "La La Land Cast", 49),
+            _identification("Another Day Of Sun", "Justin Hurwitz", 49),
         ),
         None,
     )
@@ -26,7 +26,7 @@ async def test_a_lower_ranked_identification_wins_when_it_is_the_release_owned()
 
 
 async def test_identifications_found_alike_are_separated_by_confidence() -> None:
-    resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_TITLE_SIMILARITY)
+    resolve = _resolver_over(_LA_LA_LAND)
 
     resolution = await resolve(
         (
@@ -53,10 +53,7 @@ async def test_identifications_of_different_releases_are_separated_by_credit() -
         artist="Duke Ellington",
         tracks=(Track("D2", "Caravan", None),),
     )
-    resolve = resolver_over(
-        InMemoryCollection([ellington_release, night_train_release]),
-        MIN_TITLE_SIMILARITY,
-    )
+    resolve = _resolver_over(ellington_release, night_train_release)
 
     resolution = await resolve(
         (
@@ -71,7 +68,44 @@ async def test_identifications_of_different_releases_are_separated_by_credit() -
     assert resolution.identification.title == "Band Call"
 
 
-MIN_TITLE_SIMILARITY = Config().discogs.min_title_similarity
+@pytest.mark.parametrize(
+    ("weak_title", "weak_artist", "title_owned"),
+    [
+        # Found by a qualifier alone, as "Death Of Moinee" is in a longer title
+        ("Postlude (Death Of Moinee)", "Richard Mills", "Death Of Moinee"),
+        # Found by its whole title, credited to somebody else
+        ("Halfway", "Richard Mills", "Halfway"),
+    ],
+    ids=["derived-title", "wrong-credit"],
+)
+async def test_a_weak_reading_does_not_hide_a_confident_record_not_owned(
+    weak_title: str, weak_artist: str, title_owned: str
+) -> None:
+    owned_release = Release(
+        discogs_id=7,
+        title="Owned",
+        artist="The Oscar Peterson Trio",
+        tracks=(Track("A1", title_owned, None),),
+    )
+    weak = _identification(weak_title, weak_artist, 28)
+    resolve = _resolver_over(owned_release)
+    assert await resolve((weak,), None) is not None
+
+    resolution = await resolve(
+        (_identification("Halfway Sober", "Anarbor", 97), weak), None
+    )
+
+    assert resolution is None
+
+
+def _resolver_over(*releases: Release) -> Resolver:
+    config = Config()
+    return resolver_over(
+        InMemoryCollection(releases),
+        config.discogs.min_title_similarity,
+        config.identify,
+    )
+
 
 _LA_LA_LAND = Release(
     discogs_id=9713132,
@@ -88,7 +122,7 @@ _LA_LA_LAND = Release(
 async def test_the_track_named_whole_outranks_a_medley_naming_it(
     medley_first: bool,
 ) -> None:
-    resolve = resolver_over(InMemoryCollection([_LA_LA_LAND]), MIN_TITLE_SIMILARITY)
+    resolve = _resolver_over(_LA_LA_LAND)
     medley = _identification(
         "City Of Stars / May Finally Come True", "Justin Hurwitz", 100
     )

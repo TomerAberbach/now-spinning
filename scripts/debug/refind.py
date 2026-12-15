@@ -146,6 +146,7 @@ def _judged(
         collection,
         identifications,
         config.discogs.min_title_similarity,
+        config.identify,
         None if now_playing is None else now_playing.track_ref,
     )
     top_identification = identifications[0]
@@ -154,7 +155,7 @@ def _judged(
         f"{top_identification.title[:34]!r:36}"
     )
     if resolution is None:
-        return f"{head} -> no reading in the collection"
+        return f"{head} -> no reading that could stand"
     identification, readings = resolution.identification, resolution.readings
     acceptance = accept(
         Identified(
