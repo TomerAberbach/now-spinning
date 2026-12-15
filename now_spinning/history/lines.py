@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from ..files import as_object, integer, moment, stamp
-from ..playback import Fact, ReleaseInfo
+from ..playback import Fact, IdentifiedAs, ReleaseInfo
 from .files import append, documents, path_for, replace_line
 from .listens import Identity, Listen, Playback
 
@@ -49,6 +49,7 @@ def _listen_document(listen: Listen) -> dict[str, Any]:
         title_similarity=identity and identity.title_similarity,
         corrected=listen.corrected,
         ended_side=listen.ended_side,
+        identified_as=listen.identified_as and asdict(listen.identified_as),
     )
 
 
@@ -158,6 +159,7 @@ class ListenLine(_Timed):
     """The track's."""
     corrected: bool = False
     """A later identification named it or placed its start."""
+    identified_as: IdentifiedAs | None = None
 
 
 @dataclass(frozen=True)
@@ -250,12 +252,13 @@ def _line(document: dict[str, Any], started_at: datetime) -> _Line | None:
             started_at,
             ended_at,
             release_id,
-            _duration_ms(document),
+            _duration_ms(track),
             document.get("ended_side") is True,
             _release_info(document.get("release")),
             _text(track, "position"),
             _text(track, "title"),
             document.get("corrected") is True,
+            _identified_as(document),
         )
     if kind == PLAYBACK:
         return PlaybackLine(
@@ -309,8 +312,16 @@ def _release_info(value: Any) -> ReleaseInfo | None:
     )
 
 
-def _duration_ms(line: dict[str, Any]) -> int | None:
-    duration_ms = integer(as_object(line.get("track")).get("duration_ms"))
+def _identified_as(line: dict[str, Any]) -> IdentifiedAs | None:
+    identified_as = as_object(line.get("identified_as"))
+    artist, title = _text(identified_as, "artist"), _text(identified_as, "title")
+    if artist is None or title is None:
+        return None
+    return IdentifiedAs(artist, title, _duration_ms(identified_as))
+
+
+def _duration_ms(track: dict[str, Any]) -> int | None:
+    duration_ms = integer(track.get("duration_ms"))
     return duration_ms if duration_ms is not None and duration_ms > 0 else None
 
 

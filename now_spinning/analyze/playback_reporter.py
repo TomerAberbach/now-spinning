@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -7,6 +8,7 @@ from datetime import datetime
 from ..playback import (
     Ending,
     EventOutlet,
+    IdentifiedAs,
     Lifted,
     PlaybackEnded,
     PlaybackStarted,
@@ -51,6 +53,8 @@ class PlaybackReporter:
         self._playhead = playhead
         self._wall_clock = wall_clock
         self._track_open = False
+        self._unowned: list[_Unowned] = []
+        self._track_ended_at = -math.inf
         self._playback_started_at: datetime | None = None
         self._told: _Told | None = None
         # Set where the track ends, so the playback's ending agrees with the
@@ -67,6 +71,12 @@ class PlaybackReporter:
             await self._begin_playback(occurred_at)
         elif to_state is TurntableState.PLAYING:
             self._track_open = True
+            # A held gap goes out after the next track may have been identified.
+            self._unowned = [
+                unowned
+                for unowned in self._unowned
+                if unowned.captured_at > self._track_ended_at
+            ]
             await self._event_outlet.dispatch(
                 TrackStarted(
                     occurred_at=occurred_at, music_played_s=stamped.music_played_s
@@ -105,12 +115,14 @@ class PlaybackReporter:
         if not self._track_open:
             return
         self._track_open = False
+        self._track_ended_at = stamped.now
         self._ending = self._ending_of(stamped)
         await self._event_outlet.dispatch(
             TrackEnded(
                 occurred_at=stamped.occurred_at,
                 side_ended=stamped.side_ended,
                 record_ended=stamped.record_ended,
+                identified_as=self._identified_as(by=stamped.now),
             )
         )
 
@@ -136,6 +148,23 @@ class PlaybackReporter:
             record_ended=side_ended and self._playhead.on_last_side(),
         )
 
+    def _identified_as(self, *, by: float) -> IdentifiedAs | None:
+        return next(
+            (
+                unowned.identified_as
+                for unowned in reversed(self._unowned)
+                if unowned.captured_at <= by
+            ),
+            None,
+        )
+
+    def not_in_collection(
+        self, identified_as: IdentifiedAs, *, captured_at: float
+    ) -> None:
+        """Goes out with the end of the track playing at ``captured_at``, unless
+        a release in the collection is identified before then."""
+        self._unowned.append(_Unowned(identified_as, captured_at))
+
     async def report_now_playing(self, now: float, *, corrects: bool = False) -> None:
         await self._now_playing_at(self._wall_clock(), now, corrects=corrects)
 
@@ -145,6 +174,7 @@ class PlaybackReporter:
         snapshot = self._playhead.current_snapshot(now=now)
         if snapshot is None:
             return
+        self._unowned.clear()
         self._told = _Told(snapshot.release, snapshot.track.side, snapshot.settled)
         await self._event_outlet.dispatch(
             TrackIdentified(
@@ -154,6 +184,13 @@ class PlaybackReporter:
                 earlier_on_side=self._playhead.earlier_on_side(),
             )
         )
+
+
+@dataclass(frozen=True)
+class _Unowned:
+    identified_as: IdentifiedAs
+    captured_at: float
+    """On the time base: the end of the clip it was identified from."""
 
 
 @dataclass(frozen=True)

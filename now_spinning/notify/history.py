@@ -19,6 +19,7 @@ from ..journal import entries
 from ..playback import (
     Ending,
     Fact,
+    IdentifiedAs,
     NowPlayingSnapshot,
     PlaybackEnded,
     PlaybackEvent,
@@ -143,13 +144,16 @@ class OpenListen:
     identity: Identity | None = None
     corrected: bool = False
 
-    def closed(self, at: datetime, *, ended_side: bool) -> Listen:
+    def closed(
+        self, at: datetime, *, ended_side: bool, identified_as: IdentifiedAs | None
+    ) -> Listen:
         return Listen(
             started_at=self.started_at,
             ended_at=max(at, self.started_at),
             identity=self.identity,
             corrected=self.corrected,
             ended_side=ended_side,
+            identified_as=identified_as if self.identity is None else None,
         )
 
 
@@ -174,7 +178,11 @@ class HistoryTally:
             case TrackIdentified():
                 return self._identified(event)
             case TrackEnded():
-                return self._ended(event.occurred_at, ended_side=event.side_ended)
+                return self._ended(
+                    event.occurred_at,
+                    ended_side=event.side_ended,
+                    identified_as=event.identified_as,
+                )
             case PlaybackEnded():
                 return self._playback_ended(
                     event.occurred_at, ended_side=isinstance(event.ending, PlayedOut)
@@ -341,11 +349,19 @@ class HistoryTally:
         writes += self._playback_ended(at, ended_side=False)
         return writes
 
-    def _ended(self, at: datetime, *, ended_side: bool) -> list[Write]:
+    def _ended(
+        self,
+        at: datetime,
+        *,
+        ended_side: bool,
+        identified_as: IdentifiedAs | None = None,
+    ) -> list[Write]:
         open_listen, self._open_listen = self._open_listen, None
         if open_listen is None:
             return []
-        closed_listen = open_listen.closed(at, ended_side=ended_side)
+        closed_listen = open_listen.closed(
+            at, ended_side=ended_side, identified_as=identified_as
+        )
         self._last_listen = closed_listen
         if self._open_playback is not None:
             self._open_playback = replace(

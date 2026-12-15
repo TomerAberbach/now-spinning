@@ -28,6 +28,7 @@ from now_spinning.identify.identification import (
 )
 from now_spinning.journal.reader import of_kind
 from now_spinning.playback import (
+    IdentifiedAs,
     PlaybackEnded,
     RecordEnded,
     TrackEnded,
@@ -1005,6 +1006,52 @@ async def test_a_record_not_in_the_collection_asks_for_its_new_additions() -> No
 
     assert not identified
     assert collection.requests == 1
+
+
+async def test_a_track_not_in_the_collection_ends_with_what_it_was_identified_as() -> (
+    None
+):
+    under_test = await album_session_over(
+        _GrowingCollection(), _CountingIdentifier(IDENTIFICATION)
+    )
+    await identify_once(under_test, 0.0)
+
+    await transition_at(
+        under_test, TurntableState.PLAYING, TurntableState.STOPPED, now=3.0
+    )
+
+    [track_ended] = [
+        event for event in under_test.sink.received if isinstance(event, TrackEnded)
+    ]
+    assert track_ended.identified_as == IdentifiedAs(
+        artist=IDENTIFICATION.artist,
+        title=IDENTIFICATION.title,
+        duration_ms=IDENTIFICATION.duration_ms,
+    )
+
+
+async def test_a_track_identified_while_the_gap_before_it_is_held_keeps_its_name() -> (
+    None
+):
+    identifier = _CountingIdentifier(IDENTIFICATION)
+    under_test = await album_session_over(_GrowingCollection(), identifier)
+    await identify_once(under_test, 0.0)
+
+    await gap_at(under_test, now=200.0)
+    await resume_at(under_test, now=205.0)
+    identifier.identification = replace(IDENTIFICATION, title="Two")
+    await identify_once(under_test, 230.0)
+    identifier.identification = None
+    await identify_once(under_test, 260.0)
+    await transition_at(
+        under_test, TurntableState.PLAYING, TurntableState.STOPPED, now=400.0
+    )
+
+    assert [
+        event.identified_as and event.identified_as.title
+        for event in under_test.sink.received
+        if isinstance(event, TrackEnded)
+    ] == ["One", "Two"]
 
 
 async def test_a_record_the_fetch_turns_up_is_found_without_identifying_again() -> None:

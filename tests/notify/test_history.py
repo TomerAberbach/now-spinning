@@ -21,6 +21,7 @@ from now_spinning.notify.history import (
 )
 from now_spinning.playback import (
     Fact,
+    IdentifiedAs,
     NowPlayingSnapshot,
     PlaybackStarted,
     RecordEnded,
@@ -66,6 +67,27 @@ async def test_a_track_nothing_identified_is_still_recorded(tmp_path: Path) -> N
     assert listen["release"] is None
     assert listen["track"] is None
     assert listen["anchored_by"] is None
+
+
+async def test_a_track_not_in_the_collection_is_recorded_as_it_was_identified(
+    tmp_path: Path,
+) -> None:
+    async with running(tmp_path) as sink:
+        await sink.handle(TrackStarted(occurred_at=moment(0)))
+        await sink.handle(
+            TrackEnded(
+                occurred_at=moment(180),
+                identified_as=IdentifiedAs("Anarbor", "You And I", 178_000),
+            )
+        )
+
+    (listen,) = listens(tmp_path)
+    assert listen["release"] is None
+    assert listen["identified_as"] == {
+        "artist": "Anarbor",
+        "title": "You And I",
+        "duration_ms": 178_000,
+    }
 
 
 async def test_a_track_advanced_onto_from_the_tracklist_says_so(

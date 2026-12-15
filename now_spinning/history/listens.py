@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from ..playback import ReleaseInfo, TrackInfo
+from ..playback import IdentifiedAs, ReleaseInfo, TrackInfo
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,8 @@ class Listen:
     arbitration, rather than from a detected gap, or the line was named after it was
     written."""
     ended_side: bool
+    identified_as: IdentifiedAs | None = None
+    """Kept once the listen is named, as what it was named on."""
 
     @property
     def seconds(self) -> float:

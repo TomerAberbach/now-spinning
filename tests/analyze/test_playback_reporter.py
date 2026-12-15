@@ -16,6 +16,7 @@ from now_spinning.collection.release import Release, Track
 from now_spinning.identify.identification import Identification
 from now_spinning.playback import (
     Ending,
+    IdentifiedAs,
     Lifted,
     PlaybackEnded,
     RecordEnded,
@@ -115,6 +116,37 @@ async def test_a_gap_that_was_the_end_of_the_side_says_so_without_the_run_out() 
     )
 
     assert side_ended(sink) is True
+
+
+async def test_what_a_track_was_identified_as_does_not_outlast_it() -> None:
+    playback_reporter, sink = await reporting_from(None)
+    await playback_reporter.report(INTO_PLAYING, 0.0)
+    playback_reporter.not_in_collection(NOT_IN_COLLECTION, captured_at=12.0)
+    await playback_reporter.report(INTO_SILENCE, MID_TRACK_S)
+
+    await playback_reporter.report(INTO_PLAYING, MID_TRACK_S + 3.0)
+    await playback_reporter.report(INTO_SILENCE, MID_TRACK_S + 60.0)
+
+    assert [
+        event.identified_as for event in sink.received if isinstance(event, TrackEnded)
+    ] == [NOT_IN_COLLECTION, None]
+
+
+async def test_a_track_found_in_the_collection_ends_without_its_earlier_name() -> None:
+    playback_reporter, sink = await reporting_from(FIRST_TRACK)
+    playback_reporter.not_in_collection(NOT_IN_COLLECTION, captured_at=12.0)
+
+    await playback_reporter.report_now_playing(MID_TRACK_S)
+    await playback_reporter.report(INTO_SILENCE, MID_TRACK_S + 1.0)
+
+    assert track_ended(sink).identified_as is None
+
+
+NOT_IN_COLLECTION = IdentifiedAs(
+    artist="Anarbor", title="You And I", duration_ms=178_000
+)
+INTO_PLAYING = IntoPlaying(TurntableState.NEEDLE_DOWN, music_since=0.0)
+INTO_SILENCE = TurntableTransition(TurntableState.PLAYING, TurntableState.SILENCE)
 
 
 def side_ended(sink: fakes.FakeSink) -> bool:

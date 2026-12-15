@@ -115,11 +115,22 @@ class TrackIdentified(PlaybackEvent):
 
 
 @dataclass(frozen=True)
+class IdentifiedAs:
+    """What the identifier named, where no release in the collection has it."""
+
+    artist: str
+    title: str
+    duration_ms: int | None
+
+
+@dataclass(frozen=True)
 class TrackEnded(PlaybackEvent):
     type: ClassVar[str] = "track_ended"
 
     side_ended: bool = False
     record_ended: bool = False
+    identified_as: IdentifiedAs | None = None
+    """None where nothing was identified, or a release in the collection was."""
 
 
 @dataclass(frozen=True)

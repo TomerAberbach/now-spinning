@@ -10,6 +10,7 @@ from ..config import IdentifyConfig
 from ..generation import SessionGeneration
 from ..identify.identification import Refused, Unrecognized
 from ..journal import entries
+from ..playback import IdentifiedAs
 from .acceptance import Accepted, NotInCollection, Rejected, accept
 from .duration_observer import DurationObserver
 from .held_identification import HeldIdentification
@@ -416,6 +417,15 @@ class AlbumSession:
             case NotInCollection():
                 self._held_identification.hold(
                     answer, preferred_track_ref=self._preferred_track_ref()
+                )
+                identification = answer.identification
+                self._playback_reporter.not_in_collection(
+                    IdentifiedAs(
+                        artist=identification.artist,
+                        title=identification.title,
+                        duration_ms=identification.duration_ms,
+                    ),
+                    captured_at=answer.captured_at,
                 )
                 return None
             case Rejected():

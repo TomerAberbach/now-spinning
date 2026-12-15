@@ -166,17 +166,19 @@ One track played:
   "anchored_by": "fingerprint",
   "title_similarity": 0.94,
   "corrected": false,
-  "ended_side": false
+  "ended_side": false,
+  "identified_as": null
 }
 ```
 
-| Field              | Meaning                                                                                                              |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `release`, `track` | What played, or null if it could not be identified or could equally have been another record                         |
-| `anchored_by`      | `fingerprint` if ACRCloud named the track, `tracklist` if it was worked out from the tracklist. Null when `track` is |
-| `title_similarity` | How closely ACRCloud's title matches the tracklist's, from 0 to 1. Null if there was none to compare                 |
-| `corrected`        | True if the track's start or name was worked out late                                                                |
-| `ended_side`       | True if the track played to the end of the side                                                                      |
+| Field              | Meaning                                                                                                                      |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `release`, `track` | What played, or null if it could not be identified or could equally have been another record                                 |
+| `anchored_by`      | `fingerprint` if ACRCloud named the track, `tracklist` if it was worked out from the tracklist. Null when `track` is         |
+| `title_similarity` | How closely ACRCloud's title matches the tracklist's, from 0 to 1. Null if there was none to compare                         |
+| `corrected`        | True if the track's start or name was worked out late                                                                        |
+| `ended_side`       | True if the track played to the end of the side                                                                              |
+| `identified_as`    | The `artist`, `title`, and `duration_ms` ACRCloud gave, if none of your records had the track when it played. Null otherwise |
 
 ### `playback`
 
