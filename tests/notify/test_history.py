@@ -551,10 +551,11 @@ def test_a_late_identification_settles_as_a_replacement_of_what_was_written() ->
 
     assert isinstance(appended, AppendListen)
     assert isinstance(write, Replace)
-    assert write.old_listen == appended.listen
-    assert write.new_listen.identity is not None
-    assert write.new_listen.identity.track.title == "Eden"
-    assert write.new_listen.corrected is True
+    assert write.listen.started_at == appended.listen.started_at
+    assert write.listen.ended_at == appended.listen.ended_at
+    assert write.listen.identity is not None
+    assert write.listen.identity.track.title == "Eden"
+    assert write.listen.corrected is True
 
 
 def test_closing_settles_the_track_and_the_side_still_playing() -> None:

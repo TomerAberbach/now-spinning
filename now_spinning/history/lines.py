@@ -19,14 +19,11 @@ def write_listen(directory: Path, listen: Listen) -> Path:
     return append(directory, _listen_document(listen), at=listen.started_at)
 
 
-def correct_listen(
-    directory: Path, old_listen: Listen, new_listen: Listen
-) -> tuple[Path, bool]:
-    path = path_for(directory, old_listen.started_at)
-    # Find the line by when it ran. Its text differs from ``old_listen``'s
-    # where an earlier correction failed to write.
-    started_at = stamp(old_listen.started_at)
-    ended_at = stamp(old_listen.ended_at)
+def correct_listen(directory: Path, listen: Listen) -> tuple[Path, bool]:
+    """Replaces the line of the listen that ran when ``listen`` did."""
+    path = path_for(directory, listen.started_at)
+    started_at = stamp(listen.started_at)
+    ended_at = stamp(listen.ended_at)
     found = replace_line(
         path,
         lambda line: (
@@ -34,7 +31,7 @@ def correct_listen(
             and line.get("started_at") == started_at
             and line.get("ended_at") == ended_at
         ),
-        _listen_document(new_listen),
+        _listen_document(listen),
     )
     return path, found
 

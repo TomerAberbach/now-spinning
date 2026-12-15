@@ -59,8 +59,8 @@ class AppendSuggestion:
 
 @dataclass(frozen=True)
 class Replace:
-    old_listen: Listen
-    new_listen: Listen
+    listen: Listen
+    """As corrected. It ran when the listen written did."""
 
 
 Write = AppendListen | AppendPlayback | AppendFact | AppendSuggestion | Replace
@@ -101,8 +101,8 @@ class HistorySink(QueuedSink[Write]):
                         path=path.name, release_id=release.discogs_id
                     )
                 )
-            case Replace(old_listen=old_listen, new_listen=new_listen):
-                await self._replace(old_listen, new_listen)
+            case Replace(listen=listen):
+                await self._replace(listen)
 
     def _failed(self, item: Write, error: Exception) -> None:
         journal.write(entries.HistoryWriteFailed.of(error, write=type(item).__name__))
@@ -115,13 +115,11 @@ class HistorySink(QueuedSink[Write]):
             )
         )
 
-    async def _replace(self, old_listen: Listen, new_listen: Listen) -> None:
-        path, found = await thread.to_thread(
-            correct_listen, self._dir, old_listen, new_listen
-        )
+    async def _replace(self, listen: Listen) -> None:
+        path, found = await thread.to_thread(correct_listen, self._dir, listen)
         journal.write(
             entries.HistoryListenCorrected(
-                path=path.name, found=found, **_named(new_listen.identity)
+                path=path.name, found=found, **_named(listen.identity)
             )
         )
 
@@ -290,10 +288,7 @@ class HistoryTally:
             open_playback, written=renamed, named_late_as=named_late_as
         )
         self._last_listen = renamed[-1]
-        return [
-            Replace(old_listen, new_listen)
-            for old_listen, new_listen in zip(written, renamed, strict=True)
-        ]
+        return [Replace(listen) for listen in renamed]
 
     def _correct(self, event: TrackIdentified, identity: Identity) -> list[Write]:
         written_listen = self._last_listen
@@ -307,7 +302,7 @@ class HistoryTally:
             self._open_playback = self._open_playback.with_replaced(
                 written_listen, corrected_listen
             )
-        return [Replace(written_listen, corrected_listen)]
+        return [Replace(corrected_listen)]
 
     def _start_of(
         self,

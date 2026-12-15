@@ -15,14 +15,13 @@ from now_spinning.history.listens import Identity, Listen, Playback
 from now_spinning.playback import Fact, ReleaseInfo, TrackInfo
 
 
-def test_a_correction_finds_a_line_an_earlier_one_failed_to_rewrite(
+def test_a_correction_rewrites_the_line_of_the_listen_that_ran_then(
     tmp_path: Path,
 ) -> None:
     write_listen(tmp_path, LISTEN)
-    unwritten = replace(LISTEN, identity=identity("Exit"), corrected=True)
 
     path, found = correct_listen(
-        tmp_path, unwritten, replace(LISTEN, identity=identity("Eden"), corrected=True)
+        tmp_path, replace(LISTEN, identity=identity("Eden"), corrected=True)
     )
 
     (text,) = path.read_text(encoding="utf-8").splitlines()
@@ -31,9 +30,7 @@ def test_a_correction_finds_a_line_an_earlier_one_failed_to_rewrite(
 
 
 def test_a_correction_with_no_line_to_rewrite_finds_none(tmp_path: Path) -> None:
-    _, found = correct_listen(
-        tmp_path, LISTEN, replace(LISTEN, identity=identity("Eden"))
-    )
+    _, found = correct_listen(tmp_path, replace(LISTEN, identity=identity("Eden")))
 
     assert found is False
 
