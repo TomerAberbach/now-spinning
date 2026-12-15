@@ -150,7 +150,8 @@ class EinkSink(EventSink, ScreenControl):
             if await self.step():
                 continue
             try:
-                await asyncio.wait_for(self._wake.wait(), self._wake_interval())
+                async with asyncio.timeout(self._wake_interval()):
+                    await self._wake.wait()
             except TimeoutError:
                 pass
 

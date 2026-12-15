@@ -340,7 +340,8 @@ class LiveObserver:
                 changed.clear()
                 yield self._live_state
                 try:
-                    await asyncio.wait_for(changed.wait(), self._heartbeat_s)
+                    async with asyncio.timeout(self._heartbeat_s):
+                        await changed.wait()
                 except TimeoutError:
                     pass
         finally:

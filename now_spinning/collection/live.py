@@ -157,9 +157,8 @@ class LiveCollection(Collection):
         while True:
             woken = True
             try:
-                await asyncio.wait_for(
-                    self._wake.wait(), max(0.0, next_full - self._clock())
-                )
+                async with asyncio.timeout(max(0.0, next_full - self._clock())):
+                    await self._wake.wait()
             except TimeoutError:
                 woken = False
             self._wake.clear()
@@ -258,7 +257,8 @@ class LiveCollection(Collection):
         retry_s: float | None = None
         while True:
             try:
-                await asyncio.wait_for(self._learn_wake.wait(), retry_s)
+                async with asyncio.timeout(retry_s):
+                    await self._learn_wake.wait()
             except TimeoutError:
                 pass
             self._learn_wake.clear()
