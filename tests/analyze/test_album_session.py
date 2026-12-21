@@ -229,6 +229,33 @@ async def test_verified_same_guard_skipped_against_a_seeded_duration() -> None:
     assert under_test.identify_scheduler.pending_identify is not None
 
 
+async def test_a_gap_partway_into_a_track_of_unproven_length_is_presumed_a_rest(
+    journal_file: Path,
+) -> None:
+    under_test = await seeded_album_session()
+    _seed_duration(under_test, 257_000)
+
+    await gap_at(under_test, now=147.0)
+    await resume_at(under_test, now=157.0)
+
+    journal.close()
+    (arbitrating,) = of_kind(journal_file, "gap.arbitrating")
+    assert arbitrating["presumed_rest"] is True
+
+
+async def test_a_gap_with_nothing_tracked_is_presumed_a_boundary(
+    journal_file: Path,
+) -> None:
+    under_test = await unseeded_album_session(None)
+
+    await gap_at(under_test, now=27.0)
+    await resume_at(under_test, now=37.0)
+
+    journal.close()
+    (arbitrating,) = of_kind(journal_file, "gap.arbitrating")
+    assert arbitrating["presumed_rest"] is False
+
+
 def _seed_duration(under_test: AlbumSessionUnderTest, duration_ms: int) -> None:
     """A duration-less tracklist, anchored by an identification that measured
     ``duration_ms``."""

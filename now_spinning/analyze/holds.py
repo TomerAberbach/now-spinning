@@ -62,7 +62,7 @@ class GapHold:
             music_since=music_since if first_music_since is None else first_music_since,
             presumed_rest=presumed_rest,
         )
-        journal.write(entries.GapArbitrating())
+        journal.write(entries.GapArbitrating(presumed_rest=presumed_rest))
 
     def drop(self, *, held: bool = False) -> None:
         """``held`` records that an arbitration decided it."""

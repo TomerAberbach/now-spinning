@@ -548,9 +548,16 @@ class GapContinued(Entry):
 class GapArbitrating(Entry):
     kind = "gap.arbitrating"
     log_level = logging.DEBUG
+    presumed_rest: bool | None
+    """Whether only an identification of another track makes the gap a boundary.
+    Otherwise the music after it is presumed the next track. None in a journal
+    written before it was recorded."""
 
     def message(self) -> str:
-        return "Holding the gap and its resume until identification arbitrates"
+        return (
+            "Holding the gap and its resume until identification arbitrates"
+            + detail(presumed_rest=self.presumed_rest or None)
+        )
 
 
 @dataclass(frozen=True)
