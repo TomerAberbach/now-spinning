@@ -30,11 +30,15 @@ from now_spinning.analyze.resolve import best_resolution
 from now_spinning.collection.cache import read_fetched, release_cache_path
 from now_spinning.collection.collection import InMemoryCollection
 from now_spinning.collection.reader import overlaid_from
-from now_spinning.collection.release import Release, by_id, releases_in
+from now_spinning.collection.release import Release, TrackRef, by_id, releases_in
 from now_spinning.config import Config
 from now_spinning.identify import identifications_in
 from now_spinning.identify.identification import Identification
 from now_spinning.journal.entries import (
+    GapArbitrating,
+    GapContinued,
+    GapDropped,
+    GapSettled,
     IdentifyReturned,
     PlayheadAssumed,
     PlayheadReset,
@@ -61,6 +65,9 @@ def main() -> int:
     _print_preamble(releases, journal_lines)
 
     tracked: _Tracked | None = None
+    # As the album session does, while the music after a held gap is presumed
+    # the next track, an answer is ranked against that track.
+    boundary_presumed = False
     for line in journal_lines:
         match line.entry:
             case PlayheadSeeded() as seeded:
@@ -77,6 +84,12 @@ def main() -> int:
                     position,
                     release_confirmed=tracked is not None and tracked.release_confirmed,
                 )
+            case GapArbitrating(presumed_rest=presumed_rest):
+                # A journal from before presumed_rest was recorded counts every
+                # held gap a boundary.
+                boundary_presumed = presumed_rest is not True
+            case GapContinued() | GapSettled() | GapDropped():
+                boundary_presumed = False
             case PlayheadAssumed() as assumed if tracked is not None:
                 tracked = replace(
                     tracked,
@@ -85,14 +98,19 @@ def main() -> int:
                 )
             case PlayheadReset():
                 tracked = None
+                boundary_presumed = False
             case IdentifyReturned(raw=raw):
+                now_playing = _tracked_playhead(tracked, releases)
                 print(
                     _judged(
                         line.t,
                         identifications_in(raw),
                         collection,
                         config,
-                        _tracked_playhead(tracked, releases),
+                        now_playing,
+                        _preferred_track_ref(
+                            now_playing, boundary_presumed=boundary_presumed
+                        ),
                     )
                 )
             case _:
@@ -124,9 +142,9 @@ def _print_preamble(releases: Sequence[Release], journal_lines: list[Line]) -> N
             "is judged on the release credit alone"
         )
     print(
-        "note: each answer is ranked and judged against the track the "
-        "journal's playhead held before it, which breaks ties and constrains "
-        "weak acceptance"
+        "note: each answer is ranked against the track the journal's playhead "
+        "held before it, or the next one while a gap is presumed a boundary, "
+        "and judged against the track held, which constrains weak acceptance"
     )
     print()
 
@@ -137,6 +155,7 @@ def _judged(
     collection: InMemoryCollection,
     config: Config,
     now_playing: NowPlaying | None,
+    preferred_track_ref: TrackRef | None,
 ) -> str:
     """One answer's line: what the identifier named, and what the resolver
     and acceptance made of it."""
@@ -147,7 +166,7 @@ def _judged(
         identifications,
         config.discogs.min_title_similarity,
         config.identify,
-        None if now_playing is None else now_playing.track_ref,
+        preferred_track_ref,
     )
     top_identification = identifications[0]
     head = (
@@ -224,6 +243,15 @@ def _tracked_playhead(
             else release.track_at(tracked.identified_position),
         )
     )
+
+
+def _preferred_track_ref(
+    now_playing: NowPlaying | None, *, boundary_presumed: bool
+) -> TrackRef | None:
+    if now_playing is None:
+        return None
+    track_ref = now_playing.track_ref
+    return track_ref.successor() if boundary_presumed else track_ref
 
 
 if __name__ == "__main__":
