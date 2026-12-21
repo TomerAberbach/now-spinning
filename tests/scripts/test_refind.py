@@ -78,3 +78,26 @@ def identify_returned(title: str, artist: str) -> dict[str, Any]:
             },
         },
     }
+
+
+def test_an_answer_no_release_could_stand_for_is_held(tmp_path: Path) -> None:
+    JsonReleaseCache(release_cache_path(tmp_path / "cache"), []).save(fetched())
+    (tmp_path / "config.toml").write_text("[musicbrainz]\nenabled = false\n")
+    (tmp_path / "journal.jsonl").write_text(
+        json.dumps(identify_returned("Colorful Midst", "The Main Squeeze"))
+    )
+
+    refound = subprocess.run(
+        [
+            sys.executable,
+            REPO_ROOT / "scripts" / "debug" / "refind.py",
+            tmp_path / "journal.jsonl",
+            "--config",
+            tmp_path / "config.toml",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert "HELD" in refound.stdout

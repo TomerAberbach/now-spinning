@@ -154,9 +154,13 @@ def _judged(
         f"{t:8.1f}  c={top_identification.confidence!s:<5} "
         f"{top_identification.title[:34]!r:36}"
     )
-    if resolution is None:
-        return f"{head} -> no reading that could stand"
-    identification, readings = resolution.identification, resolution.readings
+    # As the identify scheduler does, an answer no release could stand for is
+    # judged on the identifier's first identification alone.
+    identification, readings = (
+        (top_identification, None)
+        if resolution is None
+        else (resolution.identification, resolution.readings)
+    )
     acceptance = accept(
         Identified(
             identification=identification,
@@ -168,9 +172,13 @@ def _judged(
         identify_config=config.identify,
         now_playing=now_playing,
     )
-    listed = " | ".join(
-        f"{reading.release.title[:24]} {reading.track.position}"
-        for reading in readings.all
+    listed = (
+        "no reading that could stand"
+        if readings is None
+        else " | ".join(
+            f"{reading.release.title[:24]} {reading.track.position}"
+            for reading in readings.all
+        )
     )
     return f"{head} -> {_acceptance_label(acceptance):9} {listed}"
 
