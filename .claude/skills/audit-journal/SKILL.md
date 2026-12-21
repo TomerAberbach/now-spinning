@@ -122,9 +122,11 @@ contain more than their names suggest:
   `identify.not_in_collection`, `identify.rejected_credit` or
   `identify.rejected_unreachable`. `identify.accepted` sets `low_confidence`
   where an answer below `min_confidence` was admitted on owning the record.
-  `identify.gave_up` follows the last ordinary attempt. With nothing tracked, up
-  to three late attempts follow it, each scheduled with the reason
-  `late_attempt` and requested with `late` set
+  `identify.not_in_collection` sets it where such an answer is held until the
+  collection gains its record, without standing as what the track was
+  identified as. `identify.gave_up` follows the last ordinary attempt. With
+  nothing tracked, up to three late attempts follow it, each scheduled with the
+  reason `late_attempt` and requested with `late` set
 - `event.dispatched` is what the sinks were told, and what the panel or a
   webhook acted on. It can differ from what the turntable concluded. The
   difference is a hold, or the reporter answering `side_ended` from where the
@@ -153,6 +155,13 @@ track. A live performance by an unrelated act once found a one-word title at
 that bar. Check the confidence against both bars, and check whether the record
 was tracked at the time: a weak answer at a needle drop has no playhead to
 constrain it.
+
+**A record the collection lacked.** An answer that clears
+`min_confidence_in_collection` and finds no release is held, and asks Discogs
+for the collection's additions. Follow each `identify.not_in_collection` to its
+`collection.awaiting_new` or `collection.additions_refused`, then to the
+`collection.additions` that should name the record. A record the user says they
+own that no fetch turned up is a finding.
 
 **A state the signal doesn't support.** A transition whose `rule` fires on a
 level that was still music, or on quiet too brief to mean anything. Re-read the

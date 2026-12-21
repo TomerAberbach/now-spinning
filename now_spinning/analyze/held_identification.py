@@ -20,6 +20,7 @@ class _HeldAnswer:
     preferred_track_ref: TrackRef | None
     """Where the needle was for the clip, read when the answer is held: an ambiguous
     fingerprint defers to that, not to where the playhead has since got to."""
+    low_confidence: bool
 
 
 class HeldIdentification:
@@ -36,13 +37,27 @@ class HeldIdentification:
         self._held_answer: _HeldAnswer | None = None
         self._look_again_offloaded: Offloaded[Identified | None] | None = None
 
-    def hold(self, answer: Identified, *, preferred_track_ref: TrackRef | None) -> None:
+    def hold(
+        self,
+        answer: Identified,
+        *,
+        preferred_track_ref: TrackRef | None,
+        low_confidence: bool,
+    ) -> None:
         """Held against the generation the collection promises to move past.
 
         Where the collection promises nothing, the newer answer takes the place
         of one already held, against the same generation. With neither, nothing
-        is held.
+        is held. An answer below ``min_confidence`` never takes the place of
+        one above it.
         """
+        held_answer = self._held_answer
+        if (
+            low_confidence
+            and held_answer is not None
+            and not held_answer.low_confidence
+        ):
+            return
         collection_generation = self._collection.request_additions()
         if collection_generation is None:
             if self._held_answer is None:
@@ -59,6 +74,7 @@ class HeldIdentification:
             answer=answer,
             collection_generation=collection_generation,
             preferred_track_ref=preferred_track_ref,
+            low_confidence=low_confidence,
         )
 
     async def poll(self) -> None:

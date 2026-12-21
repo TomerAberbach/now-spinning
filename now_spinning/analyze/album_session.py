@@ -414,10 +414,14 @@ class AlbumSession:
         match acceptance:
             case Accepted() as accepted:
                 return self._accept(accepted, answer)
-            case NotInCollection():
+            case NotInCollection(low_confidence=low_confidence):
                 self._held_identification.hold(
-                    answer, preferred_track_ref=self._preferred_track_ref()
+                    answer,
+                    preferred_track_ref=self._preferred_track_ref(),
+                    low_confidence=low_confidence,
                 )
+                if low_confidence:
+                    return None
                 identification = answer.identification
                 self._playback_reporter.not_in_collection(
                     IdentifiedAs(

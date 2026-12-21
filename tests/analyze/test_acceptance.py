@@ -2,7 +2,12 @@ from dataclasses import replace
 
 import pytest
 
-from now_spinning.analyze.acceptance import Accepted, NotInCollection, accept
+from now_spinning.analyze.acceptance import (
+    Accepted,
+    NotInCollection,
+    Rejected,
+    accept,
+)
 from now_spinning.analyze.identify_scheduler import Identified
 from now_spinning.analyze.playhead import NowPlaying
 from now_spinning.collection.collection import Reading, Readings
@@ -15,10 +20,6 @@ from now_spinning.identify.identification import Identification
 
 def test_low_confidence_accepted_when_release_is_in_the_collection() -> None:
     assert _accepts(31, in_collection=True)
-
-
-def test_low_confidence_rejected_without_readings_in_the_collection() -> None:
-    assert not _accepts(42, in_collection=False)
 
 
 def test_confidence_below_collection_bar_rejected_even_with_readings() -> None:
@@ -55,8 +56,21 @@ def _accepts(confidence: float, *, in_collection: bool) -> bool:
     return isinstance(_acceptance(confidence, readings=readings), Accepted)
 
 
-def test_a_confident_fingerprint_found_in_no_release_is_not_in_collection() -> None:
-    assert isinstance(_acceptance(90, readings=None), NotInCollection)
+@pytest.mark.parametrize(("confidence", "low_confidence"), [(31, True), (90, False)])
+def test_a_fingerprint_found_in_no_release_awaits_the_collection_above_its_bar(
+    confidence: float, low_confidence: bool
+) -> None:
+    acceptance = _acceptance(confidence, readings=None)
+
+    assert acceptance == NotInCollection(low_confidence=low_confidence)
+
+
+def test_a_fingerprint_below_the_collection_bar_found_in_no_release_is_rejected() -> (
+    None
+):
+    acceptance = _acceptance(20, readings=None)
+
+    assert acceptance == Rejected()
 
 
 def test_weak_acceptance_on_the_tracked_track_is_accepted() -> None:

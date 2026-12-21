@@ -21,7 +21,10 @@ class Accepted:
 
 
 @dataclass(frozen=True)
-class NotInCollection: ...
+class NotInCollection:
+    low_confidence: bool = False
+    """Below ``min_confidence``, so the answer waits for the collection to gain
+    its record without standing as what the track was identified as."""
 
 
 @dataclass(frozen=True)
@@ -41,16 +44,17 @@ def accept(
     identification, readings = answer.identification, answer.readings
     if not _meets_min_confidence(identification, readings, identify_config):
         return Rejected()
+    low_confidence = _confidence_below(identification, identify_config.min_confidence)
     if readings is None:
         journal.write(
             entries.IdentifyNotInCollection(
                 artist=identification.artist,
                 title=identification.title,
                 confidence=identification.confidence,
+                low_confidence=low_confidence is not None or None,
             )
         )
-        return NotInCollection()
-    low_confidence = _confidence_below(identification, identify_config.min_confidence)
+        return NotInCollection(low_confidence=low_confidence is not None)
     if low_confidence is None:
         return Accepted(readings)
     reading = _reachable(readings, now_playing) or readings.likeliest
@@ -71,14 +75,14 @@ def _meets_min_confidence(
     readings: Readings | None,
     identify_config: IdentifyConfig,
 ) -> bool:
-    title_form = (
-        TitleForm.AS_GIVEN if readings is None else readings.likeliest.title_form
-    )
-    min_confidence = (
-        identify_config.min_confidence
-        if readings is None
-        else min_confidence_for(readings.likeliest, identify_config)
-    )
+    if readings is None:
+        # The bar a reading of the title as given would clear, because the
+        # collection may gain the record after its last fetch.
+        title_form = TitleForm.AS_GIVEN
+        min_confidence = identify_config.min_confidence_in_collection
+    else:
+        title_form = readings.likeliest.title_form
+        min_confidence = min_confidence_for(readings.likeliest, identify_config)
     confidence = _confidence_below(identification, min_confidence)
     if confidence is None:
         return True

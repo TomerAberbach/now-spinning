@@ -725,12 +725,18 @@ class IdentifyNotInCollection(Entry):
     artist: str
     title: str
     confidence: float | None = None
+    low_confidence: bool | None = None
+    """Below ``min_confidence``: held for the collection to gain the record, and
+    never reported as what the track was identified as."""
 
     def message(self) -> str:
         return (
             "Not in the collection: "
             + release_name(self.artist, self.title)
-            + detail(confidence=self.confidence)
+            + detail(
+                confidence=self.confidence,
+                low_confidence=self.low_confidence,
+            )
         )
 
 

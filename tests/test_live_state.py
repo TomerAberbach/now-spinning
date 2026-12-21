@@ -225,6 +225,12 @@ def test_an_unowned_record_is_named_until_the_next_attempt() -> None:
     assert again.audio.not_in_collection is None
 
 
+def test_an_unowned_record_identified_below_min_confidence_is_not_named() -> None:
+    asked = after(LiveState(), replace(UNOWNED, low_confidence=True))
+
+    assert asked.audio.not_in_collection is None
+
+
 def test_a_failed_late_attempt_leaves_the_track_shown_as_given_up_on() -> None:
     gave_up = after(after(LiveState(), UNOWNED), entries.IdentifyGaveUp(attempts=6))
 

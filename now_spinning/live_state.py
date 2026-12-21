@@ -250,7 +250,9 @@ _MINUTE_MS = 60_000
 
 def _unowned_after(unowned: Unowned | None, entry: Entry) -> Unowned | None:
     match entry:
-        case entries.IdentifyNotInCollection(artist=artist, title=title):
+        case entries.IdentifyNotInCollection(
+            artist=artist, title=title, low_confidence=None
+        ):
             return Unowned(artist, title)
         case entries.IdentifyGaveUp():
             return unowned

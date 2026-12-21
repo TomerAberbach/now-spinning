@@ -20,8 +20,12 @@ async def test_an_answer_no_fetch_will_settle_is_not_journaled_as_awaiting_one(
         session_generation=SessionGeneration(),
     )
 
-    held_identification.hold(_answer("You And I"), preferred_track_ref=None)
-    held_identification.hold(_answer("Halfway Sober"), preferred_track_ref=None)
+    held_identification.hold(
+        _answer("You And I"), preferred_track_ref=None, low_confidence=False
+    )
+    held_identification.hold(
+        _answer("Halfway Sober"), preferred_track_ref=None, low_confidence=False
+    )
 
     journal.close()
     awaiting = of_kind(journal_file, "collection.awaiting_new")

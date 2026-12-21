@@ -1030,6 +1030,49 @@ async def test_a_track_not_in_the_collection_ends_with_what_it_was_identified_as
     )
 
 
+async def test_a_weak_answer_not_in_the_collection_asks_for_its_new_additions() -> None:
+    collection = _GrowingCollection()
+    under_test = await album_session_over(
+        collection, _CountingIdentifier(replace(IDENTIFICATION, confidence=_WEAK))
+    )
+
+    await identify_once(under_test, 0.0)
+
+    assert collection.requests == 1
+
+
+async def test_a_weak_answer_not_in_the_collection_is_not_what_the_track_ends_as() -> (
+    None
+):
+    under_test = await album_session_over(
+        _GrowingCollection(),
+        _CountingIdentifier(replace(IDENTIFICATION, confidence=_WEAK)),
+    )
+    await identify_once(under_test, 0.0)
+
+    await transition_at(
+        under_test, TurntableState.PLAYING, TurntableState.STOPPED, now=3.0
+    )
+
+    [track_ended] = [
+        event for event in under_test.sink.received if isinstance(event, TrackEnded)
+    ]
+    assert track_ended.identified_as is None
+
+
+async def test_a_weak_answer_for_a_record_the_fetch_turns_up_is_accepted() -> None:
+    collection = _GrowingCollection()
+    under_test = await album_session_over(
+        collection, _CountingIdentifier(replace(IDENTIFICATION, confidence=_WEAK))
+    )
+    await identify_once(under_test, 0.0)
+
+    collection.finds_the_release(replace(BOUGHT_TODAY, artist_similarity=1.0))
+    await look_again_at(under_test, now=5.0)
+
+    assert tracked(under_test).track.title == "One"
+
+
 async def test_a_track_identified_while_the_gap_before_it_is_held_keeps_its_name() -> (
     None
 ):
@@ -1459,6 +1502,22 @@ async def test_a_later_answer_is_held_against_a_fetch_already_promised() -> None
     await look_again_at(under_test, now=105.0)
 
     assert tracked(under_test).started_at == 95.0
+
+
+async def test_a_weak_answer_leaves_a_confident_one_held() -> None:
+    identifier = _CountingIdentifier(IDENTIFICATION)
+    collection = _GrowingCollection()
+    under_test = await album_session_over(collection, identifier)
+    await identify_once(under_test, 0.0)
+    identifier.identification = replace(
+        IDENTIFICATION, artist="Someone Else", title="Other", confidence=_WEAK
+    )
+    await identify_once(under_test, 100.0)
+
+    collection.finds_the_release(BOUGHT_TODAY)
+    await look_again_at(under_test, now=105.0)
+
+    assert tracked(under_test).track.title == "One"
 
 
 def tracked(under_test: AlbumSessionUnderTest) -> NowPlaying:
