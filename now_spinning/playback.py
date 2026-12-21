@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -80,9 +81,12 @@ class TrackInfo:
 
     @property
     def number(self) -> str:
-        return self.position.removeprefix(self.side) or (
-            str(self.index) if self.index else ""
-        )
+        number_on_side = _SIDE_LETTERS.sub("", self.position)
+        return number_on_side or (str(self.index) if self.index else "")
+
+
+# Discogs may join side letters with a slash, as in C/D1.
+_SIDE_LETTERS = re.compile(r"^\s*[A-Za-z]+(?:/[A-Za-z]+)*")
 
 
 @dataclass(frozen=True)
