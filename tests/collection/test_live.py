@@ -270,6 +270,42 @@ async def test_a_refused_request_is_journaled_with_when_the_next_is_allowed(
     assert refused["allowed_in_s"] == 3000.0
 
 
+async def test_a_request_is_journaled_with_how_long_ago_the_collection_fetched(
+    config: DiscogsConfigAt, journal_file: Path
+) -> None:
+    collection = collection_over(
+        config, FakeReleaseSource(additions=[]), fetched_age_s=FOUR_HOURS_S
+    )
+
+    async with collection:
+        collection.request_additions()
+
+    journal.close()
+    [requested] = of_kind(journal_file, "collection.additions_requested")
+    assert requested["fetched_s_ago"] == pytest.approx(FOUR_HOURS_S, abs=60.0)
+
+
+async def test_an_additions_fetch_is_as_recent_a_fetch_as_a_full_one(
+    config: DiscogsConfigAt, journal_file: Path
+) -> None:
+    config.cache_ttl_hours = 24.0
+    config.min_additions_interval_s = 3600.0
+    release_source = FakeReleaseSource(additions=[])
+    collection = collection_over(config, release_source, fetched_age_s=FOUR_HOURS_S)
+
+    async with collection:
+        collection.request_additions()
+        await _until_asked(release_source, times=1)
+        collection.request_additions()
+
+    journal.close()
+    [refused] = of_kind(journal_file, "collection.additions_refused")
+    assert refused["fetched_s_ago"] == pytest.approx(0.0, abs=60.0)
+
+
+FOUR_HOURS_S = 4 * 3600.0
+
+
 async def test_a_request_is_allowed_soon_after_an_additions_fetch_failed(
     config: DiscogsConfigAt,
 ) -> None:
@@ -380,9 +416,10 @@ def collection_over(
     release_source: FakeReleaseSource,
     *,
     clock: Callable[[], float] = time.monotonic,
+    fetched_age_s: float = 0.0,
 ) -> LiveCollection:
     return LiveCollection(
-        fetched(OWNED),
+        fetched(OWNED, age_s=fetched_age_s),
         source=release_source,
         release_cache=JsonReleaseCache(
             config.cache_dir / "discogs.json", config.usernames

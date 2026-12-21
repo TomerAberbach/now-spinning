@@ -1227,14 +1227,35 @@ class CollectionNoAdditions(Entry):
 
 
 @dataclass(frozen=True)
+class CollectionAdditionsRequested(Entry):
+    kind = "collection.additions_requested"
+    fetched_s_ago: float | None
+    """Since the collection last fetched, full or additions only, and None where
+    it never has. An additions fetch before a restart is not counted, because
+    the cache keeps only when the last full fetch ended."""
+
+    def message(self) -> str:
+        return "Asking for the collection's additions" + detail(
+            fetched_s_ago=_whole_seconds(self.fetched_s_ago)
+        )
+
+
+@dataclass(frozen=True)
 class CollectionAdditionsRefused(Entry):
     kind = "collection.additions_refused"
     allowed_in_s: float
+    fetched_s_ago: float | None
+    """As on ``collection.additions_requested``."""
 
     def message(self) -> str:
         return "Not fetching additions again so soon" + detail(
-            allowed_in_s=f"{self.allowed_in_s:.0f}"
+            allowed_in_s=f"{self.allowed_in_s:.0f}",
+            fetched_s_ago=_whole_seconds(self.fetched_s_ago),
         )
+
+
+def _whole_seconds(seconds: float | None) -> str | None:
+    return None if seconds is None else f"{seconds:.0f}"
 
 
 @dataclass(frozen=True, kw_only=True)

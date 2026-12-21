@@ -158,10 +158,14 @@ constrain it.
 
 **A record the collection lacked.** An answer that clears
 `min_confidence_in_collection` and finds no release is held, and asks Discogs
-for the collection's additions. Follow each `identify.not_in_collection` to its
-`collection.awaiting_new` or `collection.additions_refused`, then to the
-`collection.additions` that should name the record. A record the user says they
-own that no fetch turned up is a finding.
+for the collection's additions. Follow each `identify.not_in_collection` to the
+`collection.additions_requested` or `collection.additions_refused` beside it,
+whose `fetched_s_ago` is how long before then the collection last fetched. An
+answer held while a fetch is already asked for writes only
+`collection.awaiting_new`, and one with `low_confidence` while a confident
+answer is held writes neither, because it is not held. Then follow it to the `collection.additions` that
+should name the record. A record the user says they own that no fetch turned
+up is a finding.
 
 **A state the signal doesn't support.** A transition whose `rule` fires on a
 level that was still music, or on quiet too brief to mean anything. Re-read the

@@ -52,6 +52,15 @@ class LiveCollection(Collection):
         self._config = config
         self._clock = clock
         self._fetched = fetched
+        # On the monotonic clock, so only the age of the cache loaded at start
+        # reads the wall clock, which on a Pi is wrong until it syncs. Moved by an
+        # additions fetch as well as a full one, since either adds what Discogs
+        # lists as added before it.
+        self._fetched_t: float | None = (
+            None
+            if fetched.fetched_at is None
+            else self._clock() - fetched.age_s(utc_now())
+        )
         self._generation = 0
         self._generation_moved = asyncio.Event()
         # One tuple, so a reader never sees a new generation beside a stale view.
@@ -112,13 +121,24 @@ class LiveCollection(Collection):
             return None
         if self._additions_pending:
             return self._generation
+        fetched_s_ago = self._fetched_s_ago()
         allowed_in_s = self._additions_allowed_at - self._clock()
         if allowed_in_s > 0:
-            journal.write(entries.CollectionAdditionsRefused(allowed_in_s=allowed_in_s))
+            journal.write(
+                entries.CollectionAdditionsRefused(
+                    allowed_in_s=allowed_in_s, fetched_s_ago=fetched_s_ago
+                )
+            )
             return None
+        journal.write(entries.CollectionAdditionsRequested(fetched_s_ago=fetched_s_ago))
         self._additions_pending = True
         self._wake.set()
         return self._generation
+
+    def _fetched_s_ago(self) -> float | None:
+        if self._fetched_t is None:
+            return None
+        return self._clock() - self._fetched_t
 
     def request_full_fetch(self) -> None:
         self._full_requested = True
@@ -211,6 +231,7 @@ class LiveCollection(Collection):
                 str(error) if isinstance(error, WrongSecret) else type(error).__name__
             )
         await self._swap(Fetched(published, utc_now()))
+        self._fetched_t = self._clock()
         journal.write(entries.CollectionFetched(releases=len(published)))
         return None
 
@@ -225,6 +246,7 @@ class LiveCollection(Collection):
         except Exception as error:
             journal.write(entries.CollectionAdditionsFailed.of(error))
             return False
+        self._fetched_t = self._clock()
         if not added_releases:
             journal.write(entries.CollectionNoAdditions())
             return True
