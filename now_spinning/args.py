@@ -272,6 +272,14 @@ def _parser() -> argparse.ArgumentParser:
         "black and white many times",
     )
     patterns.add_argument(
+        "--bar",
+        dest="pattern",
+        action="store_const",
+        const=PanelPattern.BAR,
+        help="Paint a card and grow its progress bar instead, to compare the black "
+        "of the grown part with the rest",
+    )
+    patterns.add_argument(
         "--gray",
         dest="pattern",
         action="store_const",

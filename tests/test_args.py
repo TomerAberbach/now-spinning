@@ -185,6 +185,7 @@ def test_restore_takes_a_backup_and_a_config() -> None:
     ("flags", "pattern"),
     [
         ([], PanelPattern.FRAME),
+        (["--bar"], PanelPattern.BAR),
         (["--gray"], PanelPattern.GRAYS),
         (["--clear"], PanelPattern.CLEAR),
     ],
