@@ -1493,6 +1493,39 @@ def large_gray_image(epd: Any) -> Image:
     return image
 
 
+def test_every_full_refresh_of_the_driver_takes_the_room_temperature_waveform() -> None:
+    epd = RefreshingEpd()
+    panel = waveshare(epd)
+
+    panel.paint_full(panel_image(epd))
+    panel.paint_full(large_gray_image(epd))
+
+    room_temperature_refresh = [
+        ("send_command", (0x1A,)),
+        ("send_data", (25,)),
+        ("send_data", (0x00,)),
+        ("send_command", (0x22,)),
+        ("send_data", (0xD7,)),
+        ("send_command", (0x20,)),
+        ("ReadBusy", ()),
+    ]
+    assert refreshes_of_full_paints(epd) == [
+        ("display_Base", room_temperature_refresh),
+        ("display", room_temperature_refresh),
+        ("Clear", room_temperature_refresh),
+    ]
+
+
+def refreshes_of_full_paints(
+    epd: Any,
+) -> list[tuple[str, list[tuple[str, tuple[Any, ...]]]]]:
+    return [
+        (name, epd.calls[i + 1 : i + 8])
+        for i, (name, _) in enumerate(epd.calls)
+        if name in ("Clear", "display", "display_Base")
+    ]
+
+
 def test_a_clear_through_black_runs_before_the_border_is_held() -> None:
     epd = FakeEpd()
     panel = waveshare(epd)
@@ -1758,7 +1791,9 @@ class FakeEpd:
     init: Callable[..., Any]
     sleep: Callable[..., Any]
     Clear: Callable[..., Any]
+    display: Callable[..., Any]
     display_Base: Callable[..., Any]
+    TurnOnDisplay: Callable[..., Any]
     TurnOnDisplay_Part: Callable[..., Any]
 
     def __init__(self) -> None:
@@ -1770,6 +1805,23 @@ class FakeEpd:
             return args[0] if args else None
 
         return record
+
+
+class RefreshingEpd(FakeEpd):
+    """Ends each full paint in a refresh, as the driver does."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.Clear = self._then_refresh("Clear")
+        self.display = self._then_refresh("display")
+        self.display_Base = self._then_refresh("display_Base")
+
+    def _then_refresh(self, name: str) -> Callable[..., None]:
+        def paint(*args: Any) -> None:
+            self.calls.append((name, args))
+            self.TurnOnDisplay()
+
+        return paint
 
 
 class DrivenEpd(FakeEpd):

@@ -133,6 +133,8 @@ class WavesharePanel(Panel):
         self._set_pin = set_pin
         self.width: int = epd.width
         self.height: int = epd.height
+        # The driver's Clear, display, and display_Base each end in this call.
+        epd.TurnOnDisplay = self._refresh_at_room_temperature
         self._controller = _Controller.FULL
         cs_pin = getattr(epd, "cs_pin", None)
         self._cs_pin: int | None = cs_pin if isinstance(cs_pin, int) else None
@@ -212,6 +214,22 @@ class WavesharePanel(Panel):
             self._epd.display_Base(_pack_mono(shades))
             self._arm_partials()
         self._controller = _Controller.ARMED
+
+    def _refresh_at_room_temperature(self) -> None:
+        """Refresh in full through the panel's own waveform for a warm room.
+
+        The driver's refresh reads the panel's temperature sensor and takes the
+        waveform stored for it. In a cool room that one flashes the panel about
+        five times a second and lasts 3.5 s longer.
+        """
+        epd = self._epd
+        epd.send_command(0x1A)  # temperature register, in sixteenths of a degree
+        epd.send_data(_ROOM_TEMPERATURE_C)  # the top 8 of 12 bits: whole degrees
+        epd.send_data(0x00)
+        epd.send_command(0x22)  # update sequence
+        epd.send_data(_REFRESH_WITHOUT_SENSOR)
+        epd.send_command(0x20)  # run it
+        epd.ReadBusy()
 
     def _clear_through_black(self) -> None:
         """Paint the panel black, then white.
@@ -441,6 +459,12 @@ not."""
 _PIN_TOOLS = ("pinctrl", "raspi-gpio")
 """The kernel's SPI driver owns the chip select, so the GPIO character device cannot
 claim it. These tools write the pin registers behind the driver."""
+
+
+_ROOM_TEMPERATURE_C = 25
+
+_REFRESH_WITHOUT_SENSOR = 0xD7
+"""The driver's 0xF7 without bit 5, which loads the temperature from the sensor."""
 
 
 def _white_border(epd: Any) -> None:
