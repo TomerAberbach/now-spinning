@@ -112,7 +112,8 @@ class _Controller(Enum):
     FULL = auto()
     """Powered in full-refresh mode, or in a mode a refresh that raised left unknown."""
     ARMED = auto()
-    """Powered with the partial waveform loaded over a base both banks hold."""
+    """Powered with the partial waveform loaded and the banks written for the next
+    partial refresh, differing only at the pixels it is to drive."""
 
 
 class WavesharePanel(Panel):
@@ -164,12 +165,16 @@ class WavesharePanel(Panel):
         y0, y1 = strip.top, strip.bottom
         buffer = _pack_mono(self._shades(image))
         self._wake_bus()
+        # A partial that raises may leave the banks describing another frame, so
+        # the next refresh must be full.
+        self._controller = _Controller.FULL
         epd = self._epd
         stride = self.width // 8
         self._address_strip(y0, y1)
         epd.send_command(0x24)  # new-image RAM
         epd.send_data2(buffer[y0 * stride : y1 * stride])
-        epd.TurnOnDisplay_Part()
+        self._refresh_in_part(buffer)
+        self._controller = _Controller.ARMED
         return True
 
     def paint_full(self, image: Image) -> None:
@@ -230,10 +235,12 @@ class WavesharePanel(Panel):
         holds a pixel only where both banks agree in the bilevel polarity.
         The 4-gray pair has the opposite polarity, so left as written, paper
         (0, 0) reads as black holding black and is driven dark on the first
-        tick. So both banks are rewritten with the frame flattened to one
-        bit, RAM only, and the partial waveform's held rows are zeroed, or
-        the stock drive on an "unchanged" pixel would flatten every gray.
+        tick. So both banks are rewritten in the bilevel polarity, and the
+        partial waveform's held rows are zeroed, or the stock drive on an
+        "unchanged" pixel would flatten every gray.
         """
+        import numpy as np
+
         new, old = _pack_gray(shades)
         self._epd.init_4GRAY()
         _white_border(self._epd)
@@ -245,28 +252,29 @@ class WavesharePanel(Panel):
         self._arm_partials()
         holding_lut = _holding_lut(self._epd)
         flattened = _pack_mono(shades)
-        if holding_lut is not None:
-            # init_Part loads the stock table, so this must follow it.
-            self._epd.Lut(holding_lut)
-            if _large_gray_area(shades):
-                self._deepen_ink(shades, flattened)
-        self._write_banks(flattened, flattened)
-
-    def _deepen_ink(self, shades: Shades, flattened: bytes) -> None:
-        """Drive the black pixels to black again through the partial waveform.
-
-        Where much of the frame is a midtone, the 4-gray waveform shows black
-        while it runs and leaves it gray at its end, so a frame with a large
-        gray area ends with this pass. The old bank holds paper under the
-        black pixels alone, so only they move, from paper to ink. Every other
-        pixel agrees across the banks, and the holding waveform leaves it as
-        the 4-gray one set it.
-        """
-        import numpy as np
-
+        if holding_lut is None:
+            self._write_banks(flattened, flattened)
+            return
+        # init_Part loads the stock table, so this must follow it.
+        self._epd.Lut(holding_lut)
+        # The 4-gray waveform leaves black lighter than the partial one does. With
+        # paper under the black pixels alone, the next partial refresh drives them
+        # to ink again with the ink it adds. Driven twice, they end a trace darker
+        # than the added ink.
         dark_gray = 1
-        self._write_banks(flattened, np.packbits(shades != dark_gray, axis=1).tobytes())
+        paper_under_black = np.packbits(shades != dark_gray, axis=1).tobytes()
+        self._write_banks(flattened, paper_under_black)
+        if _large_gray_area(shades):
+            # Beside a large gray area, the lighter black reads as gray.
+            self._refresh_in_part(flattened)
+
+    def _refresh_in_part(self, frame: bytes) -> None:
+        """Drive the pixels the banks differ at, then leave both holding ``frame``."""
         self._epd.TurnOnDisplay_Part()
+        # The old bank may still hold paper under ink this refresh drove, and a
+        # controller that swaps its banks after a partial would take that paper
+        # for the next frame and erase the ink.
+        self._write_banks(frame, frame)
 
     def _write_banks(self, new: bytes, old: bytes) -> None:
         """Both banks, whole, RAM only."""
@@ -379,8 +387,8 @@ def _midtones(shades: Shades) -> NDArray[np.bool_]:
 
 _LARGE_GRAY_SHARE = 0.05
 """The share of midtone pixels past which a frame's gray area is large: the frame is
-cleared through black, and its black driven again after the gray refresh. A card's
-antialiased type stays under 2%, so a track change is neither."""
+cleared through black, and its black driven again right after the gray refresh. A
+card's antialiased type stays under 2%, so a track change takes neither refresh."""
 
 _PIN_TOOLS = ("pinctrl", "raspi-gpio")
 """The kernel's SPI driver owns the chip select, so the GPIO character device cannot

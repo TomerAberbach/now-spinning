@@ -7,6 +7,7 @@ import types
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from enum import IntEnum, auto
 from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
@@ -1275,6 +1276,38 @@ def test_a_large_gray_area_drives_only_the_black_pixels_again() -> None:
     assert set(new[black]) == {0x00} and set(old[black]) == {0xFF}
 
 
+@pytest.mark.parametrize("swaps_banks", [False, True])
+@pytest.mark.parametrize("grown_to_ms", [(60_000,), (60_000, 90_000)])
+def test_a_growing_bar_drives_all_of_a_cards_ink_through_the_partial_waveform(
+    grown_to_ms: tuple[int, ...], swaps_banks: bool
+) -> None:
+    epd = DrivenEpd(swaps_banks=swaps_banks)
+    panel = waveshare(epd)
+    grown = [gray_card_frame(epd, play_offset_ms) for play_offset_ms in grown_to_ms]
+    panel.paint_full(gray_card_frame(epd, 30_000).image)
+
+    refreshed_in_part = [
+        panel.paint_partial(frame.image, progress_strip(frame)) for frame in grown
+    ]
+
+    assert all(refreshed_in_part)
+    black, dark_gray, light_gray, white = (
+        set(epd.tones[shades_of(grown[-1].image) == shade].tolist())
+        for shade in range(4)
+    )
+    assert black == {Tone.PARTIAL_BLACK}
+    assert dark_gray == {Tone.DARK_GRAY}
+    assert light_gray == {Tone.LIGHT_GRAY}
+    assert white == {Tone.WHITE}
+
+
+def gray_card_frame(epd: Any, play_offset_ms: int) -> Frame:
+    renderer = FrameRenderer(epd.width, epd.height, config=EinkConfig(grayscale=True))
+    return renderer.frame(
+        card_screen(play_offset_ms=play_offset_ms, duration_ms=240_000)
+    )
+
+
 def test_a_gray_refresh_stops_the_partial_waveform_driving_held_pixels() -> None:
     epd = FakeEpd()
 
@@ -1414,8 +1447,11 @@ def test_waveshare_partial_refresh_addresses_rows_with_the_full_high_byte() -> N
         ("send_data", (563 >> 8,)),
     ]
     names = [c[0] for c in calls]
-    assert names.index("send_data2") > names.index("send_command")
-    assert names[-1] == "TurnOnDisplay_Part"
+    assert (
+        names.index("send_command")
+        < names.index("send_data2")
+        < names.index("TurnOnDisplay_Part")
+    )
 
 
 def test_waveshare_partial_refresh_falls_back_to_full_when_unarmed() -> None:
@@ -1557,6 +1593,20 @@ def test_a_full_refresh_that_failed_leaves_partials_disarmed() -> None:
     assert not partials_armed(panel, epd)
 
 
+def test_a_partial_refresh_that_failed_makes_the_next_one_full() -> None:
+    panel = waveshare(epd := FakeEpd())
+    panel.paint_full(panel_image(epd, gray=True))
+    refresh = epd.TurnOnDisplay_Part
+    epd.TurnOnDisplay_Part = _raising(OSError(5, "Input/output error"))
+    with pytest.raises(OSError):
+        panel.paint_partial(panel_image(epd), Strip(0, 8))
+    epd.TurnOnDisplay_Part = refresh
+
+    refreshed_in_part = panel.paint_partial(panel_image(epd), Strip(0, 8))
+
+    assert not refreshed_in_part
+
+
 def test_an_open_whose_init_failed_sleeps_the_panel(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1620,6 +1670,7 @@ class FakeEpd:
     sleep: Callable[..., Any]
     Clear: Callable[..., Any]
     display_Base: Callable[..., Any]
+    TurnOnDisplay_Part: Callable[..., Any]
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
@@ -1630,6 +1681,85 @@ class FakeEpd:
             return args[0] if args else None
 
         return record
+
+
+class Tone(IntEnum):
+    """The last waveform to drive a pixel, and the shade it drove it to.
+
+    It leaves out how many times the pixel was driven, which shifts black
+    slightly on the real panel.
+    """
+
+    GRAY_WAVEFORM_BLACK = auto()
+    """Lighter than PARTIAL_BLACK on the real panel."""
+    PARTIAL_BLACK = auto()
+    DARK_GRAY = auto()
+    LIGHT_GRAY = auto()
+    WHITE = auto()
+
+
+class DrivenEpd(FakeEpd):
+    """Models the controller's RAM banks and the pixels a gray or partial refresh
+    drives. It leaves out the bilevel full refresh."""
+
+    width = 960
+    height = 680
+
+    def __init__(self, *, swaps_banks: bool) -> None:
+        super().__init__()
+        self.tones = np.full((self.height, self.width), Tone.WHITE, dtype=np.uint8)
+        self._swaps_banks = swaps_banks
+        self._new = np.ones((self.height, self.width), dtype=np.uint8)
+        self._old = self._new.copy()
+        self._lut = self.Lut_Partial
+        self._command = 0
+        self._parameters: list[int] = []
+        self._top = 0
+
+    def init_4GRAY(self) -> None:
+        self._top = 0
+
+    def init_Part(self) -> None:
+        self._lut = self.Lut_Partial
+
+    def Lut(self, lut: list[int]) -> None:
+        self._lut = lut
+
+    def send_command(self, command: int) -> None:
+        self._command = command
+        self._parameters = []
+
+    def send_data(self, data: int) -> None:
+        self._parameters.append(data)
+        if self._command == 0x4F and len(self._parameters) == 2:
+            self._top = self._parameters[0] | self._parameters[1] << 8
+
+    def send_data2(self, data: bytes) -> None:
+        rows = np.unpackbits(np.frombuffer(data, dtype=np.uint8)).reshape(
+            -1, self.width
+        )
+        bank = {0x24: self._new, 0x26: self._old}[self._command]
+        bank[self._top : self._top + len(rows)] = rows
+
+    def TurnOnDisplay_4GRAY(self) -> None:
+        tone_by_old_and_new = np.array(
+            [
+                [Tone.WHITE, Tone.LIGHT_GRAY],
+                [Tone.DARK_GRAY, Tone.GRAY_WAVEFORM_BLACK],
+            ],
+            dtype=np.uint8,
+        )
+        self.tones = tone_by_old_and_new[self._old, self._new]
+
+    def TurnOnDisplay_Part(self) -> None:
+        drives = np.array(
+            [any(self._lut[row * 10 : row * 10 + 10]) for row in range(4)]
+        )
+        driven = drives[self._old * 2 + self._new]
+        pole = np.where(self._new == 0, Tone.PARTIAL_BLACK, Tone.WHITE)
+        self.tones = np.where(driven, pole, self.tones)
+        if self._swaps_banks:
+            self._new, self._old = self._old, self._new
 
 
 class PinLog(list[tuple[int, tuple[str, ...]]]):
