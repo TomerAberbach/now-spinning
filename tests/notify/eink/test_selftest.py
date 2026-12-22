@@ -45,7 +45,7 @@ class RefreshLog(Panel):
     def __init__(self) -> None:
         self.refreshes: list[str] = []
 
-    def paint_full(self, image: Image) -> None:
+    def paint_full(self, image: Image, *, grows: bool = False) -> None:
         self.refreshes.append("full")
 
     def paint_partial(self, image: Image, strip: Strip) -> bool:

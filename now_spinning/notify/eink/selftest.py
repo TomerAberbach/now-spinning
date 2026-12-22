@@ -59,7 +59,7 @@ def selftest(config: EinkConfig, pattern: PanelPattern) -> int:
 def _paint_growing_bar(config: EinkConfig, panel: Panel) -> bool:
     """Whether the bar grew through partial refreshes alone."""
     renderer = FrameRenderer(panel.width, panel.height, config=config)
-    panel.paint_full(renderer.frame(_SELFTEST_CARD_SCREEN).image)
+    panel.paint_full(renderer.frame(_SELFTEST_CARD_SCREEN).image, grows=True)
     for grown_ms in (30_000, 60_000):
         progress = _SELFTEST_PROGRESS.advanced_by(grown_ms)
         frame = renderer.frame(replace(_SELFTEST_CARD_SCREEN, progress=progress))

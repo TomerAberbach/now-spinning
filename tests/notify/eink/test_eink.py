@@ -1059,6 +1059,39 @@ async def test_a_blank_panel_at_startup_sleeps_after_the_grace() -> None:
     assert panel.full == []
 
 
+@pytest.mark.parametrize(
+    ("play_offset_ms", "min_progress_refresh_s", "grows"),
+    [(30_000, 15, True), (240_000, 15, False), (30_000, 0, False)],
+    ids=["a bar with room to grow", "a full bar", "the bar's ticks turned off"],
+)
+async def test_a_card_is_painted_as_growing_only_while_its_bar_will_tick(
+    play_offset_ms: int, min_progress_refresh_s: float, grows: bool
+) -> None:
+    panel = FakePanel()
+    sink = EinkSink(
+        EinkConfig(),
+        panel=panel,
+        policy=replace(POLICY, min_progress_refresh_s=min_progress_refresh_s),
+    )
+
+    await sink.handle(
+        identified_event(play_offset_ms=play_offset_ms, duration_ms=240_000)
+    )
+    await sink.step()
+
+    assert panel.grows == [grows]
+
+
+async def test_a_status_screen_is_not_painted_as_growing() -> None:
+    panel = FakePanel()
+    sink = EinkSink(EinkConfig(), panel=panel)
+
+    await sink.handle(needle_dropped())
+    await sink.step()
+
+    assert panel.grows == [False]
+
+
 async def test_a_card_with_a_bar_keeps_the_panel_awake() -> None:
     panel = FakePanel()
     sink = EinkSink(
@@ -1245,12 +1278,68 @@ def test_a_gray_refresh_leaves_the_banks_describing_the_whole_panel() -> None:
     assert set(midtone_rows) == set(white_rows) == {0xFF}
 
 
-def test_a_frame_gray_only_at_its_type_gets_no_black_pass() -> None:
-    epd = FakeEpd()
+def test_the_gray_waveform_paints_only_the_black_joined_to_a_gray() -> None:
+    epd = DrivenEpd(swaps_banks=True)
+    image = ImageModule.new("L", (epd.width, epd.height), 255)
+    joined, apart = (100, 100, 140, 140), (200, 100, 240, 140)
+    image.paste(0, joined)
+    image.paste(85, (99, 100, 100, 101))
+    image.paste(0, apart)
 
-    waveshare(epd).paint_full(panel_image(epd, gray=True))
+    waveshare(epd).paint_full(image)
 
-    assert "TurnOnDisplay_Part" not in driver_calls(epd)
+    def tones_in(tones: Any, box: tuple[int, int, int, int]) -> set[int]:
+        left, top, right, bottom = box
+        return set(tones[top:bottom, left:right].flat)
+
+    assert tones_in(epd.gray_waveform_tones, joined) == {Tone.GRAY_WAVEFORM_BLACK}
+    assert tones_in(epd.gray_waveform_tones, apart) == {Tone.WHITE}
+    assert tones_in(epd.tones, joined) == {Tone.PARTIAL_BLACK}
+    assert tones_in(epd.tones, apart) == {Tone.PARTIAL_BLACK}
+
+
+def test_a_driver_without_a_partial_waveform_table_still_paints_black() -> None:
+    epd: Any = DrivenEpd(swaps_banks=True)
+    epd.Lut_Partial = None
+    image = gray_card_frame(epd, 30_000).image
+
+    waveshare(epd).paint_full(image)
+
+    assert set(epd.tones[shades_of(image) == 0].tolist()) == {Tone.GRAY_WAVEFORM_BLACK}
+
+
+class Tone(IntEnum):
+    """The last waveform to drive a pixel, and the shade it drove it to.
+
+    It leaves out how many times the pixel was driven, which shifts black
+    slightly on the real panel.
+    """
+
+    GRAY_WAVEFORM_BLACK = auto()
+    """Lighter than PARTIAL_BLACK on the real panel."""
+    PARTIAL_BLACK = auto()
+    DARK_GRAY = auto()
+    LIGHT_GRAY = auto()
+    WHITE = auto()
+
+
+@pytest.mark.parametrize(
+    ("grows", "black"),
+    [(False, Tone.PARTIAL_BLACK), (True, Tone.GRAY_WAVEFORM_BLACK)],
+)
+def test_a_gray_frame_ends_in_partial_waveform_black_at_once_unless_it_grows(
+    grows: bool, black: Tone
+) -> None:
+    epd = DrivenEpd(swaps_banks=True)
+    image = gray_card_frame(epd, 30_000).image
+
+    waveshare(epd).paint_full(image, grows=grows)
+
+    shades = shades_of(image)
+    assert set(epd.tones[shades == 0].tolist()) == {black}
+    assert set(epd.tones[shades == 1].tolist()) == {Tone.DARK_GRAY}
+    assert set(epd.tones[shades == 2].tolist()) == {Tone.LIGHT_GRAY}
+    assert set(epd.tones[shades == 3].tolist()) == {Tone.WHITE}
 
 
 def test_a_large_gray_area_drives_only_the_black_pixels_again() -> None:
@@ -1284,7 +1373,7 @@ def test_a_growing_bar_drives_all_of_a_cards_ink_through_the_partial_waveform(
     epd = DrivenEpd(swaps_banks=swaps_banks)
     panel = waveshare(epd)
     grown = [gray_card_frame(epd, play_offset_ms) for play_offset_ms in grown_to_ms]
-    panel.paint_full(gray_card_frame(epd, 30_000).image)
+    panel.paint_full(gray_card_frame(epd, 30_000).image, grows=True)
 
     refreshed_in_part = [
         panel.paint_partial(frame.image, progress_strip(frame)) for frame in grown
@@ -1683,21 +1772,6 @@ class FakeEpd:
         return record
 
 
-class Tone(IntEnum):
-    """The last waveform to drive a pixel, and the shade it drove it to.
-
-    It leaves out how many times the pixel was driven, which shifts black
-    slightly on the real panel.
-    """
-
-    GRAY_WAVEFORM_BLACK = auto()
-    """Lighter than PARTIAL_BLACK on the real panel."""
-    PARTIAL_BLACK = auto()
-    DARK_GRAY = auto()
-    LIGHT_GRAY = auto()
-    WHITE = auto()
-
-
 class DrivenEpd(FakeEpd):
     """Models the controller's RAM banks and the pixels a gray or partial refresh
     drives. It leaves out the bilevel full refresh."""
@@ -1708,6 +1782,8 @@ class DrivenEpd(FakeEpd):
     def __init__(self, *, swaps_banks: bool) -> None:
         super().__init__()
         self.tones = np.full((self.height, self.width), Tone.WHITE, dtype=np.uint8)
+        self.gray_waveform_tones = self.tones
+        """The tones the last gray refresh left, before any partial one."""
         self._swaps_banks = swaps_banks
         self._new = np.ones((self.height, self.width), dtype=np.uint8)
         self._old = self._new.copy()
@@ -1750,6 +1826,7 @@ class DrivenEpd(FakeEpd):
             dtype=np.uint8,
         )
         self.tones = tone_by_old_and_new[self._old, self._new]
+        self.gray_waveform_tones = self.tones
 
     def TurnOnDisplay_Part(self) -> None:
         drives = np.array(
@@ -2963,6 +3040,7 @@ class FakePanel(Panel):
         self.width = width
         self.height = height
         self.full: list[Image] = []
+        self.grows: list[bool] = []
         self.partial: list[tuple[Image, Strip]] = []
         self.slept = 0
         self.asleep = False
@@ -2976,8 +3054,9 @@ class FakePanel(Panel):
         self.asleep = False
         return True
 
-    def paint_full(self, image: Image) -> None:
+    def paint_full(self, image: Image, *, grows: bool = False) -> None:
         self.full.append(image)
+        self.grows.append(grows)
         self.asleep = False
 
     def sleep(self) -> None:
@@ -3004,11 +3083,11 @@ class SlowPanel(FakePanel):
         self.release = threading.Event()
         self._fast_refreshes = fast_refreshes
 
-    def paint_full(self, image: Image) -> None:
+    def paint_full(self, image: Image, *, grows: bool = False) -> None:
         if len(self.full) >= self._fast_refreshes:
             self.refreshing.set()
             self.release.wait(5)
-        super().paint_full(image)
+        super().paint_full(image, grows=grows)
 
 
 class SleepFailingPanel(FakePanel):
@@ -3027,11 +3106,11 @@ class FailingPanel(FakePanel):
         self.attempts = 0
         self.failing = True
 
-    def paint_full(self, image: Image) -> None:
+    def paint_full(self, image: Image, *, grows: bool = False) -> None:
         self.attempts += 1
         if self.failing:
             raise OSError("SPI bus is closed")
-        super().paint_full(image)
+        super().paint_full(image, grows=grows)
 
 
 def card_screen(**overrides: Any) -> CardScreen:

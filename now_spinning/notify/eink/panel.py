@@ -60,9 +60,13 @@ class Panel(ABC):
     height: int
 
     @abstractmethod
-    def paint_full(self, image: Image) -> None:
-        """A refresh that raises may leave the panel powered, and the next
-        sleep powers it down."""
+    def paint_full(self, image: Image, *, grows: bool = False) -> None:
+        """``grows`` where partial refreshes will add ink to the frame. A panel
+        may leave the frame's black lighter than that ink until the first of
+        them.
+
+        A refresh that raises may leave the panel powered, and the next sleep
+        powers it down."""
 
     @abstractmethod
     def paint_partial(self, image: Image, strip: Strip) -> bool:
@@ -177,7 +181,7 @@ class WavesharePanel(Panel):
         self._controller = _Controller.ARMED
         return True
 
-    def paint_full(self, image: Image) -> None:
+    def paint_full(self, image: Image, *, grows: bool = False) -> None:
         shades = self._shades(image)
         self._wake_bus()
         if self._controller is _Controller.ARMED:
@@ -202,7 +206,7 @@ class WavesharePanel(Panel):
                 self._controller = _Controller.FULL
         # Only the midtones need the 4-gray waveform.
         if bool(_midtones(shades).any()):
-            self._paint_gray(shades)
+            self._paint_gray(shades, grows=grows)
         else:
             # display_Base writes both banks: the base later partials compare to.
             self._epd.display_Base(_pack_mono(shades))
@@ -228,7 +232,7 @@ class WavesharePanel(Panel):
             )
         return shades_of(image)
 
-    def _paint_gray(self, shades: Shades) -> None:
+    def _paint_gray(self, shades: Shades, *, grows: bool) -> None:
         """Paint through the 4-gray waveform, then re-arm partials on it.
 
         A partial refresh drives the whole panel, not the addressed rows, and
@@ -241,7 +245,15 @@ class WavesharePanel(Panel):
         """
         import numpy as np
 
-        new, old = _pack_gray(shades)
+        dark_gray, paper = 1, len(GRAY_SHADES) - 1
+        holding_lut = _holding_lut(self._epd)
+        gray_shades = shades
+        if holding_lut is not None and not grows:
+            # A dither of black and paper fades every shade the 4-gray waveform
+            # paints, so _refresh_in_part adds it instead. Black joined to a
+            # midtone is type, which would show as a hollow outline until then.
+            gray_shades = np.where(_black_apart_from_gray(shades), paper, shades)
+        new, old = _pack_gray(gray_shades)
         self._epd.init_4GRAY()
         _white_border(self._epd)
         self._epd.send_command(0x24)  # new-image RAM
@@ -250,7 +262,6 @@ class WavesharePanel(Panel):
         self._epd.send_data2(old)
         self._epd.TurnOnDisplay_4GRAY()
         self._arm_partials()
-        holding_lut = _holding_lut(self._epd)
         flattened = _pack_mono(shades)
         if holding_lut is None:
             self._write_banks(flattened, flattened)
@@ -259,13 +270,11 @@ class WavesharePanel(Panel):
         self._epd.Lut(holding_lut)
         # The 4-gray waveform leaves black lighter than the partial one does. With
         # paper under the black pixels alone, the next partial refresh drives them
-        # to ink again with the ink it adds. Driven twice, they end a trace darker
-        # than the added ink.
-        dark_gray = 1
+        # to ink with the ink it adds. Black that the 4-gray waveform painted too
+        # ends a trace darker than the added ink.
         paper_under_black = np.packbits(shades != dark_gray, axis=1).tobytes()
         self._write_banks(flattened, paper_under_black)
-        if _large_gray_area(shades):
-            # Beside a large gray area, the lighter black reads as gray.
+        if not grows:
             self._refresh_in_part(flattened)
 
     def _refresh_in_part(self, frame: bytes) -> None:
@@ -385,10 +394,49 @@ def _midtones(shades: Shades) -> NDArray[np.bool_]:
     return shades % 3 != 0
 
 
+def _black_apart_from_gray(shades: Shades) -> NDArray[np.bool_]:
+    """The black pixels that no run of black pixels joins to a midtone."""
+    black = shades == 0
+    joined = black & _with_neighbors(_midtones(shades))
+    while True:
+        # A whole run at a time, because a pixel at a time takes hundreds of
+        # passes over a large shape.
+        grown = _along_rows(black, black & _with_neighbors(joined))
+        grown = _along_rows(black.T, grown.T).T
+        if grown.sum() == joined.sum():
+            return black & ~joined
+        joined = grown
+
+
+def _along_rows(
+    black: NDArray[np.bool_], joined: NDArray[np.bool_]
+) -> NDArray[np.bool_]:
+    """Every horizontal run of ``black`` with a ``joined`` pixel in it."""
+    import numpy as np
+
+    starts = black.copy()
+    starts[:, 1:] &= ~black[:, :-1]
+    run = np.cumsum(starts).reshape(black.shape)
+    run_joined = np.zeros(run[-1, -1] + 1, dtype=np.bool_)
+    run_joined[run[joined]] = True
+    return black & run_joined[run]
+
+
+def _with_neighbors(pixels: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """``pixels`` and the eight around each."""
+    columns = pixels.copy()
+    columns[1:] |= pixels[:-1]
+    columns[:-1] |= pixels[1:]
+    neighbors = columns.copy()
+    neighbors[:, 1:] |= columns[:, :-1]
+    neighbors[:, :-1] |= columns[:, 1:]
+    return neighbors
+
+
 _LARGE_GRAY_SHARE = 0.05
 """The share of midtone pixels past which a frame's gray area is large: the frame is
-cleared through black, and its black driven again right after the gray refresh. A
-card's antialiased type stays under 2%, so a track change takes neither refresh."""
+cleared through black. A card's antialiased type stays under 2%, so a track change is
+not."""
 
 _PIN_TOOLS = ("pinctrl", "raspi-gpio")
 """The kernel's SPI driver owns the chip select, so the GPIO character device cannot
@@ -482,8 +530,10 @@ class RotatedPanel(Panel):
         self._degrees = degrees
         self.width, self.height = rotated_size(panel.width, panel.height, degrees)
 
-    def paint_full(self, image: Image) -> None:
-        self._panel.paint_full(self._turned(image))
+    def paint_full(self, image: Image, *, grows: bool = False) -> None:
+        # At a quarter turn paint_partial paints in full, so no partial follows.
+        grows = grows and self._degrees in (0, 180)
+        self._panel.paint_full(self._turned(image), grows=grows)
 
     def paint_partial(self, image: Image, strip: Strip) -> bool:
         turned_image = self._turned(image)

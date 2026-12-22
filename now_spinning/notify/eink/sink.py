@@ -43,6 +43,7 @@ from .schedule import (
     RefreshPolicy,
     SkippedRefresh,
     SleepJob,
+    bar_advancing,
 )
 from .screen import (
     BlankScreen,
@@ -504,7 +505,7 @@ class EinkSink(EventSink, ScreenControl):
             if isinstance(refresh, FullRefresh) or frame.strip is None:
                 self._painting = _screen_name(screen)
                 self._publish()
-            in_part = await self._drive(frame, refresh)
+            in_part = await self._drive(screen, frame, refresh)
             self._painted_frame = frame
             at = self._clock()
             self._state = state = state.after_paint(screen, at, in_part=in_part)
@@ -533,12 +534,15 @@ class EinkSink(EventSink, ScreenControl):
             )
         return self._renderer
 
-    async def _drive(self, frame: Frame, refresh: PartialRefresh | FullRefresh) -> bool:
+    async def _drive(
+        self, screen: Drawable, frame: Frame, refresh: PartialRefresh | FullRefresh
+    ) -> bool:
         if isinstance(refresh, PartialRefresh) and frame.strip is not None:
             return await to_thread(
                 self._opened_panel.paint_partial, frame.image, frame.strip
             )
-        await to_thread(self._opened_panel.paint_full, frame.image)
+        grows = bar_advancing(policy=self._policy, showing=screen, painted=screen)
+        await to_thread(self._opened_panel.paint_full, frame.image, grows=grows)
         return False
 
     @property
